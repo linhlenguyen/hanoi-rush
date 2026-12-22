@@ -1,0 +1,371 @@
+class_name RoadGraph extends RefCounted
+## Turns the authored polylines into a graph with junctions, and answers
+## "where am I", "how busy is it" and "what is the quickest way" questions.
+
+const HALF := [2.1, 4.6, 8.0]        ## half road width per type
+const WALK := [0.35, 2.6, 4.2]       ## pavement width per type
+const FLOW := [8.0, 11.5, 14.5]      ## free-flowing speed, m/s
+const SIGNAL_WAIT := 3.5
+const CYCLE := 26.0
+const CELL := 40.0
+const CHECKPOINTS := 16             ## junctions with a traffic officer each day
+
+class Edge:
+	var id: int
+	var a: int
+	var b: int
+	var type: int
+	var name: String
+	var pa: Vector2
+	var pb: Vector2
+	var dir: Vector2
+	var right: Vector2
+	var length: float
+	var hot := 0.0
+	var half: float
+	var low := PackedFloat32Array([0.0, 0.0, 0.0])  ## how low the ground lies along it
+	var lowest := 0.0
+	var rail := false      ## the train runs along it, so no traffic
+	func at(s: float, lat := 0.0) -> Vector2:
+		return pa + dir * s + right * lat
+	func other(n: int) -> int:
+		return b if n == a else a
+
+var nodes := PackedVector2Array()
+var node_edges: Array = []
+var node_trim := PackedFloat32Array()
+var edges: Array[Edge] = []
+var signals := {}         ## node -> axis Vector2 of phase group 0
+var weather: Weather      ## null = always dry
+var police := {}          ## node -> true, re-rolled daily
+var _grid := {}
+var islands: Array = []   ## roads left out because nothing joins them to the rest: [index in ROADS, where]
+
+func build() -> void:
+	var roads := []
+	for r in CityData.ROADS:
+		var pts := PackedVector2Array()
+		for i in range(0, r[2].size(), 2):
+			pts.append(Vector2(r[2][i], r[2][i + 1]))
+		roads.append(pts)
+	_snap_ends(roads)
+	var taken := {}
+	for ri in roads.size():
+		var pts: PackedVector2Array = roads[ri]
+		for i in pts.size() - 1:
+			var p := pts[i]
+			var q := pts[i + 1]
+			var cuts := [[0.0, p], [1.0, q]]
+			for rj in roads.size():
+				if rj == ri:
+					continue
+				var o: PackedVector2Array = roads[rj]
+				for j in o.size() - 1:
+					var x = _cross(p, q, o[j], o[j + 1])
+					if x != null:
+						cuts.append([(x - p).length() / (q - p).length(), x])
+			cuts.sort_custom(func(m, n): return m[0] < n[0])
+			var prev := _node(cuts[0][1])
+			for k in range(1, cuts.size()):
+				var cur := _node(cuts[k][1])
+				if cur == prev:
+					continue
+				var key := Vector2i(mini(cur, prev), maxi(cur, prev))
+				if not taken.has(key):
+					taken[key] = true
+					_add_edge(prev, cur, CityData.ROADS[ri][1], CityData.ROADS[ri][0])
+				prev = cur
+	_drop_islands()
+	_finish()
+
+## Keeps the largest piece of the network, so nobody lives where you cannot ride.
+func _drop_islands() -> void:
+	var piece := PackedInt32Array()
+	piece.resize(nodes.size())
+	piece.fill(-1)
+	var sizes := []
+	for n in nodes.size():
+		if piece[n] >= 0:
+			continue
+		var open := [n]
+		piece[n] = sizes.size()
+		var count := 0
+		while not open.is_empty():
+			var u: int = open.pop_back()
+			count += 1
+			for ei in node_edges[u]:
+				var w := edges[ei].other(u)
+				if piece[w] < 0:
+					piece[w] = sizes.size()
+					open.append(w)
+		sizes.append(count)
+	if sizes.size() < 2:
+		return
+	var main := sizes.find(sizes.max())
+	var was_nodes := nodes
+	var was_edges := edges
+	nodes = PackedVector2Array()
+	node_edges = []
+	edges = []
+	var id := {}
+	for n in was_nodes.size():
+		if piece[n] == main:
+			id[n] = nodes.size()
+			nodes.append(was_nodes[n])
+			node_edges.append(PackedInt32Array())
+	var told := {}
+	for e in was_edges:
+		if piece[e.a] == main:
+			_add_edge(id[e.a], id[e.b], e.type, e.name)
+		elif not told.has(e.name):
+			told[e.name] = true
+			for i in CityData.ROADS.size():
+				if CityData.ROADS[i][0] == e.name:
+					islands.append([i, (e.pa + e.pb) * 0.5])
+
+func _snap_ends(roads: Array) -> void:
+	for ri in roads.size():
+		var pts: PackedVector2Array = roads[ri]
+		for e in [0, pts.size() - 1]:
+			var best := 14.0
+			var target := pts[e]
+			for rj in roads.size():
+				if rj == ri:
+					continue
+				var o: PackedVector2Array = roads[rj]
+				for j in o.size() - 1:
+					var c := Geometry2D.get_closest_point_to_segment(pts[e], o[j], o[j + 1])
+					var d := c.distance_to(pts[e])
+					if d < best:
+						best = d
+						target = c
+			pts[e] = target
+		roads[ri] = pts
+
+func _cross(a: Vector2, b: Vector2, c: Vector2, d: Vector2):
+	var x = Geometry2D.segment_intersects_segment(a, b, c, d)
+	if x != null:
+		return x
+	# T junctions whose end lies on the other segment within rounding error
+	for p in [c, d]:
+		var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+		if q.distance_to(p) < 0.6:
+			return q
+	return null
+
+func _node(p: Vector2) -> int:
+	for i in nodes.size():
+		if nodes[i].distance_squared_to(p) < 49.0:
+			return i
+	nodes.append(p)
+	node_edges.append(PackedInt32Array())
+	return nodes.size() - 1
+
+func _add_edge(a: int, b: int, type: int, road: String) -> void:
+	var e := Edge.new()
+	e.id = edges.size()
+	e.a = a
+	e.b = b
+	e.type = type
+	e.name = road
+	e.pa = nodes[a]
+	e.pb = nodes[b]
+	e.length = e.pa.distance_to(e.pb)
+	e.dir = (e.pb - e.pa) / e.length
+	e.right = Vector2(-e.dir.y, e.dir.x)
+	e.half = HALF[type]
+	for i in 3:
+		e.low[i] = Weather.bowl(e.at(e.length * (i * 2 + 1) / 6.0))
+		e.lowest = maxf(e.lowest, e.low[i])
+	e.rail = road.ends_with("Đường Tàu")
+	edges.append(e)
+	node_edges[a].append(e.id)
+	node_edges[b].append(e.id)
+
+func _finish() -> void:
+	node_trim.resize(nodes.size())
+	for n in nodes.size():
+		var trim := 1.0
+		var avenues := 0
+		var wide := 0
+		var axis := Vector2.ZERO
+		for ei in node_edges[n]:
+			var e := edges[ei]
+			trim = maxf(trim, e.half + 1.0)
+			if e.type >= CityData.STREET:
+				wide += 1
+			if e.type == CityData.AVENUE:
+				avenues += 1
+				if axis == Vector2.ZERO:
+					axis = e.dir
+		node_trim[n] = trim
+		if avenues >= 1 and wide >= 3 and node_edges[n].size() >= 3:
+			signals[n] = axis
+	for e in edges:
+		var box := Rect2(e.pa, Vector2.ZERO).expand(e.pb).grow(30.0)
+		for cx in range(floori(box.position.x / CELL), floori(box.end.x / CELL) + 1):
+			for cy in range(floori(box.position.y / CELL), floori(box.end.y / CELL) + 1):
+				var k := Vector2i(cx, cy)
+				if not _grid.has(k):
+					_grid[k] = PackedInt32Array()
+				_grid[k].append(e.id)
+
+## Daily conditions: road-level hotspots and police checkpoints.
+func roll_day(rng: RandomNumberGenerator) -> void:
+	for e in edges:
+		e.hot = rng.randf_range(-0.12, 0.12)
+		if e.type != CityData.ALLEY and rng.randf() < 0.13:
+			e.hot = rng.randf_range(0.35, 0.6)
+	police.clear()
+	var keys := signals.keys()
+	while police.size() < mini(CHECKPOINTS, keys.size()):
+		police[keys[rng.randi() % keys.size()]] = true
+
+func congestion(e: Edge, minute: float, live := true) -> float:
+	var peak := exp(-pow((minute - 485.0) / 65.0, 2.0)) + exp(-pow((minute - 1055.0) / 70.0, 2.0))
+	var c := 0.06 + 0.1 * peak
+	if e.type == CityData.AVENUE:
+		c = 0.24 + 0.55 * peak
+	elif e.type == CityData.STREET:
+		c = 0.2 + 0.36 * peak
+	return clampf(c + (e.hot if live else 0.0), 0.0, 0.95)
+
+func drive_speed(e: Edge, minute: float, live := true) -> float:
+	var v: float = FLOW[e.type] * (1.0 - 0.62 * congestion(e, minute, live))
+	if weather:
+		v *= 1.0 - 0.1 * weather.rain(minute)
+		var water := weather.water(minute)
+		if e.lowest + water > 1.0:
+			var slow := 0.0
+			for low in e.low:
+				slow += 1.0 / Weather.wade(Weather.depth(low, water))
+			v *= 3.0 / slow
+	return v
+
+## Metres of water at the deepest point of a road.
+func flooded(e: Edge, minute: float) -> float:
+	return Weather.depth(e.lowest, weather.water(minute)) if weather else 0.0
+
+## Signal state for traffic entering node n from edge e: 0 green, 1 yellow, 2 red.
+func signal_state(n: int, e: Edge, clock: float) -> int:
+	if not signals.has(n):
+		return 0
+	var t := fposmod(clock + n * 3.7, CYCLE)
+	var first := absf(e.dir.dot(signals[n])) > 0.7
+	if not first:
+		t = fposmod(t + CYCLE * 0.5, CYCLE)
+	if t < CYCLE * 0.5 - 3.0:
+		return 0
+	return 1 if t < CYCLE * 0.5 - 1.0 else 2
+
+## Ids of the roads within 30 m or so of a spot.
+func near(p: Vector2) -> PackedInt32Array:
+	return _grid.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)), PackedInt32Array())
+
+## Nearest road position: {edge, s, dist, lat}
+func locate(p: Vector2) -> Dictionary:
+	var pool = _grid.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)))
+	var best := {"edge": 0, "s": 0.0, "dist": INF, "lat": 0.0}
+	if pool == null:
+		pool = range(edges.size())
+	for ei in pool:
+		var e := edges[ei]
+		var s := clampf((p - e.pa).dot(e.dir), 0.0, e.length)
+		var d := p.distance_to(e.pa + e.dir * s)
+		# wider roads win when inside a junction
+		var score := d - e.half * 0.3
+		if score < best.dist:
+			best = {"edge": ei, "s": s, "dist": score, "lat": (p - e.pa).dot(e.right)}
+	best.dist += edges[best.edge].half * 0.3
+	return best
+
+## Seconds to every node from a location.
+func explore(loc: Dictionary, minute: float, speed_mult := 1.0, live := true) -> Dictionary:
+	var n := nodes.size()
+	var cost := PackedFloat32Array()
+	var prev := PackedInt32Array()
+	var via := PackedInt32Array()
+	var done := PackedByteArray()
+	cost.resize(n)
+	cost.fill(INF)
+	prev.resize(n)
+	prev.fill(-1)
+	via.resize(n)
+	via.fill(-1)
+	done.resize(n)
+	var e0 := edges[loc.edge]
+	var v0 := drive_speed(e0, minute, live) * speed_mult
+	cost[e0.a] = loc.s / v0
+	cost[e0.b] = (e0.length - loc.s) / v0
+	var open: Array[int] = [e0.a, e0.b]
+	while not open.is_empty():
+		var bi := 0
+		for i in open.size():
+			if cost[open[i]] < cost[open[bi]]:
+				bi = i
+		var u: int = open[bi]
+		open[bi] = open[-1]
+		open.pop_back()
+		if done[u]:
+			continue
+		done[u] = 1
+		var wait := SIGNAL_WAIT if signals.has(u) else 0.4
+		for ei in node_edges[u]:
+			var e := edges[ei]
+			var w := e.other(u)
+			if done[w]:
+				continue
+			var c := cost[u] + wait + e.length / (drive_speed(e, minute, live) * speed_mult)
+			if c < cost[w]:
+				cost[w] = c
+				prev[w] = u
+				via[w] = ei
+				open.append(w)
+	return {"from": loc, "cost": cost, "prev": prev, "via": via, "minute": minute, "mult": speed_mult, "live": live}
+
+func time_to(x: Dictionary, to: Dictionary) -> float:
+	var e := edges[to.edge]
+	var v: float = drive_speed(e, x.minute, x.live) * x.mult
+	var t := minf(x.cost[e.a] + to.s / v, x.cost[e.b] + (e.length - to.s) / v)
+	if x.from.edge == to.edge:
+		t = minf(t, absf(x.from.s - to.s) / v)
+	return t
+
+## Full path: {points, edges, nodes, time, dist}
+func path_to(x: Dictionary, to: Dictionary) -> Dictionary:
+	var e := edges[to.edge]
+	var v: float = drive_speed(e, x.minute, x.live) * x.mult
+	var ta: float = x.cost[e.a] + to.s / v
+	var tb: float = x.cost[e.b] + (e.length - to.s) / v
+	var start: Vector2 = edges[x.from.edge].at(x.from.s)
+	var goal := e.at(to.s)
+	var pts := PackedVector2Array()
+	var ns: Array[int] = []
+	var es: Array[int] = []
+	var t := minf(ta, tb)
+	if x.from.edge == to.edge and absf(x.from.s - to.s) / v <= t:
+		t = absf(x.from.s - to.s) / v
+		es.append(to.edge)
+	else:
+		es.append(to.edge)
+		var u: int = e.a if ta <= tb else e.b
+		while u != -1:
+			ns.push_front(u)
+			es.push_front(x.via[u] if x.via[u] != -1 else x.from.edge)
+			u = x.prev[u]
+	pts.append(start)
+	for n in ns:
+		pts.append(nodes[n])
+	pts.append(goal)
+	var d := 0.0
+	for i in pts.size() - 1:
+		d += pts[i].distance_to(pts[i + 1])
+	return {"points": pts, "nodes": ns, "edges": es, "time": t, "dist": d}
+
+func reachable_count() -> int:
+	var x := explore({"edge": 0, "s": 0.0}, 600.0)
+	var c := 0
+	for v in x.cost:
+		if v < INF:
+			c += 1
+	return c

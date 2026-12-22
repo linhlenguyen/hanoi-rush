@@ -1,0 +1,1737 @@
+class_name CityBuilder extends Node3D
+## Grows the whole city out of the road graph: tube houses, wires, trees,
+## stalls, landmarks and the lots for warehouses, garages and petrol stations.
+
+const CHUNK := 80.0
+
+class Batch:
+	var mesh: Mesh
+	var mat: Material
+	var reach: float
+	var shadow: bool
+	var chunks := {}
+	var nodes: Array = []
+	var owned: Array = []             ## [multimesh, index, transform, house id]
+	static var owner := -1            ## house whose parts are being added
+	static var frame := Transform3D.IDENTITY   ## where they are added, see set_frame
+	func _init(m: Mesh, mt: Material, r: float, s := true) -> void:
+		mesh = m
+		mat = mt
+		reach = r
+		shadow = s
+	func add(xf: Transform3D, custom: Color) -> void:
+		if frame != Transform3D.IDENTITY:
+			xf = frame * xf
+		var k := Vector2i(floori(xf.origin.x / CHUNK), floori(xf.origin.z / CHUNK))
+		if not chunks.has(k):
+			chunks[k] = [[], [], []]
+		chunks[k][0].append(xf)
+		chunks[k][1].append(custom)
+		chunks[k][2].append(owner)
+	func commit(parent: Node3D) -> void:
+		for k in chunks:
+			var xfs: Array = chunks[k][0]
+			var cus: Array = chunks[k][1]
+			var origin := Vector3((k.x + 0.5) * CHUNK, 0, (k.y + 0.5) * CHUNK)
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = Models.plain_colours() # the browser renderer paints them black without
+			mm.use_custom_data = true
+			mm.mesh = mesh
+			mm.instance_count = xfs.size()
+			Models.whiten(mm)
+			for i in xfs.size():
+				var x: Transform3D = xfs[i]
+				x.origin -= origin
+				mm.set_instance_transform(i, x)
+				mm.set_instance_custom_data(i, cus[i])
+				if chunks[k][2][i] >= 0:
+					owned.append([mm, i, x, chunks[k][2][i]])
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.material_override = mat
+			mi.position = origin
+			mi.visibility_range_end = reach
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(mi)
+			nodes.append(mi)
+		chunks.clear()
+
+const PASTELS := ["f0dfae", "bfe0d2", "f2c9b8", "cfdcf0", "e8d2e4", "f4eed8", "d5e6b8", "f0c987"]
+const CONCRETES := ["d8d6cf", "f0eee8", "b9bab6", "8f9498", "cbbfae"]
+const LIMEWASH := ["d9b968", "cfc6a8", "c9a85e", "b7bfa6", "d8cfb8"]
+const TOWER_COLORS := ["e4dfd4", "d9cdb8", "c8d2d6", "e6d7c6"]
+const TIN := ["3f6fa8", "a8452f", "4f8a68", "9aa3a8", "7d5a48"]
+const TUBE_COLORS := ["e0b354", "d9c48e", "c9d3c0", "9fbfae", "d68f63", "e6ddc6", "b7c7d6", "cf9d84", "e7cf72", "8fb0a4", "c5b3a0", "dcaea0"]
+const VILLA_COLORS := ["e3b04b", "dda63f", "e8c873", "d9b777", "ead9a8"]
+const MODERN_COLORS := ["c9ccc9", "aeb6ba", "d6cfc2", "9aa7ae"]
+const LEAF := ["4f7d3a", "5f8f42", "44703a", "6d9447", "3f6b45"]
+const BIKE_PAINT := ["c8322d", "24262c", "e9e6df", "2c5b9b", "8d9299", "7a1f2a", "2f7d6b"]
+
+var graph: RoadGraph
+var solid := CollisionGrid.new()       ## what stops the bike
+var _reserved := CollisionGrid.new()   ## road corridors, houses and lots
+var addresses: Array = []              ## {edge, s, side, no, label, stop, door, out, district}
+var pois: Array = []                   ## {id, kind, name, edge, s, stop, out, data}
+var rng := RandomNumberGenerator.new()
+var metro_line := PackedVector2Array()
+var _b := {}
+var _limits := points(CityData.LIMITS)
+var _houses: Array = []                ## [centre, front, half width, half depth, height]
+var _road_map := PackedInt32Array()    ## 1 m cells: 0 nothing, else road + 1
+var _lids := {}                        ## view direction -> what _sightlines found
+var _view := {}                        ## the one in use; empty when nothing is cut
+var _view_key := Vector2i.ZERO
+var _jobs := {}                        ## view direction -> [task, result]
+var _easing := {}                      ## house -> height it is moving to
+var _shown := {}                       ## houses currently drawn cut -> height
+var _parts: Array = []                 ## house -> its pieces
+var _open := PackedInt32Array()        ## roads kept in view
+var _numbers := {}
+var _sign_ids := {}
+var _sign_texts: Array = []
+var _sign_mat: ShaderMaterial
+var lamp_mm: MultiMesh
+var left_out := {}                     ## lakes and buildings that do not fit, by index
+var lamps: Array = []                  ## [node, edge] per signal head
+
+func build(g: RoadGraph) -> void:
+	graph = g
+	rng.seed = 36
+	_sign_mat = ShaderMaterial.new()
+	_sign_mat.shader = load("res://shaders/sign.gdshader")
+	var facade := ShaderMaterial.new()
+	facade.shader = load("res://shaders/facade.gdshader")
+	var cube := Models.get_mesh("cube")
+	var pm := Models.prop_material()
+	_b.house = Batch.new(cube, facade, 420.0)
+	_b.cube = Batch.new(cube, pm, 230.0)
+	_b.far = Batch.new(cube, pm, 900.0)
+	_b.gable = Batch.new(Models.get_mesh("gable"), pm, 420.0)
+	_b.tank = Batch.new(Models.get_mesh("drum"), pm, 230.0)
+	_b.drum = Batch.new(Models.get_mesh("drum"), pm, 900.0)
+	_b.cone = Batch.new(Models.get_mesh("cone"), pm, 900.0)
+	_b.dome = Batch.new(Models.get_mesh("dome"), pm, 500.0)
+	_b.tree = Batch.new(Models.get_mesh("tree"), pm, 260.0)
+	_b.willow = Batch.new(Models.get_mesh("palm"), pm, 220.0)
+	_b.parked = Batch.new(Models.get_mesh("parked"), pm, 110.0)
+	for k in ["folk", "folk_hat", "guard", "bench", "angler", "net", "chess", "gym", "speaker"]:
+		_b[k] = Batch.new(Models.get_mesh({"folk": "person", "folk_hat": "hat"}.get(k, k)), pm, 130.0)
+	_b.signal = Batch.new(cube, Models.solid_material(), 230.0) # never see-through
+	_b.stools = Batch.new(Models.get_mesh("stools"), pm, 100.0)
+	_b.vendor = Batch.new(Models.get_mesh("vendor"), pm, 110.0)
+	for k in STALLS:
+		_b[k] = Batch.new(Models.get_mesh(k), pm, 120.0)
+	var vapour := ShaderMaterial.new()
+	vapour.shader = load("res://shaders/steam.gdshader")
+	_b.steam = Batch.new(Models.steam(), vapour, 90.0, false)
+	_b.sampan = Batch.new(Models.get_mesh("sampan"), pm, 320.0)
+	_b.banana = Batch.new(Models.get_mesh("banana"), pm, 200.0)
+	_b.lantern = Batch.new(Models.get_mesh("lantern"), pm, 110.0, false)
+	var q := QuadMesh.new()
+	_b.sign = Batch.new(q, _sign_mat, 150.0, false)
+	for t in CityData.SHOP_SIGNS:
+		_sign_id(t)
+	_roads()
+	for e in graph.edges:
+		_reserved.add((e.pa + e.pb) * 0.5, e.dir, Vector2(e.length * 0.5 + 0.5, e.half + RoadGraph.WALK[e.type] - 0.06))
+	for t in track_gaps():
+		_reserved.add((t.pa + t.pb) * 0.5, t.dir, Vector2(t.length * 0.5, 2.6))
+	_buildings()
+	_lots()
+	for t in [CityData.AVENUE, CityData.STREET, CityData.ALLEY]:
+		for e in graph.edges:
+			if e.type == t:
+				for side in [1, -1]: # each road rolls its own dice, so editing one leaves the others alone
+					_reseed("front", e.pa.round(), e.name + str(side))
+					_frontage(e, side)
+	_infill()
+	_reseed("river")
+	Riverside.infill(self)
+	for e in graph.edges:
+		_reseed("furniture", e.pa.round(), e.name)
+		_furniture(e)
+	_lakeside()
+	_street_signs()
+	_signals()
+	for k in _b:
+		_b[k].commit(self)
+	_make_atlas()
+	_flood_sheet()
+
+# ---------------------------------------------------------------- helpers
+func _reseed(what: String, at := Vector2.ZERO, extra := "") -> void:
+	rng.seed = hash("%s %d %d %s" % [what, at.x, at.y, extra])
+
+## Everything added until clear_frame() is drawn round `at`, turned and scaled.
+func set_frame(at: Vector2, degrees: float, size := 1.0) -> void:
+	var a := deg_to_rad(degrees)
+	Batch.frame = Transform3D(Basis(Vector3.UP, -a).scaled(Vector3.ONE * size), v3(at))
+	solid.frame = Transform2D(a, Vector2(size, size), 0.0, at)
+	_reserved.frame = solid.frame
+
+func clear_frame() -> void:
+	Batch.frame = Transform3D.IDENTITY
+	solid.frame = Transform2D.IDENTITY
+	_reserved.frame = Transform2D.IDENTITY
+
+## Works out in the background which houses hide which roads, per direction.
+func prepare_views(dirs: Array, rise: float) -> void:
+	_map_roads()
+	for d in dirs:
+		var out := [null]
+		_jobs[_dir_key(d)] = [WorkerThreadPool.add_task(func(): out[0] = _sightlines(d, rise)), out]
+
+func _exit_tree() -> void:
+	for k in _jobs:
+		WorkerThreadPool.wait_for_task_completion(_jobs[k][0])
+	_jobs.clear()
+
+static func _dir_key(d: Vector2) -> Vector2i:
+	return Vector2i((d * 100.0).round())
+
+## Sets up the cutaway for an isometric camera looking from `toward` (ground
+## direction to the camera). `rise` is the tangent of the camera pitch.
+## Houses stay whole until open_roads() names the roads to keep in view.
+## Vector2.ZERO puts the full-height city back.
+func cut_for_view(toward: Vector2, rise := 1.0) -> void:
+	var cut := toward != Vector2.ZERO
+	_view = {}
+	_view_key = Vector2i.ZERO
+	_easing.clear()
+	_open = PackedInt32Array()
+	if cut:
+		var key := _dir_key(toward)
+		if _jobs.has(key):
+			WorkerThreadPool.wait_for_task_completion(_jobs[key][0])
+			_lids[key] = _jobs[key][1][0]
+			_jobs.erase(key)
+		if not _lids.has(key):
+			_map_roads()
+			_lids[key] = _sightlines(toward, rise)
+		_view = _lids[key]
+		_view_key = key
+	if _parts.is_empty():
+		_parts.resize(_houses.size())
+		for i in _parts.size():
+			_parts[i] = []
+		for k in _b:
+			for o in _b[k].owned:
+				_parts[o[3]].append([o, k == "house"])
+	for k in _b:
+		for mi in _b[k].nodes: # an isometric camera sits far away, so distance culling is off
+			mi.visibility_range_end = 0.0 if cut else _b[k].reach
+	for i in _shown.keys():
+		_set_height(i, _houses[i][4])
+
+## Follows a turning camera without a pause: the sightlines for a new direction
+## are worked out in the background and taken up when they are ready.
+func turn_view(toward: Vector2, rise: float) -> void:
+	var key := _dir_key(toward)
+	if key == _view_key:
+		return
+	if not _lids.has(key):
+		if not _jobs.has(key):
+			prepare_views([toward], rise)
+			return
+		if not WorkerThreadPool.is_task_completed(_jobs[key][0]):
+			return
+		WorkerThreadPool.wait_for_task_completion(_jobs[key][0])
+		_lids[key] = _jobs[key][1][0]
+		_jobs.erase(key)
+	var ids := _open
+	_view_key = key
+	_view = _lids[key]
+	_open = PackedInt32Array()
+	_easing.clear()
+	for h in _shown:
+		_easing[h] = _houses[h][4]
+	open_roads(ids)
+
+## Draws one house, and all that hangs on it, cut down to `lid` metres.
+func _set_height(house: int, lid: float) -> void:
+	var full: float = _houses[house][4]
+	if lid >= full:
+		_shown.erase(house)
+	else:
+		_shown[house] = lid
+	for part in _parts[house]:
+		var o: Array = part[0]
+		var x: Transform3D = o[2]
+		if lid < full:
+			if part[1]:
+				x.basis.y *= lid / full
+				x.origin.y = lid * 0.5
+			elif x.origin.y >= full - 0.01 and lid >= 3.3:
+				x.origin.y -= full - lid # roofs ride down with the walls
+			elif x.origin.y > lid - 0.4:
+				x = Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), x.origin)
+		o[0].set_instance_transform(o[1], x)
+
+## Roads that must stay in view right now. Houses hiding one sink out of the
+## way; those that hid a road no longer listed rise again.
+func open_roads(ids: PackedInt32Array, at_once := false) -> void:
+	if _view.is_empty() or ids == _open:
+		return
+	var goal := {}
+	for id in _open:
+		for h in _view.get(id, []):
+			goal[h[0]] = _houses[h[0]][4]
+	for id in ids:
+		for h in _view.get(id, []):
+			goal[h[0]] = minf(goal.get(h[0], _houses[h[0]][4]), h[1])
+	_open = ids
+	for h in goal:
+		if goal[h] != height_shown(h):
+			_easing[h] = goal[h]
+		else:
+			_easing.erase(h)
+	if at_once:
+		ease_cut(99.0)
+
+func height_shown(house: int) -> float:
+	return _shown.get(house, _houses[house][4])
+
+## Moves houses towards the height they should have.
+func ease_cut(dt: float) -> void:
+	for h in _easing.keys():
+		var to: float = _easing[h]
+		var now := move_toward(height_shown(h), to, dt * 45.0)
+		_set_height(h, now)
+		if now == to:
+			_easing.erase(h)
+
+const MAP_X := 690
+const MAP_Y := 600
+const MAP_W := 1050
+const MAP_H := 1190
+const LOWEST := 1.6
+
+## Marks which road covers each square metre; wide roads win where two overlap.
+func _map_roads() -> void:
+	if not _road_map.is_empty():
+		return
+	_road_map.resize(MAP_W * MAP_H)
+	for t in 3:
+		for e in graph.edges:
+			if e.type != t:
+				continue
+			var n := ceili(e.length / 0.7)
+			var wide := e.half - 0.8 # inset, or fronts on the kerb share a cell with the road
+			var m := ceili(wide * 2.0 / 0.7)
+			for i in n + 1:
+				for j in m + 1:
+					var p := e.at(e.length * i / n, lerpf(-wide, wide, float(j) / m))
+					var at := (floori(p.y) + MAP_Y) * MAP_W + floori(p.x) + MAP_X
+					if at >= 0 and at < _road_map.size():
+						_road_map[at] = e.id + 1
+
+## For one view direction: road -> [[house, height that keeps the road in view]]
+func _sightlines(toward: Vector2, rise: float) -> Dictionary:
+	var out := {}
+	for i in _houses.size():
+		var h: Array = _houses[i]
+		var c: Vector2 = h[0]
+		var f: Vector2 = h[1] * h[3]
+		var r: Vector2 = h[1].orthogonal() * h[2]
+		var far: float = h[4] / rise
+		var over := {}
+		for q in [c + f + r, c + f - r, c - f + r, c - f - r, c + f, c - f, c + r, c - r]:
+			var d := 0.4
+			while d < far:
+				var p: Vector2 = q - toward * d
+				var at := (floori(p.y) + MAP_Y) * MAP_W + floori(p.x) + MAP_X
+				if at >= 0 and at < _road_map.size() and _road_map[at] != 0:
+					var id := _road_map[at] - 1
+					over[id] = minf(over.get(id, INF), d)
+				d += 0.8
+		for id in over:
+			if not out.has(id):
+				out[id] = []
+			out[id].append([i, clampf(over[id] * rise, LOWEST, h[4])])
+	return out
+
+func _claim(c: Vector2, front: Vector2, w: float, depth: float, tall: float) -> void:
+	Batch.owner = _houses.size()
+	_houses.append([c, front, w * 0.5, depth * 0.5, tall])
+
+static func points(flat: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(0, flat.size(), 2):
+		out.append(Vector2(flat[i], flat[i + 1]))
+	return out
+
+static func v3(p: Vector2, y := 0.0) -> Vector3:
+	return Vector3(p.x, y, p.y)
+
+## Basis whose +Z faces the given ground direction.
+static func facing(d: Vector2) -> Basis:
+	var z := Vector3(d.x, 0, d.y)
+	return Basis(Vector3.UP.cross(z), Vector3.UP, z)
+
+func put(batch: String, p: Vector2, y: float, size: Vector3, out: Vector2, col: Color) -> void:
+	_b[batch].add(Transform3D(facing(out).scaled_local(size), v3(p, y)), col)
+
+func block(p: Vector2, y: float, size: Vector3, out: Vector2, col: Color, glow := 0.0) -> void:
+	put("cube", p, y, size, out, Color(col.r, col.g, col.b, glow))
+
+func landmark(p: Vector2, y: float, size: Vector3, out: Vector2, col: Color, glow := 0.0) -> void:
+	put("far", p, y, size, out, Color(col.r, col.g, col.b, glow))
+
+func _pick(list: Array) -> Color:
+	return Color(list[rng.randi() % list.size()])
+
+func _sign_id(text: String) -> int:
+	if not _sign_ids.has(text):
+		_sign_ids[text] = _sign_texts.size()
+		_sign_texts.append(text)
+	return _sign_ids[text]
+
+func _sign(text: String, p: Vector2, y: float, w: float, h: float, out: Vector2) -> void:
+	_b.sign.add(Transform3D(facing(out).scaled_local(Vector3(w, h, 1)), v3(p, y)), Color(_sign_id(text), 0, 0))
+
+# ---------------------------------------------------------------- ground
+func _roads() -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/ground.gdshader")
+	var k := MeshKit.new()
+	var pave := Color("a39a8c")
+	for x in range(-980, 280, 90):
+		for z in range(-660, 780, 90):
+			var o := Vector3(x, 0, z)
+			var east := minf(90.0, 278.0 - x)
+			k.quad(o, o + Vector3(east, 0, 0), o + Vector3(east, 0, 90), o + Vector3(0, 0, 90), Vector3.UP, pave, MeshKit.PAINT)
+	var dirt := Color("86714f")
+	var tone := [Color("77746e"), Color("55575c"), Color("4c4e54")]
+	for e in graph.edges:
+		_strip(k, e, -e.half - 0.3, e.half + 0.3, 0.0, e.length, 0.012, Color("c9c2b2") if e.type > 0 else Color("5d5a55"))
+	for n in graph.nodes.size():
+		_disc(k, n, 0.3, 0.012, Color("c9c2b2"))
+	for t in 3:
+		for e in graph.edges:
+			if e.type == t:
+				_strip(k, e, -e.half, e.half, 0.0, e.length, 0.024 + 0.008 * t, dirt if Riverside.here(e) else tone[t])
+		for n in graph.nodes.size():
+			var best := 0
+			for ei in graph.node_edges[n]:
+				best = maxi(best, graph.edges[ei].type)
+			if best == t:
+				_disc(k, n, 0.0, 0.024 + 0.008 * t, dirt if Riverside.here(graph.edges[graph.node_edges[n][0]]) else tone[t])
+	var paint := Color("d9d6c8")
+	for e in graph.edges:
+		var s0 := graph.node_trim[e.a] + 3.6
+		var s1 := e.length - graph.node_trim[e.b] - 3.6
+		if e.type == CityData.AVENUE:
+			for lat in [-0.18, 0.18]:
+				_strip(k, e, lat - 0.08, lat + 0.08, s0, s1, 0.052, Color("d8b13f"))
+			var s := s0
+			while s < s1 - 2.5:
+				for lat in [-4.0, 4.0]:
+					_strip(k, e, lat - 0.08, lat + 0.08, s, s + 2.5, 0.052, paint)
+				s += 7.0
+		elif e.type == CityData.STREET:
+			var s := s0
+			while s < s1 - 1.8:
+				_strip(k, e, -0.09, 0.09, s, s + 1.8, 0.052, paint)
+				s += 5.0
+		if e.rail:
+			var s := 0.0
+			while s < e.length:
+				_strip(k, e, -1.1, 1.1, s, minf(s + 0.35, e.length), 0.045, Color("5b4a3a"))
+				s += 1.1
+			for lat in [-0.6, 0.6]:
+				_strip(k, e, lat - 0.07, lat + 0.07, 0.0, e.length, 0.06, Color("b8b4ab"))
+		for end in [e.a, e.b]:
+			if graph.signals.has(end) and e.type > 0:
+				var base := graph.node_trim[end] + 0.6 if end == e.a else e.length - graph.node_trim[end] - 3.0
+				var lat := -e.half + 0.5
+				while lat < e.half - 0.4:
+					_strip(k, e, lat, lat + 0.5, base, base + 2.4, 0.052, paint)
+					lat += 1.05
+	for t in track_gaps():
+		_strip(k, t, -2.1, 2.1, 0.0, t.length, 0.02, Color("5d5a55"))
+		var s := 0.0
+		while s < t.length:
+			_strip(k, t, -1.1, 1.1, s, minf(s + 0.35, t.length), 0.045, Color("5b4a3a"))
+			s += 1.1
+		for lat in [-0.6, 0.6]:
+			_strip(k, t, lat - 0.07, lat + 0.07, 0.0, t.length, 0.06, Color("b8b4ab"))
+	var mi := MeshInstance3D.new()
+	mi.mesh = k.build()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+## Stretches of the railway on land that no road follows, as loose edges.
+func track_gaps() -> Array:
+	var out := []
+	for i in [0, 4]:
+		var e := RoadGraph.Edge.new()
+		e.pa = Train.LINE[i]
+		e.pb = Train.LINE[i + 1]
+		e.length = e.pa.distance_to(e.pb)
+		e.dir = (e.pb - e.pa) / e.length
+		e.right = Vector2(-e.dir.y, e.dir.x)
+		e.half = 2.1
+		out.append(e)
+	return out
+
+## One sheet of water over all the low ground; the shader raises it with the flood.
+func _flood_sheet() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step := 7.0
+	var done := {}
+	for b in CityData.BASINS:
+		var n := ceili(b[2] / step) + 1
+		var c := Vector2i(roundi(b[0] / step), roundi(b[1] / step))
+		for x in range(c.x - n, c.x + n):
+			for z in range(c.y - n, c.y + n):
+				if done.has(Vector2i(x, z)):
+					continue
+				done[Vector2i(x, z)] = true
+				var pts := [Vector2(x, z) * step, Vector2(x + 1, z) * step, Vector2(x + 1, z + 1) * step, Vector2(x, z + 1) * step]
+				var lows := pts.map(Weather.bowl)
+				if lows.max() <= 0.0 or x * step > maxf(278.0, Riverside.shore(z * step)) + 3.0:
+					continue
+				for i in [0, 1, 2, 0, 2, 3]:
+					st.set_normal(Vector3.UP)
+					st.set_uv(Vector2(lows[i], 0))
+					st.add_vertex(v3(pts[i]))
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/flood.gdshader")
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+func _strip(k: MeshKit, e: RoadGraph.Edge, l0: float, l1: float, s0: float, s1: float, y: float, col: Color) -> void:
+	if s1 > s0:
+		k.quad(v3(e.at(s0, l0), y), v3(e.at(s1, l0), y), v3(e.at(s1, l1), y), v3(e.at(s0, l1), y), Vector3.UP, col)
+
+func _disc(k: MeshKit, n: int, extra: float, y: float, col: Color) -> void:
+	var r := 0.0
+	for ei in graph.node_edges[n]:
+		r = maxf(r, graph.edges[ei].half)
+	r += extra
+	var c := v3(graph.nodes[n], y)
+	for i in 14:
+		var a := TAU * i / 14.0
+		var b := TAU * (i + 1) / 14.0
+		k.tri(c, c + Vector3(cos(a), 0, sin(a)) * r, c + Vector3(cos(b), 0, sin(b)) * r, Vector3.UP, col)
+
+# ---------------------------------------------------------------- buildings
+func _style_for(e: RoadGraph.Edge, district: int) -> int:
+	var odds: Array = MIX[district]
+	var r := rng.randf()
+	if e.type == CityData.AVENUE:
+		if r < 0.2:
+			return 2
+		if r < (0.32 if district >= 4 else 0.24):
+			return 9 if district != 0 else 8
+		r = rng.randf()
+	elif e.type == CityData.ALLEY:
+		r *= 0.86 # the last entries are blocks too big for an alley
+	for i in range(0, odds.size(), 2):
+		r -= odds[i + 1]
+		if r < 0.0:
+			return odds[i]
+	return 0
+
+## House styles per district as [style, share, ...].
+## 0 tube house, 1 villa, 2 office, 4 collective block, 6 new-built tube house,
+## 7 merchant house, 8 pastel "palace", 9 apartment tower
+const MIX := [
+	[0, 0.42, 7, 0.36, 8, 0.10, 6, 0.08, 1, 0.04],
+	[1, 0.45, 0, 0.22, 8, 0.12, 6, 0.11, 7, 0.02, 2, 0.08],
+	[0, 0.40, 6, 0.24, 8, 0.20, 7, 0.04, 4, 0.12],
+	[1, 0.48, 8, 0.18, 0, 0.18, 6, 0.10, 2, 0.06],
+	[6, 0.32, 8, 0.28, 0, 0.18, 1, 0.12, 7, 0.06, 9, 0.04],
+	[6, 0.30, 0, 0.26, 8, 0.20, 1, 0.08, 4, 0.08, 9, 0.08],
+	[0, 0.36, 6, 0.24, 8, 0.18, 7, 0.06, 4, 0.12, 9, 0.04],
+	[7, 1.0], # Phúc Tân builds its own shacks, see riverside.gd
+]
+
+func _frontage(e: RoadGraph.Edge, side: int) -> void:
+	if Riverside.here(e):
+		Riverside.frontage(self, e, side)
+		return
+	var out := -e.right * side      # house front looks back at the road
+	var line: float = e.half + RoadGraph.WALK[e.type]
+	var s := 1.0
+	while s < e.length - 3.0:
+		var mid := e.at(s, line * side)
+		var district := CityData.district_of(mid)
+		var style := _style_for(e, district)
+		var w := rng.randf_range(3.2, 4.8)
+		var depth := rng.randf_range(9.0, 13.0)
+		if style == 1:
+			w = rng.randf_range(6.5, 10.0)
+			depth = rng.randf_range(9.0, 12.0)
+		elif style == 2:
+			w = rng.randf_range(8.0, 14.0)
+			depth = rng.randf_range(12.0, 15.0)
+		elif style == 4:
+			w = rng.randf_range(12.0, 18.0)
+			depth = 9.0
+		elif style == 9:
+			w = rng.randf_range(15.0, 21.0)
+			depth = rng.randf_range(13.0, 16.0)
+		if e.type == CityData.ALLEY:
+			depth = rng.randf_range(6.0, 9.0)
+			style = 0 if style in [2, 4, 9] else style
+			w = minf(w, 5.0)
+		var placed := false
+		for attempt in 3:
+			if s + w > e.length + 1.0:
+				w = maxf(3.0, e.length + 1.0 - s)
+			var c := e.at(s + w * 0.5, (line + depth * 0.5) * side)
+			if not _reserved.overlaps(c, e.dir, Vector2(w * 0.5 - 0.03, depth * 0.5 - 0.03)):
+				_house(e, side, s + w * 0.5, c, out, w, depth, style, line)
+				placed = true
+				break
+			if attempt == 0:
+				style = 0 if style in [1, 2, 4, 9] else style
+				w = 3.4
+			depth = [6.5, 4.0, 3.0][attempt]
+		s += w if placed else 1.2
+
+func _house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vector2, w: float, depth: float, style: int, line: float, want_floors := 0) -> void:
+	_reserved.add(c, e.dir, Vector2(w * 0.5, depth * 0.5))
+	var floors := rng.randi_range(2, 5)
+	var alley := e.type == CityData.ALLEY
+	if alley: # tall and thin: land is dear, so families build up
+		floors = {6: rng.randi_range(5, 8), 8: rng.randi_range(5, 8), 7: rng.randi_range(2, 4)}.get(style, rng.randi_range(4, 7))
+	elif style == 7:
+		floors = rng.randi_range(1, 2)
+	elif style == 1:
+		floors = rng.randi_range(2, 3)
+	elif style == 2:
+		floors = rng.randi_range(5, 10)
+	elif style == 4:
+		floors = 5
+	elif style == 7:
+		floors = 2
+	elif style == 9:
+		floors = rng.randi_range(10, 17)
+	elif style in [6, 8]:
+		floors = rng.randi_range(4, 6)
+	elif CityData.district_of(c) == 0 and rng.randf() < 0.3:
+		floors = 2
+	if want_floors > 0:
+		floors = want_floors
+	var hh := floors * 3.3
+	solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), hh)
+	var pal := TUBE_COLORS
+	if style == 1:
+		pal = VILLA_COLORS
+	elif style == 2:
+		pal = MODERN_COLORS
+	elif style == 4:
+		pal = ["b9ab8f", "a8a596", "c2a884"]
+	elif style == 6:
+		pal = CONCRETES
+	elif style == 7:
+		pal = LIMEWASH
+	elif style == 8:
+		pal = PASTELS
+	elif style == 9:
+		pal = TOWER_COLORS
+	var col := _pick(pal).lightened(rng.randf_range(-0.05, 0.08))
+	var code := Color(col.r, col.g, col.b, style + rng.randf_range(0.05, 0.95))
+	_claim(c, out, w, depth, hh)
+	put("house", c, hh * 0.5, Vector3(w, hh, depth), out, code)
+	var front := c + out * depth * 0.5
+
+	# roofline
+	if style in [6, 8, 9]:
+		_crown(style, c, hh, front, w, depth, out, e.dir, col)
+	elif style in [1, 7] or (style == 0 and floors <= 3 and rng.randf() < 0.45):
+		var rc := Color("9c5236").lerp(Color("6f4738"), rng.randf())
+		if style == 1:
+			rc = Color("8a4a3a")
+		elif style == 7:
+			rc = Color("6b5148").lerp(Color("8a5a48"), rng.randf())
+		var bs := facing(out) * Basis(Vector3.UP, PI / 2)
+		_b.gable.add(Transform3D(bs.scaled_local(Vector3(depth + 0.8, 1.9, w + 0.1)), v3(c, hh)), Color(rc.r, rc.g, rc.b, 0))
+	else:
+		block(front - out * 0.12, hh + 0.4, Vector3(w, 0.8, 0.2), out, col.lightened(0.1))
+		var top := rng.randf()
+		if style == 0 and top < 0.35: # corrugated tin shed over the terrace
+			var bs := facing(out) * Basis(Vector3.RIGHT, 0.1)
+			_b.cube.add(Transform3D(bs.scaled_local(Vector3(w * 0.98, 0.1, depth * 0.7)), v3(c, hh + 2.3)), _pick(TIN) * Color(1, 1, 1, 0))
+			for sx in [-0.45, 0.45]:
+				block(c + e.dir * w * sx + out * depth * 0.3, hh + 1.2, Vector3(0.1, 2.2, 0.1), out, Color("6e6a61"))
+		elif top < 0.7:
+			block(c - out * depth * 0.2, hh + 1.1, Vector3(w * 0.6, 2.2, 3.0), out, col.darkened(0.1))
+		if rng.randf() < 0.55: # steel water tank
+			_tank(c + e.dir * w * 0.15 + out * depth * 0.1, hh, e.dir)
+	# shopfront
+	if style in [0, 1, 6, 7, 8]:
+		if e.type != CityData.ALLEY or rng.randf() < 0.35:
+			if rng.randf() < 0.75:
+				_sign(CityData.SHOP_SIGNS[rng.randi() % CityData.SHOP_SIGNS.size()], front + out * 0.14, 3.05, w * 0.92, 0.82, out)
+			if rng.randf() < 0.6:
+				var ac := _pick(["b8402f", "2f6d58", "31589a", "c9a13b", "7d7a73"])
+				var bs := facing(out) * Basis(Vector3.RIGHT, 0.32)
+				_b.cube.add(Transform3D(bs.scaled_local(Vector3(w * 0.94, 0.08, 1.7)), v3(front + out * 0.8, 2.5)), Color(ac.r, ac.g, ac.b, 0))
+		for f in range(1, floors):
+			if alley:
+				if rng.randf() < 0.88:
+					_alley_balcony(front, out, e.dir, w, f * 3.3, style, col)
+			elif style == 8 or style == 7:
+				if style == 8 and rng.randf() < 0.75: # rounded balcony with a stone rail
+					block(front + out * 0.4, f * 3.3 + 0.05, Vector3(w * 0.8, 0.18, 0.9), out, Color("f3ead2"))
+					block(front + out * 0.8, f * 3.3 + 0.5, Vector3(w * 0.8, 0.12, 0.12), out, Color("f3ead2"))
+					for sx in [-0.36, -0.12, 0.12, 0.36]:
+						block(front + out * 0.8 + e.dir * w * sx, f * 3.3 + 0.28, Vector3(0.12, 0.4, 0.12), out, Color("f3ead2"))
+			elif rng.randf() < 0.06 and style == 0: # iron "tiger cage" hung off the front
+				block(front + out * 0.55, f * 3.3 + 1.35, Vector3(w * 0.8, 0.08, 1.1), out, Color("6b6257"))
+				for sx in 6:
+					block(front + out * 1.06 + e.dir * w * (sx - 2.5) * 0.155, f * 3.3 + 0.7, Vector3(0.05, 1.4, 0.05), out, Color("8a8f94"))
+			elif rng.randf() < 0.42:
+				var y := f * 3.3
+				var bw := w * (0.9 if style == 0 else 0.4)
+				block(front + out * 0.45, y + 0.08, Vector3(bw, 0.14, 0.9), out, col.darkened(0.15))
+				block(front + out * 0.86, y + 0.58, Vector3(bw, 0.8, 0.07), out, _pick(["3c4a45", "6b6257", "d8d2c0", "2f5a52"]))
+				if rng.randf() < 0.5:
+					block(front + out * 0.8 + e.dir * rng.randf_range(-0.3, 0.3) * bw, y + 1.12, Vector3(bw * 0.5, 0.45, 0.4), out, _pick(LEAF))
+			elif rng.randf() < 0.2:
+				block(front + out * 0.25 + e.dir * w * 0.3, f * 3.3 + 0.5, Vector3(0.8, 0.55, 0.4), out, Color("d5d8d6"))
+		if rng.randf() < 0.13: # national flag by the door
+			var fp := front + out * 0.9 + e.dir * w * 0.4
+			block(fp, 3.9, Vector3(0.05, 0.05, 1.8), out, Color("c8c8c8"))
+			block(fp + out * 0.5, 3.45, Vector3(0.06, 0.8, 1.1), out, Color("d8241c"), 0.12)
+			block(fp + out * 0.5, 3.45, Vector3(0.09, 0.28, 0.28), out, Color("ffd428"), 0.25)
+	Batch.owner = -1
+
+	var key := e.name + str(side)
+	var step := 2 if side == 1 else 1
+	_numbers[key] = _numbers.get(key, step - 2) + 2
+	if style in [0, 1, 2, 4, 6, 7, 8, 9] and s > 4.0 and s < e.length - 4.0:
+		var lat := (e.half - (1.1 if e.type > 0 else 1.0)) * side
+		addresses.append({
+			"edge": e.id, "s": s, "side": side, "no": _numbers[key],
+			"label": "%d %s" % [_numbers[key], e.name], "stop": e.at(s, lat),
+			"door": front + out * 0.7 if e.type > 0 else front + out * 0.95, "out": out, "district": CityData.district_of(front)})
+
+## Alley houses hang something off nearly every floor: railings, stone
+## balustrades, timber galleries or iron cages, with plants and washing.
+func _alley_balcony(front: Vector2, out: Vector2, along: Vector2, w: float, y: float, style: int, col: Color) -> void:
+	var deep := rng.randf_range(0.65, 0.95)
+	var bw := w * (0.92 if rng.randf() < 0.7 else 0.55)
+	var edge := front + out * deep
+	var slab := Color("f3ead2") if style == 8 else (Color("6b4a35") if style == 7 else col.darkened(0.15))
+	block(front + out * deep * 0.5, y + 0.06, Vector3(bw, 0.16, deep), out, slab)
+	if style != 8 and style != 7 and rng.randf() < 0.2: # caged in, up to the slab above
+		var iron := _pick(["8a8f94", "5b6a66", "3f6f8a"])
+		block(front + out * deep * 0.5, y + 2.5, Vector3(bw, 0.08, deep), out, iron)
+		block(edge, y + 0.95, Vector3(bw, 0.07, 0.07), out, iron)
+		var n := maxi(4, roundi(bw / 0.55))
+		for i in n + 1:
+			block(edge + along * bw * (float(i) / n - 0.5) * 0.98, y + 1.3, Vector3(0.05, 2.4, 0.05), out, iron)
+	else:
+		var rail := Color("f3ead2") if style == 8 else (Color("5a3c2a") if style == 7 else _pick(["3c4a45", "6b6257", "d8d2c0", "2f5a52", "31589a"]))
+		block(edge, y + 1.0, Vector3(bw, 0.09, 0.1), out, rail)
+		if style in [0, 1] and rng.randf() < 0.45: # solid parapet
+			block(edge, y + 0.55, Vector3(bw, 0.85, 0.07), out, rail)
+		else:
+			var n := maxi(4, roundi(bw / 0.5))
+			for i in n + 1:
+				block(edge + along * bw * (float(i) / n - 0.5) * 0.98, y + 0.55, Vector3(0.06, 0.85, 0.06), out, rail)
+	var r := rng.randf()
+	if r < 0.4: # pots along the rail
+		block(edge - out * 0.12 + along * rng.randf_range(-0.2, 0.2) * bw, y + 1.15, Vector3(bw * rng.randf_range(0.3, 0.6), 0.45, 0.35), out, _pick(LEAF))
+	elif r < 0.65: # washing on a pole
+		block(edge - out * 0.15, y + 2.05, Vector3(bw * 0.9, 0.04, 0.04), out, Color("c8c8c8"))
+		for i in 3:
+			block(edge - out * 0.15 + along * bw * (i - 1) * 0.27, y + 1.7, Vector3(0.42, 0.66, 0.05), out, _pick(["e9e6df", "8fb0c9", "c98a86", "d9c48e", "5f6f86"]))
+
+func _tank(p: Vector2, y: float, along: Vector2) -> void:
+	var bs := facing(along) * Basis(Vector3.RIGHT, PI / 2)
+	_b.tank.add(Transform3D(bs.scaled_local(Vector3(1.05, 1.7, 1.05)), v3(p, y + 1.25)), Color(0.76, 0.79, 0.81, 0.0))
+	block(p, y + 0.35, Vector3(1.0, 0.7, 0.7), along, Color("7b7e80"))
+
+## Roof of the taller house styles.
+func _crown(style: int, c: Vector2, hh: float, front: Vector2, w: float, depth: float, out: Vector2, along: Vector2, col: Color) -> void:
+	match style:
+		6: # roof garden under a pergola
+			block(front - out * 0.1, hh + 0.45, Vector3(w, 0.9, 0.15), out, Color("4a5358"))
+			block(c - out * depth * 0.25, hh + 1.3, Vector3(w * 0.9, 2.6, depth * 0.4), out, col.darkened(0.06))
+			for i in 4:
+				block(c + out * depth * (0.05 + i * 0.12), hh + 2.6, Vector3(w * 0.9, 0.12, 0.14), out, Color("7a5a40"))
+			block(front - out * 0.6, hh + 0.75, Vector3(w * 0.85, 0.7, 0.6), out, _pick(LEAF))
+			if rng.randf() < 0.6:
+				_tank(c - out * depth * 0.25, hh + 2.6, along)
+		8: # mansard with a dormer, or a little cupola
+			var roof := _pick(["8a3f38", "3f5a78", "4f6b5a", "9c5236"])
+			block(front + out * 0.1, hh + 0.15, Vector3(w + 0.1, 0.35, 0.6), out, Color("f3ead2"))
+			block(c, hh + 1.2, Vector3(w * 0.88, 2.4, depth * 0.86), out, roof)
+			block(front - out * depth * 0.06, hh + 1.2, Vector3(1.3, 1.9, 0.5), out, Color("f3ead2"))
+			if rng.randf() < 0.45:
+				var p := front - out * w * 0.45
+				_b.tank.add(Transform3D(Basis.from_scale(Vector3(w * 0.6, 1.6, w * 0.6)), v3(p, hh + 3.2)), Color(0.95, 0.91, 0.82, 0.0))
+				_b.dome.add(Transform3D(Basis.from_scale(Vector3(w * 0.68, w * 0.75, w * 0.68)), v3(p, hh + 4.1)), Color(roof.r, roof.g, roof.b, 0.0))
+				block(p, hh + 4.6 + w * 0.35, Vector3(0.1, 1.3, 0.1), out, Color("d8b13f"))
+			else:
+				_tank(c - out * depth * 0.2, hh + 2.4, along)
+		9:
+			block(c, hh + 0.5, Vector3(w + 0.5, 1.0, depth + 0.5), out, col.darkened(0.15))
+			block(c, hh + 2.6, Vector3(w * 0.4, 3.6, depth * 0.5), out, col.darkened(0.05))
+			block(c + along * w * 0.3, hh + 3.4, Vector3(0.15, 5.0, 0.15), out, Color("c8433a"), 0.5)
+			for sx in [-0.36, 0.36]:
+				_tank(c + along * w * sx, hh + 1.0, along)
+
+func _infill() -> void:
+	# Low roofs fill the hidden hearts of the blocks.
+	for gx in range(-666, 270, 9):
+		for gy in range(-580, 578, 9):
+			_reseed("infill", Vector2(gx, gy))
+			var p := Vector2(gx + rng.randf_range(-1.5, 1.5), gy + rng.randf_range(-1.5, 1.5))
+			var loc := graph.locate(p)
+			var e := graph.edges[loc.edge]
+			if loc.dist > 75.0 or not _inside(p) or CityData.district_of(p) == Riverside.DISTRICT:
+				continue
+			var half := Vector2(rng.randf_range(3.0, 4.6), rng.randf_range(3.0, 4.6))
+			if _reserved.overlaps(p, e.dir, half):
+				half = Vector2(2.2, 2.2)
+				if _reserved.overlaps(p, e.dir, half):
+					continue
+			_reserved.add(p, e.dir, half)
+			var hh := rng.randi_range(1, 4) * 3.3
+			if loc.dist > 42.0:
+				hh = rng.randi_range(1, 2) * 3.3 # sheds and yards deep inside
+			solid.add(p, e.dir, half, hh)
+			var col := _pick(TUBE_COLORS).darkened(0.1)
+			_claim(p, e.right, half.x * 2, half.y * 2, hh)
+			put("house", p, hh * 0.5, Vector3(half.x * 2, hh, half.y * 2), e.right, Color(col.r, col.g, col.b, rng.randf_range(0.05, 0.95)))
+			if rng.randf() < 0.6:
+				var rc := Color("9c5236").lerp(Color("6f5548"), rng.randf())
+				_b.gable.add(Transform3D(facing(e.right).scaled_local(Vector3(half.x * 2.1, 1.6, half.y * 2.1)), v3(p, hh)), Color(rc.r, rc.g, rc.b, 0))
+			Batch.owner = -1
+
+func _inside(p: Vector2) -> bool:
+	return Geometry2D.is_point_in_polygon(p, _limits)
+
+# ---------------------------------------------------------------- street life
+## Street trade: [half length, half depth, height] of each stall.
+const STALLS := {"tra_da": [1.25, 0.8, 1.2], "banh_mi": [0.85, 0.5, 1.4],
+	"banh_mi_stand": [1.35, 0.8, 1.4], "cafe": [2.3, 0.8, 1.2], "pho": [2.1, 0.8, 1.2], "fruit_cart": [0.85, 0.5, 1.3],
+	"sua_xe": [1.5, 0.8, 1.2], "baskets": [0.95, 0.4, 0.6], "flower_bike": [0.9, 0.5, 1.2], "balloons": [0.25, 0.25, 1.2],
+	"alley_cafe": [1.8, 0.36, 1.2], "alley_food": [1.8, 0.36, 1.2], "alley_banh_mi": [0.85, 0.3, 1.4], "alley_table": [0.85, 0.34, 1.2]}
+## What lines the alleys, as [kind, share, ...]. All of it keeps within 0.75 m of the wall.
+const ALLEY_TRADE := ["alley_cafe", 0.32, "alley_food", 0.24, "alley_table", 0.2, "alley_banh_mi", 0.1, "baskets", 0.14]
+const ALLEY_BUSY := 0.8               ## chance that a free stretch of alley wall is used
+const PARASOLS := ["c8322d", "2c6bb0", "e0a92e", "2f8a55", "d9622b", "f0ead8"]
+const BOARDS := {"cafe": ["CÀ PHÊ", "CÀ PHÊ TRỨNG", "NÂU ĐÁ"], "pho": ["PHỞ BÒ", "PHỞ GÀ", "PHỞ GIA TRUYỀN"],
+	"alley_cafe": ["CÀ PHÊ", "CÀ PHÊ TRỨNG", "TRÀ CHANH"], "alley_food": ["BÚN CHẢ", "BÚN ĐẬU", "NEM RÁN"], "alley_banh_mi": ["BÁNH MÌ"],
+	"banh_mi_stand": ["BÁNH MÌ", "BÁNH MÌ PATÊ", "BÁNH MÌ TRỨNG"]}
+const FIXER_GAP := 105.0               ## metres between pavement mechanics
+var _fixers: Array = []
+const TARPS := ["2c6bb0", "2c6bb0", "2f8a55", "d9622b"]
+var stall_spots: Array = []           ## [position, street direction, kind], for the tests
+var park_stalls: Array = []            ## sellers away from any kerb: [position, direction, kind]
+var stalls_on := {}                    ## road -> the ones that sell something, same layout
+var stalls := {}                       ## kind -> how many stand in the city
+
+func _stall(e: RoadGraph.Edge, s: float, side: int, kind: String) -> void:
+	var size: Array = STALLS[kind]
+	var out: Vector2 = -e.right * side
+	var p := e.at(s, (e.half + 0.31 - size[1] if e.type == CityData.ALLEY else e.half + 0.35 + size[1]) * side)
+	if GS.MENU.has(kind):
+		if not stalls_on.has(e.id):
+			stalls_on[e.id] = []
+		stalls_on[e.id].append([p, e.dir, kind])
+	_put_stall(p, e.dir, out, kind, e.id)
+
+## A stall away from the kerb, by a lake or in a park: +Z of the mesh faces `out`.
+func open_stall(p: Vector2, out: Vector2, kind: String) -> void:
+	if GS.MENU.has(kind):
+		park_stalls.append([p, out.orthogonal(), kind])
+	_put_stall(p, out.orthogonal(), out, kind, graph.locate(p).edge)
+
+func _put_stall(p: Vector2, dir: Vector2, out: Vector2, kind: String, edge: int) -> void:
+	var size: Array = STALLS[kind]
+	var shade := _pick(TARPS if kind == "pho" else PARASOLS.slice(0, 5) if BOARDS.has(kind) else PARASOLS)
+	put(kind, p, 0.0, Vector3.ONE, out, Color(shade.r, shade.g, shade.b, rng.randf()))
+	solid.add(p, dir, Vector2(size[0], size[1]), size[2])
+	stalls[kind] = stalls.get(kind, 0) + 1
+	stall_spots.append([p, dir, kind, edge])
+	match kind:
+		"tra_da": # hand-painted board, readable from both directions
+			for f in [1.0, -1.0]:
+				_sign("TRÀ ĐÁ", p + dir * (1.3 + 0.03 * f) + out * 0.55, 0.62, 0.85, 0.4, dir * f)
+			block(p + dir * 1.3 + out * 0.55, 0.45, Vector3(0.05, 0.9, 0.05), out, Color("8a6a42"))
+		"sua_xe": # an old board hung on a post, for both directions
+			var line: String = ["SỬA XE", "SỬA XE", "VÁ XĂM", "BƠM VÁ"][rng.randi() % 4]
+			for f in [1.0, -1.0]:
+				_sign(line, p + facing_side(out) * 1.35 + out * 0.3 + dir * 0.05 * f, 1.55, 1.0, 0.42, dir * f)
+		"banh_mi":
+			_sign("BÁNH MÌ", p + out * 0.42, 0.63, 1.35, 0.4, out)
+		"alley_cafe", "alley_food", "alley_banh_mi":
+			var names: Array = BOARDS[kind]
+			var board: String = names[rng.randi() % names.size()]
+			var hang: Vector2 = p + dir * (size[0] - 0.1) * (1.0 if rng.randf() < 0.5 else -1.0)
+			for f in [1.0, -1.0]: # hung out from the wall, facing both ways along the alley
+				_sign(board, hang + dir * 0.03 * f, 2.55, 0.72, 0.3, dir * f)
+			if kind == "alley_food":
+				var grill := facing(out) * Vector3(-1.45, 0, 0.08)
+				_b.steam.add(Transform3D(Basis.IDENTITY, v3(p, 0.42) + grill), Color())
+		"cafe", "pho", "banh_mi_stand":
+			var texts: Array = BOARDS[kind]
+			var text: String = texts[rng.randi() % texts.size()]
+			_sign(text, p + out * 0.58, 2.42, 1.7, 0.46, out) # over the awning, for the road
+			var end: Vector2 = dir * (size[0] + 0.04)
+			for f in [1.0, -1.0]: # and on both ends, for riders coming along it
+				_sign(text, p + end * f - out * 0.1, 2.05, 1.05, 0.34, dir * f)
+			if kind == "pho":
+				var pot := facing(out) * Vector3(-1.62, 0, 0.15)
+				_b.steam.add(Transform3D(Basis.IDENTITY, v3(p, 0.95) + pot), Color())
+
+## The +X side of a mesh turned towards `out`.
+func facing_side(out: Vector2) -> Vector2:
+	var x := facing(out) * Vector3.RIGHT
+	return Vector2(x.x, x.z)
+
+## Sellers to show on maps, thinned out so that their icons do not pile up: [position, kind].
+var _marks: Array = []
+func seller_marks() -> Array:
+	if _marks.is_empty():
+		var taken := {}
+		for s in stall_spots.filter(func(q): return q[2] == "sua_xe") + stall_spots: # mechanics first
+			if not GS.MENU.has(s[2]) or graph.edges[s[3]].type == CityData.ALLEY:
+				continue
+			var c := Vector2i((s[0] / 26.0).floor())
+			var free := true
+			for dx in 3:
+				for dy in 3:
+					for q in taken.get(c + Vector2i(dx - 1, dy - 1), []):
+						free = free and q.distance_to(s[0]) > 26.0
+			if free:
+				taken[c] = taken.get(c, []) + [s[0]]
+				_marks.append([s[0], s[2]])
+	return _marks
+
+## The stall a rider on this road could order from, or [].
+func stall_near(p: Vector2, edge: int) -> Array:
+	var best := []
+	var least := 2.8
+	for s in stalls_on.get(edge, []) + park_stalls:
+		var d: Vector2 = p - s[0]
+		var dir: Vector2 = s[1]
+		var gap := Vector2(maxf(0.0, absf(d.dot(dir)) - STALLS[s[2]][0]), maxf(0.0, absf(d.dot(dir.orthogonal())) - STALLS[s[2]][1])).length()
+		if gap < least:
+			least = gap
+			best = s
+	return best
+
+func _pick_stall(e: RoadGraph.Edge, district: int) -> String:
+	var lake: bool = e.name in LAKESIDE
+	# somewhere to sit and eat first: phở in the old streets, coffee by the water
+	var r := rng.randf()
+	var pho := 0.24 if district == 0 else 0.15
+	var cafe := 0.34 if lake else (0.24 if district in [0, 1, 4] else 0.16)
+	if r < pho:
+		return "pho"
+	if r < pho + cafe:
+		return "cafe"
+	if r < pho + cafe + 0.12:
+		return "banh_mi_stand"
+	r = rng.randf()
+	if lake and r < 0.3:
+		return "balloons"
+	if r < 0.4:
+		return "tra_da"
+	if r < 0.55:
+		return "banh_mi"
+	if r < 0.7:
+		return "fruit_cart"
+	if r < (0.92 if district == 4 else 0.82): # flowers come from the Tây Hồ gardens
+		return "flower_bike"
+	return "baskets"
+
+func _pick_alley() -> String:
+	var r := rng.randf()
+	for i in range(0, ALLEY_TRADE.size(), 2):
+		r -= ALLEY_TRADE[i + 1]
+		if r < 0.0:
+			return ALLEY_TRADE[i]
+	return ALLEY_TRADE[0]
+
+## The same for a stretch of alley wall, clear of anything already standing there.
+func _alley_fits(e: RoadGraph.Edge, s: float, side: int, half: float, end: float) -> bool:
+	if not _stall_fits(e, s, side, half, end):
+		return false
+	for x in [s, s + half, s + half * 2.0]: # clear of whatever crosses or joins here
+		var p := e.at(x, 1.7 * side)
+		for ei in graph.near(p):
+			var o := graph.edges[ei]
+			if ei != e.id and Geometry2D.get_closest_point_to_segment(p, o.pa, o.pb).distance_to(p) < o.half + RoadGraph.WALK[o.type]: # nor out on its pavement
+				return false
+	return not solid.overlaps(e.at(s + half, 2.05 * side), e.dir, Vector2(half, 0.33))
+
+## True when a stall `half` long, starting at `s`, clears junctions, tracks, doorways and poles.
+func _stall_fits(e: RoadGraph.Edge, s: float, side: int, half: float, end: float) -> bool:
+	if s + half * 2.0 > end or _blocked(e, s, side) or _blocked(e, s + maxf(0.0, half * 2.0 - 3.0), side):
+		return false
+	if side == _pole_side(e):
+		for at in _poles(e):
+			if absf(at - s - half) < half + 0.25:
+				return false
+	return true
+
+const LAKESIDE := ["Thanh Niên", "Đinh Tiên Hoàng", "Lê Thái Tổ", "Lạc Long Quân", "Tạ Quang Bửu"]
+
+func _furniture(e: RoadGraph.Edge) -> void:
+	var district := CityData.district_of((e.pa + e.pb) * 0.5)
+	for side in [-1, 1]:
+		var out: Vector2 = -e.right * side
+		var kerb: float = e.half + 0.75
+		var s := graph.node_trim[e.a] + 3.5 + rng.randf() * 3.0
+		var end := e.length - graph.node_trim[e.b] - 3.5
+		if e.type == CityData.ALLEY:
+			s = graph.node_trim[e.a] + 0.8 + rng.randf()
+			end += 2.7
+			var busy := ALLEY_BUSY
+			if Riverside.here(e): # fewer stalls, and none in the gates of the dyke
+				busy = 0.4
+				s += 8.0 if Riverside.gate_road(graph, e.a) else 0.0
+				end -= 8.0 if Riverside.gate_road(graph, e.b) else 0.0
+			while s < end:
+				if rng.randf() < busy:
+					var kind := _pick_alley()
+					if not _alley_fits(e, s, side, STALLS[kind][0], end):
+						kind = "alley_table"
+					var half: float = STALLS[kind][0]
+					if _alley_fits(e, s, side, half, end):
+						_stall(e, s + half, side, kind)
+						s += half * 2.0 + rng.randf_range(0.15, 1.2)
+					else:
+						s += 0.8
+					continue
+				if not _off_road(e.at(s, (e.half + 0.1) * side), -0.35):
+					pass
+				elif rng.randf() < 0.3:
+					put("parked", e.at(s, (e.half - 0.05) * side), 0.0, Vector3.ONE, e.right, _pick(BIKE_PAINT))
+					solid.add(e.at(s, (e.half + 0.1) * side), e.dir, Vector2(0.75, 0.22), 1.0)
+				elif rng.randf() < 0.15:
+					block(e.at(s, (e.half + 0.05) * side), 0.45, Vector3(0.7, 0.9, 0.5), out, _pick(LEAF))
+				s += rng.randf_range(1.8, 3.2)
+			continue
+		var leafy := 0.5
+		if e.name in ["Phan Đình Phùng", "Thanh Niên", "Lạc Long Quân"] or district in [1, 3]:
+			leafy = 0.8
+		var trade: float = 0.34 if district == 0 or e.name in LAKESIDE else 0.2
+		while s < end:
+			var p := e.at(s, kerb * side)
+			if _blocked(e, s, side) or vistas.overlaps(p, e.dir, Vector2(1.5, 0.5)):
+				s += 3.0
+				continue
+			if _stall_fits(e, s, side, STALLS.sua_xe[0], end) and _fixers.all(func(q): return q.distance_to(p) > FIXER_GAP):
+				_stall(e, s + STALLS.sua_xe[0], side, "sua_xe")
+				_fixers.append(p)
+				s += STALLS.sua_xe[0] * 2.0 + rng.randf_range(1.6, 4.0)
+				continue
+			if rng.randf() < trade:
+				var kind := _pick_stall(e, district)
+				if not _stall_fits(e, s, side, STALLS[kind][0], end):
+					kind = "tra_da"
+				var half: float = STALLS[kind][0]
+				if _stall_fits(e, s, side, half, end):
+					_stall(e, s + half, side, kind)
+					s += half * 2.0 + rng.randf_range(1.6, 4.0)
+					continue
+			var r := rng.randf()
+			if r < leafy:
+				var sc := rng.randf_range(0.85, 1.35) * (1.15 if e.type == CityData.AVENUE else 0.85)
+				_b.tree.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * sc), v3(p)), _pick(LEAF))
+				solid.add(p, e.dir, Vector2(0.25, 0.25), 2.0)
+				s += rng.randf_range(4.0, 7.0)
+			elif r < leafy + 0.22:
+				var n := rng.randi_range(2, 6)
+				for i in n: # a neat rank of parked scooters
+					put("parked", e.at(s + i * 0.72, (kerb + 0.55) * side), 0.0, Vector3.ONE, out, _pick(BIKE_PAINT))
+				solid.add(e.at(s + (n - 1) * 0.36, (kerb + 0.55) * side), e.dir, Vector2(n * 0.36, 0.8), 1.1)
+				s += n * 0.72 + rng.randf_range(2.0, 5.0)
+			elif r < leafy + 0.34:
+				for i in rng.randi_range(1, 3):
+					_b.stools.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), v3(e.at(s + i * 1.7, (kerb + 0.8) * side))), Color(0, 0, 0, rng.randf()))
+				s += rng.randf_range(6.0, 9.0)
+			elif r < leafy + 0.4:
+				_b.vendor.add(Transform3D(facing(e.dir), v3(e.at(s, (kerb + 0.3) * side))), Color(0, 0, 0, rng.randf()))
+				s += rng.randf_range(5.0, 9.0)
+			else:
+				s += rng.randf_range(3.0, 6.0)
+	_wires(e)
+	if e.name == "Hàng Mã" or e.name == "Tạ Hiện" or e.name == "Hàng Buồm":
+		var s := 5.0
+		while s < e.length - 5.0: # lantern strings across the street
+			for i in 7:
+				var f := i / 6.0
+				var lat := lerpf(-e.half - 2.0, e.half + 2.0, f)
+				_b.lantern.add(Transform3D(Basis.IDENTITY, v3(e.at(s, lat), 5.6 - sin(f * PI) * 0.9)), Color(1, 1, 1))
+			_cable(e.at(s, -e.half - 2.0), 6.0, e.at(s, e.half + 2.0), 6.0, 0.9)
+			s += 7.0
+
+## A tree at a given spot, solid at the trunk.
+func plant(p: Vector2, size := 1.0, col := Color.TRANSPARENT) -> void:
+	_b.tree.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size * rng.randf_range(0.9, 1.1)), v3(p)), col if col.a > 0.0 else _pick(LEAF))
+	solid.add(p, Vector2.RIGHT, Vector2(0.3, 0.3), 2.0)
+
+func willow(p: Vector2) -> void:
+	_b.willow.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), v3(p)), Color.WHITE)
+	solid.add(p, Vector2.RIGHT, Vector2(0.25, 0.25), 2.0)
+
+func bench(p: Vector2, out: Vector2) -> void:
+	put("bench", p, 0.0, Vector3.ONE, out, Color(0, 0, 0, rng.randf()))
+	solid.add(p, out.orthogonal(), Vector2(0.9, 0.3), 0.9)
+
+const BLOOM := ["d8432e", "d8432e", "9a6fc0", "e8b83a", "e58fb0"]   ## phượng, bằng lăng, muồng, ban
+## Lakeside life as [kind, share, ...]; sizes are in Landmarks.KINDS.
+const LAKE_FUN := ["aerobics", 0.17, "badminton", 0.19, "da_cau", 0.15, "tai_chi", 0.13, "chess", 0.17, "gym", 0.14, "football", 0.05]
+const LAKE_TRADE := ["tra_da", 0.38, "cafe", 0.18, "balloons", 0.14, "fruit_cart", 0.1, "banh_mi", 0.07, "flower_bike", 0.07, "baskets", 0.06]
+var activities: Array = []            ## [kind, position, facing]
+var loops: Array = []                 ## jogging rings: [centre, lake radii, people]
+var lake_trees := 0
+var vistas := CollisionGrid.new()      ## street fronts to keep clear of trees and stalls
+var _busy := CollisionGrid.new()       ## ground in use by activities
+
+func activity(kind: String, p: Vector2, out: Vector2) -> void:
+	activities.append([kind, p, out.normalized()])
+	var size: Array = Landmarks.KINDS[kind].plots[0]
+	_busy.add(p, out.normalized().orthogonal(), Vector2(size[2], size[3]))
+
+func _promenade(c: Vector2, r: Vector2) -> void:
+	var ring := PI * (r.x + r.y)
+	loops.append([c, r, clampi(int(ring / 13.0), 5, 46)])
+	var k := MeshKit.new()
+	var n := 48 if ring < 300.0 else 96
+	var inner := Vector2(1.0, 1.0)
+	var outer := Vector2(3.1, 3.1)
+	for i in n:
+		var u := Vector2.from_angle(TAU * i / n)
+		var v := Vector2.from_angle(TAU * (i + 1) / n)
+		k.quad(v3(c + u * (r + inner), 0.0095), v3(c + v * (r + inner), 0.0095), v3(c + v * (r + outer), 0.0095), v3(c + u * (r + outer), 0.0095), Vector3.UP, Color("b98a6a") if i % 2 else Color("ad8062"))
+	var mi := MeshInstance3D.new()
+	mi.mesh = k.build()
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/ground.gdshader")
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+func _draw_from(list: Array) -> String:
+	var r := rng.randf()
+	for i in range(0, list.size(), 2):
+		r -= list[i + 1]
+		if r < 0.0:
+			return list[i]
+	return list[0]
+
+## True when a box by a lake is clear of roads, houses, trees, water and the railway.
+func _open_ground(p: Vector2, axis: Vector2, half: Vector2) -> bool:
+	if solid.overlaps(p, axis, half + Vector2(0.35, 0.35)) or _busy.overlaps(p, axis, half) or Train.near_track(p) < half.length() + 4.0:
+		return false
+	var side := axis.orthogonal()
+	for q: Vector2 in [p, p + axis * half.x + side * half.y, p + axis * half.x - side * half.y, p - axis * half.x + side * half.y, p - axis * half.x - side * half.y]:
+		if not _off_road(q, 0.7):
+			return false
+		for i in CityData.LAKES.size():
+			var l: Array = CityData.LAKES[i]
+			if not left_out.lakes.has(i) and ((q - Vector2(l[0], l[1])) / Vector2(l[2] + 2.9, l[3] + 2.9)).length() < 1.0:
+				return false
+	for l in pois:
+		if l.stop.distance_to(p) < 6.0:
+			return false
+	return true
+
+## Trees, sellers, sport and exercise round every lake.
+func _lakeside() -> void:
+	for i in CityData.LAKES.size():
+		if left_out.lakes.has(i):
+			continue
+		var l: Array = CityData.LAKES[i]
+		var c := Vector2(l[0], l[1])
+		var r := Vector2(l[2], l[3])
+		_reseed("shore", c)
+		# the big groups first, while there is still room for them
+		for k in ["aerobics", "gym", "badminton", "tai_chi", "football"]:
+			var size: Array = Landmarks.KINDS[k].plots[0]
+			for t in 60:
+				var u := Vector2.from_angle(rng.randf() * TAU)
+				var n := (u * Vector2(r.y, r.x)).normalized()
+				var p: Vector2 = c + u * r + n * (3.5 + size[3])
+				if _open_ground(p, n.orthogonal(), Vector2(size[2], size[3])):
+					activity(k, p, -n)
+					_props(k, p, -n)
+					break
+		var a := 0.0
+		while a < TAU: # next to the path: company and something to drink
+			var u := Vector2.from_angle(a)
+			var n := (u * Vector2(r.y, r.x)).normalized() # straight out from the shore
+			var edge := c + u * r
+			var roll := rng.randf()
+			var went := 2.6
+			if roll < 0.2:
+				var kind := _draw_from(LAKE_FUN)
+				var size: Array = Landmarks.KINDS[kind].plots[0]
+				var half := Vector2(size[2], size[3])
+				var p := edge + n * (3.5 + half.y)
+				if _open_ground(p, n.orthogonal(), half):
+					activity(kind, p, -n)
+					_props(kind, p, -n)
+					went = half.x * 2.0 + 1.5
+			elif roll < 0.46:
+				var kind := _draw_from(LAKE_TRADE)
+				var half := Vector2(STALLS[kind][0], STALLS[kind][1])
+				var p := edge + n * (3.9 + half.y)
+				if _open_ground(p, n.orthogonal(), half):
+					open_stall(p, -n, kind)
+					went = half.x * 2.0 + 1.6
+			elif roll < 0.62:
+				var p := edge + n * 3.7
+				if _open_ground(p, n.orthogonal(), Vector2(0.9, 0.3)):
+					bench(p, -n)
+			elif roll < 0.72: # patient men with rods
+				put("angler", edge + n * 0.75, 0.0, Vector3.ONE, -n, Color(0, 0, 0, rng.randf()))
+			elif roll < 0.93:
+				_lake_tree(edge + n * rng.randf_range(3.9, 6.0))
+			a += went / maxf(5.0, (Vector2(-u.y, u.x) * r).length())
+		for row in 4: # and trees wherever there is room behind
+			var around := int(PI * (r.x + r.y) / 5.0)
+			for j in around:
+				var u := Vector2.from_angle(TAU * (j + rng.randf()) / around)
+				_lake_tree(c + u * r + (u * Vector2(r.y, r.x)).normalized() * (5.0 + row * 4.2 + rng.randf_range(-1.2, 1.2)))
+	for g in activities: # ones placed by hand or inside a park
+		if g.size() < 4:
+			_props(g[0], g[1], g[2])
+
+func _lake_tree(p: Vector2) -> void:
+	if _open_ground(p, Vector2.RIGHT, Vector2(0.9, 0.9)):
+		lake_trees += 1
+		plant(p, rng.randf_range(0.8, 1.35), _pick(BLOOM if rng.randf() < 0.24 else LEAF))
+
+## The solid part of an activity: nets, tables, machines. The people are in Leisure.
+func _props(kind: String, p: Vector2, out: Vector2) -> void:
+	for g in activities:
+		if g[1] == p and g.size() < 4:
+			g.append("built")
+	var side := out.orthogonal()
+	match kind:
+		"badminton":
+			put("net", p, 0.0, Vector3.ONE, out, Color.WHITE)
+			solid.add(p, side, Vector2(2.6, 0.15), 1.5)
+			for s in [-1.0, 1.0]:
+				landmark(p + side * s * 2.8, 0.02, Vector3(0.1, 0.05, 11.0), out, Color("f2f2ee"))
+				landmark(p + out * s * 5.4, 0.02, Vector3(5.7, 0.05, 0.1), out, Color("f2f2ee"))
+		"football":
+			for s in [-1.0, 1.0]: # sandals for goalposts
+				for t in [-1.0, 1.0]:
+					block(p + side * s * 5.4 + out * t * 1.2, 0.12, Vector3(0.4, 0.24, 0.3), out, Color("3f78c2"))
+		"chess":
+			put("chess", p, 0.0, Vector3.ONE, out, Color(0, 0, 0, rng.randf()))
+			solid.add(p, side, Vector2(1.0, 0.45), 1.0)
+		"gym":
+			put("gym", p, 0.0, Vector3.ONE, out, Color.WHITE)
+			solid.add(p, side, Vector2(3.0, 0.6), 1.5)
+		"aerobics":
+			put("speaker", p + side * 3.8 + out * 3.5, 0.0, Vector3.ONE, -out, Color.WHITE)
+
+## True when a spot is off every carriageway by at least the margin.
+func _off_road(p: Vector2, margin: float) -> bool:
+	for ei in graph.near(p):
+		var e := graph.edges[ei]
+		if Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) < e.half + margin:
+			return false
+	return true
+
+func _blocked(e: RoadGraph.Edge, s: float, side: int) -> bool:
+	if not e.rail and (Train.near_track(e.at(s, e.half * side)) < 5.5 or Train.near_track(e.at(s + 3.0, e.half * side)) < 5.5):
+		return true
+	if not _off_road(e.at(s, (e.half + 1.3) * side), 0.9) or not _off_road(e.at(s + 3.0, (e.half + 1.3) * side), 0.9):
+		return true
+	for p in pois:
+		if p.edge == e.id and p.side == side and absf(p.s - s) < 10.0:
+			return true
+	return false
+
+func _pole_side(e: RoadGraph.Edge) -> int:
+	return 1 if e.id % 2 == 0 else -1
+
+## How far along the road each power pole stands.
+func _poles(e: RoadGraph.Edge) -> Array[float]:
+	var out: Array[float] = []
+	var a := graph.node_trim[e.a] + 0.5
+	var span := e.length - a - graph.node_trim[e.b] - 0.5
+	if span >= 12.0 and not vistas.overlaps(e.at(e.length * 0.5), e.dir, Vector2(span * 0.3, e.half)):
+		var n := maxi(1, roundi(span / 26.0))
+		for i in n + 1:
+			out.append(a + span * i / n)
+	return out
+
+func _wires(e: RoadGraph.Edge) -> void:
+	var side := _pole_side(e)
+	var lat: float = (e.half + 0.45) * side if e.type > 0 else (e.half + 0.12) * side
+	var prev := Vector2.INF
+	var tall := 7.2 if e.type > 0 else 5.6
+	for s in _poles(e):
+		var p := e.at(s, lat)
+		if not _off_road(p, 0.05):
+			prev = Vector2.INF
+			continue
+		block(p, tall * 0.5, Vector3(0.24, tall, 0.24), e.dir, Color("8c877c"))
+		block(p, tall - 0.5, Vector3(1.5, 0.12, 0.12), e.dir, Color("6e6a61"))
+		solid.add(p, e.dir, Vector2(0.14, 0.14), 2.0)
+		if rng.randf() < 0.6: # a nest of coiled cable
+			block(p, tall - 1.3, Vector3(0.6, 0.55, 0.5), e.dir, Color("1f1f22"))
+		if e.type > 0:
+			var o := -e.right * side
+			block(p + o * 0.9, tall + 0.1, Vector3(0.1, 0.1, 1.9), o, Color("77736a"))
+			block(p + o * 1.8, tall, Vector3(0.35, 0.14, 0.7), o, Color("ffdf9a"), 1.6)
+		if prev != Vector2.INF:
+			for j in 4:
+				var off := e.right * (j - 1.5) * 0.4
+				_cable(prev + off, tall - 0.45 - 0.22 * (j % 3), p + off, tall - 0.45 - 0.22 * (j % 3), 0.5 + 0.35 * j)
+		prev = p
+
+func _cable(a: Vector2, ya: float, b: Vector2, yb: float, sag: float) -> void:
+	var pts := []
+	for i in 4:
+		var f := i / 3.0
+		pts.append(v3(a.lerp(b, f), lerpf(ya, yb, f) - sin(f * PI) * sag))
+	for i in 3:
+		var d: Vector3 = pts[i + 1] - pts[i]
+		var bs := Basis.looking_at(d.normalized(), Vector3.UP)
+		_b.cube.add(Transform3D(bs.scaled_local(Vector3(0.06, 0.06, d.length())), (pts[i] + pts[i + 1]) * 0.5), Color(0.09, 0.09, 0.1, 0))
+
+func _street_signs() -> void:
+	for n in graph.nodes.size():
+		var done := {}
+		for ei in graph.node_edges[n]:
+			var e := graph.edges[ei]
+			if done.has(e.name) or e.length < 14.0:
+				continue
+			done[e.name] = true
+			var s := graph.node_trim[n] + 1.2
+			var lat := e.half + 0.35
+			if e.a != n:
+				s = e.length - s
+				lat = -lat
+			var p := e.at(s, lat)
+			block(p, 1.4, Vector3(0.09, 2.8, 0.09), e.dir, Color("9aa0a6"))
+			for f in [1.0, -1.0]:
+				_sign("#" + e.name, p + e.dir * 0.05 * f, 2.75, 2.5, 0.55, e.dir * f)
+
+func _signals() -> void:
+	lamp_mm = MultiMesh.new()
+	lamp_mm.transform_format = MultiMesh.TRANSFORM_3D
+	lamp_mm.use_colors = Models.plain_colours() # the browser renderer paints them black without
+	lamp_mm.use_custom_data = true
+	lamp_mm.mesh = Models.get_mesh("cube")
+	var xfs: Array[Transform3D] = []
+	for n in graph.signals:
+		for ei in graph.node_edges[n]:
+			var e := graph.edges[ei]
+			if e.type == CityData.ALLEY:
+				continue
+			var toward := e.dir if e.b == n else -e.dir # direction of approaching traffic
+			var side := 1.0 if e.b == n else -1.0
+			var s := e.length - graph.node_trim[n] - 0.4 if e.b == n else graph.node_trim[n] + 0.4
+			var p := e.at(s, (e.half + 0.4) * side)
+			put("signal", p, 1.9, Vector3(0.14, 3.8, 0.14), toward, Color("4c5a50"))
+			put("signal", p, 3.6, Vector3(0.5, 1.3, 0.36), toward, Color("22262a"))
+			lamps.append([n, e])
+			for f in [-1.0, 1.0]: # lit on both faces, so it can be read after riding past or from any camera
+				for i in 3:
+					xfs.append(Transform3D(facing(toward * f).scaled_local(Vector3(0.34, 0.34, 0.12)), v3(p + toward * 0.22 * f, 4.0 - i * 0.4)))
+	lamp_mm.instance_count = xfs.size()
+	Models.whiten(lamp_mm)
+	for i in xfs.size():
+		lamp_mm.set_instance_transform(i, xfs[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = lamp_mm
+	mi.material_override = Models.solid_material()
+	add_child(mi)
+
+const LAMP_ON := [Color("ff3b30"), Color("ffc83a"), Color("35e06a")]
+func update_signals(clock: float) -> void:
+	for i in lamps.size():
+		var st := graph.signal_state(lamps[i][0], lamps[i][1], clock)
+		for j in 3:
+			var on := j == 2 - st
+			var c: Color = LAMP_ON[j] if on else LAMP_ON[j].darkened(0.8)
+			for f in 2:
+				lamp_mm.set_instance_custom_data(i * 6 + f * 3 + j, Color(c.r, c.g, c.b, 3.0 if on else 0.0))
+
+# ---------------------------------------------------------------- lots
+func _lots() -> void:
+	for w in CityData.WAREHOUSES:
+		_lot(w, "warehouse", 17.0, 13.0)
+	for g in CityData.GARAGES:
+		_lot(g, "garage", 9.0, 9.0)
+	for f in CityData.FUELS:
+		_lot(f, "fuel", 13.0, 9.0)
+
+func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
+	var want := Vector2(d.at[0], d.at[1])
+	var best = null
+	var score := INF
+	for e in graph.edges:
+		if e.type == CityData.ALLEY or e.length < w + 4.0:
+			continue
+		for side in [-1, 1]:
+			var s := w * 0.5 + 2.0 + graph.node_trim[e.a] * 0.5
+			while s < e.length - w * 0.5 - 2.0:
+				var lat: float = e.half + RoadGraph.WALK[e.type] + depth * 0.5
+				var c := e.at(s, lat * side)
+				var dist := c.distance_to(want)
+				if dist < score and not _reserved.overlaps(c, e.dir, Vector2(w * 0.5, depth * 0.5)):
+					score = dist
+					best = [e, side, s, c]
+				s += 3.0
+	if best == null:
+		push_warning("No room for " + d.name)
+		return
+	var e: RoadGraph.Edge = best[0]
+	var side: int = best[1]
+	var c: Vector2 = best[3]
+	var out := -e.right * side
+	_reserved.add(c, e.dir, Vector2(w * 0.5, depth * 0.5))
+	var front := c + out * depth * 0.5
+	pois.append({"id": d.id, "kind": kind, "name": d.name, "edge": e.id, "s": best[2], "side": side,
+		"stop": e.at(best[2], (e.half - 1.3) * side), "out": out, "data": d})
+	match kind:
+		"warehouse":
+			solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), 7.0)
+			_claim(c, out, w, depth, 7.0)
+			put("house", c, 3.5, Vector3(w, 7.0, depth), out, Color(0.33, 0.58, 0.66, 3.4))
+			var bs := facing(out) * Basis(Vector3.UP, PI / 2)
+			_b.gable.add(Transform3D(bs.scaled_local(Vector3(depth + 1.0, 2.4, w + 0.6)), v3(c, 7.0)), Color(0.75, 0.32, 0.22, 0))
+			_sign("@" + d.name, front + out * 0.3, 5.7, w * 0.8, 1.9, out)
+			Batch.owner = -1
+			for i in 5:
+				var p: Vector2 = front + out * 1.2 + e.dir * (rng.randf_range(4.8, 7.6) * (1 if i % 2 else -1))
+				block(p, 0.5, Vector3(1.0, 1.0, 1.0), out.rotated(rng.randf() * 0.5), _pick(["b98b56", "c9a06b", "a77a49"]))
+				solid.add(p, e.dir, Vector2(0.5, 0.5), 1.0)
+		"garage":
+			solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), 6.0)
+			_claim(c, out, w, depth, 6.0)
+			put("house", c, 3.0, Vector3(w, 6.0, depth), out, Color(0.85, 0.45, 0.2, 3.7))
+			_sign("@" + d.name, front + out * 0.3, 5.0, w * 0.92, 1.3, out)
+			Batch.owner = -1
+			for i in 4:
+				put("parked", front + out * 1.4 + e.dir * (i * 0.8 + 2.0), 0.0, Vector3.ONE, out, _pick(BIKE_PAINT))
+			for i in 3:
+				block(front + out * 1.0 - e.dir * (3.0 + i * 0.1), 0.18 + i * 0.3, Vector3(0.75, 0.28, 0.75), out, Color("1f1f23"))
+		"fuel":
+			block(c + out * 1.0, 4.6, Vector3(w, 0.7, depth), out, Color("e8e6df"))
+			block(c + out * (1.0 + depth * 0.5), 4.6, Vector3(w + 0.1, 0.72, 0.1), out, Color("e2572b"), 0.8)
+			for sx in [-4.5, 4.5]:
+				block(c + e.dir * sx, 2.2, Vector3(0.4, 4.4, 0.4), out, Color("d0cdc4"))
+				solid.add(c + e.dir * sx, e.dir, Vector2(0.25, 0.25), 2.0)
+				block(c + e.dir * sx * 0.5, 0.9, Vector3(0.8, 1.8, 0.5), out, Color("d83a2d"), 0.3)
+				solid.add(c + e.dir * sx * 0.5, e.dir, Vector2(0.4, 0.3), 1.8)
+			solid.add(c - out * (depth * 0.5 - 0.8), e.dir, Vector2(w * 0.5, 0.8), 4.0)
+			block(c - out * (depth * 0.5 - 0.8), 1.7, Vector3(w, 3.4, 1.6), out, Color("cfd8d6"))
+			_sign("@" + d.name, c + out * (1.1 + depth * 0.5), 5.7, 8.0, 1.4, out)
+
+# ---------------------------------------------------------------- landmarks
+func _buildings() -> void:
+	left_out = {"lakes": {}, "buildings": {}}
+	for p in CityData.problems(graph):
+		push_warning("Left off the map: " + p[2])
+		if left_out.has(p[0]):
+			left_out[p[0]][p[1]] = true
+	for i in CityData.LAKES.size():
+		if left_out.lakes.has(i):
+			continue
+		var l: Array = CityData.LAKES[i]
+		_reseed("lake", Vector2(l[0], l[1]))
+		_pond(Vector2(l[0], l[1]), Vector2(l[2], l[3]), l[4], Color("3d6b4f") if l[2] < 60 else Color("4d7a78"))
+		_promenade(Vector2(l[0], l[1]), Vector2(l[2], l[3]))
+	_river()
+	_gate()
+	_reseed("scenery")
+	Landmarks.scenery(self)
+	Riverside.build(self)
+	for i in CityData.BUILDINGS.size():
+		if not left_out.buildings.has(i):
+			var b: Dictionary = CityData.BUILDINGS[i]
+			_reseed(b.kind, Vector2(b.at[0], b.at[1]))
+			Landmarks.raise(self, b)
+
+## A house put down by hand. It gets an address when its door is near a road.
+func place_house(b: Dictionary, style: int) -> void:
+	var out := Vector2.DOWN.rotated(deg_to_rad(b.get("turn", 0.0)))
+	var c := Vector2(b.at[0], b.at[1])
+	var e := RoadGraph.Edge.new()
+	e.type = CityData.STREET
+	e.half = RoadGraph.HALF[CityData.STREET]
+	e.right = -out
+	e.dir = Vector2(e.right.y, -e.right.x)
+	e.name = "placed %d %d" % [c.x, c.y]
+	var d: float = b.get("d", 11.0)
+	_house(e, 1, 0.0, c, out, b.get("w", 4.0), d, style, 0.0, int(b.get("floors", 4)))
+	var door := c + out * (d * 0.5 + 0.7)
+	var at := graph.locate(door)
+	var road := graph.edges[at.edge]
+	if at.dist > road.half + RoadGraph.WALK[road.type] + 5.0 or at.s < 4.0 or at.s > road.length - 4.0:
+		return
+	var side := 1 if at.lat > 0.0 else -1
+	addresses.append({"edge": road.id, "s": at.s, "side": side, "no": 0, "label": "Nhà mới, " + road.name,
+		"stop": road.at(at.s, (road.half - (1.1 if road.type > 0 else 1.0)) * side), "door": door, "out": out, "district": CityData.district_of(c)})
+
+func _flat(c: Vector2, half: Vector2, y: float, col: Color) -> void:
+	landmark(c, y - 0.5, Vector3(half.x * 2, 1.0, half.y * 2), Vector2.DOWN, col)
+
+func _water(mesh: Mesh, at: Vector3, tint: Color) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/water.gdshader")
+	m.set_shader_parameter("tint", tint)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.transform = Batch.frame * Transform3D(Basis.IDENTITY, at)
+	add_child(mi)
+
+## A lake with a kerb the bike cannot cross and, optionally, willows.
+func _pond(c: Vector2, r: Vector2, willows: bool, tint: Color, rim := 0.0) -> void:
+	var bank := Vector2(rim, rim) if rim > 0.0 else Vector2(9, 10)
+	var grass := MeshKit.new()
+	var water := MeshKit.new()
+	var n := 40 if r.x + r.y < 150.0 else 72
+	for i in n:
+		var a := TAU * i / n
+		var b := TAU * (i + 1) / n
+		var u := Vector2(cos(a), sin(a))
+		var v := Vector2(cos(b), sin(b))
+		water.tri(Vector3.ZERO, v3(u * r), v3(v * r), Vector3.UP, Color.WHITE)
+		grass.quad(v3(c + u * r, 0.03 if rim > 0.0 else 0.006), v3(c + v * r, 0.03 if rim > 0.0 else 0.006), v3(c + v * (r + bank), 0.03 if rim > 0.0 else 0.006), v3(c + u * (r + bank), 0.03 if rim > 0.0 else 0.006), Vector3.UP, Color("6d9348"))
+		var p := c + (u + v) * 0.5 * (r + Vector2(0.3, 0.3))
+		var d := (v * r - u * r)
+		var ax := d.normalized()
+		solid.add(p, ax, Vector2(d.length() * 0.5 + 0.2, 0.4), 0.5)
+		block(p, 0.2, Vector3(0.6, 0.4, d.length() + 0.2), ax, Color("b5ad9d"))
+		if i % 2 == 0 and willows:
+			var tp := c + u * (r + (Vector2(rim, rim) * 0.7 if rim > 0.0 else Vector2(3.6, 4.0)))
+			_b.willow.add(Transform3D(Basis(Vector3.UP, -a), v3(tp)), Color.WHITE)
+			solid.add(tp, ax, Vector2(0.25, 0.25), 2.0)
+	var gm := MeshInstance3D.new()
+	gm.mesh = grass.build()
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/ground.gdshader")
+	gm.material_override = mat
+	gm.transform = Batch.frame
+	add_child(gm)
+	_water(water.build(), v3(c, 0.05), tint)
+	for i in 12: # keep houses out, strip by strip
+		var x := (i + 0.5) / 6.0 - 1.0
+		_reserved.add(c + Vector2(x * r.x, 0), Vector2.RIGHT, Vector2(r.x / 12.0 + 0.6, r.y * sqrt(1.0 - x * x) + bank.y + 1.0))
+	_reserved.add(c, Vector2.RIGHT, Vector2(r.x + bank.x, r.y * 0.35))
+
+## Turtle Tower on its islet.
+func _turtle_tower(t: Vector2) -> void:
+	landmark(t, 0.15, Vector3(12, 0.5, 9), Vector2.DOWN, Color("6b8a45"))
+	var stone := Color("a49c86")
+	landmark(t, 1.9, Vector3(6.6, 3.2, 5.0), Vector2.DOWN, stone)
+	landmark(t, 4.6, Vector3(5.2, 2.4, 3.8), Vector2.DOWN, stone.lightened(0.06))
+	landmark(t, 6.9, Vector3(2.8, 2.2, 2.6), Vector2.DOWN, stone)
+	for x in [-2.0, 0.0, 2.0]:
+		landmark(t + Vector2(x, 0), 1.5, Vector3(1.0, 2.2, 5.1), Vector2.DOWN, Color("3b3a33"), 0.0)
+		landmark(t + Vector2(x * 0.75, 0), 4.5, Vector3(0.8, 1.5, 3.9), Vector2.DOWN, Color("3b3a33"))
+	_b.gable.add(Transform3D(Basis.IDENTITY.scaled(Vector3(3.6, 1.4, 3.4)), v3(t, 8.0)), Color("7a6a55"))
+
+## Ngoc Son islet and the red Huc bridge.
+func _ngoc_son(isle: Vector2) -> void:
+	landmark(isle, 0.2, Vector3(16, 0.6, 18), Vector2.DOWN, Color("6b8a45"))
+	landmark(isle, 2.0, Vector3(8, 3.2, 9), Vector2.DOWN, Color("c99a4a"))
+	_b.gable.add(Transform3D(Basis.IDENTITY.scaled(Vector3(10, 2.6, 11)), v3(isle, 3.6)), Color("8a4a3a"))
+	for i in 4:
+		_b.tree.add(Transform3D(Basis.IDENTITY, v3(isle + Vector2([-6, 6, -6, 6][i], [-7, -7, 7, 7][i]))), Color("44703a"))
+	for i in 9:
+		var f := i / 8.0
+		var p := isle + Vector2(lerpf(8.0, 23.5, f), 0)
+		var y := 0.7 + sin(f * PI) * 1.2
+		landmark(p, y, Vector3(2.1, 0.25, 2.2), Vector2.DOWN, Color("b8322a"))
+		for z in [-1.1, 1.1]:
+			landmark(p + Vector2(0, z), y + 0.6, Vector3(2.1, 0.12, 0.12), Vector2.DOWN, Color("e0402f"), 0.35)
+			landmark(p + Vector2(0, z), y * 0.5, Vector3(0.22, y + 1.1, 0.22), Vector2.DOWN, Color("c8372c"))
+
+func _cathedral(c: Vector2) -> void:
+	var g := Color("8d8b84")
+	solid.add(c, Vector2.RIGHT, Vector2(14, 8), 14.0)
+	landmark(c - Vector2(2, 0), 6.0, Vector3(24, 12, 12), Vector2.DOWN, g)
+	_b.gable.add(Transform3D(Basis(Vector3.UP, PI / 2).scaled_local(Vector3(13, 5, 24)), v3(c - Vector2(2, 0), 12)), Color("6b5148"))
+	for z in [-5.2, 5.2]:
+		landmark(c + Vector2(11.5, z), 11.0, Vector3(5, 22, 5), Vector2.DOWN, g.lightened(0.04))
+		for y in [5.0, 11.0, 17.0]:
+			landmark(c + Vector2(14.05, z), y, Vector3(0.2, 3.4, 1.6), Vector2.DOWN, Color("33333a"), 0.0)
+		landmark(c + Vector2(11.5, z), 22.8, Vector3(5.6, 0.7, 5.6), Vector2.DOWN, g.darkened(0.15))
+	landmark(c + Vector2(12.0, 0), 7.0, Vector3(4.4, 14, 6), Vector2.DOWN, g)
+	landmark(c + Vector2(14.3, 0), 2.2, Vector3(0.2, 4.4, 2.6), Vector2.DOWN, Color("4a3426"))
+	landmark(c + Vector2(14.3, 0), 9.0, Vector3(0.2, 3.0, 3.0), Vector2.DOWN, Color("6fa4c9"), 0.8)
+	landmark(c + Vector2(12.0, 0), 16.0, Vector3(0.4, 4.0, 0.4), Vector2.DOWN, Color("d8d3c4"))
+	landmark(c + Vector2(12.0, 0), 16.6, Vector3(0.4, 0.4, 2.0), Vector2.DOWN, Color("d8d3c4"))
+
+func _flag_tower(c: Vector2) -> void:
+	var b := Color("a5674a")
+	solid.add(c, Vector2.RIGHT, Vector2(12, 12), 9.0)
+	landmark(c, 1.5, Vector3(24, 3, 24), Vector2.DOWN, b)
+	landmark(c, 4.4, Vector3(17, 2.8, 17), Vector2.DOWN, b.lightened(0.05))
+	landmark(c, 7.2, Vector3(11, 2.8, 11), Vector2.DOWN, b)
+	landmark(c, 15.0, Vector3(4.4, 13, 4.4), Vector2.DOWN, b.lightened(0.08))
+	landmark(c, 15.0, Vector3(4.4, 13, 4.4), Vector2.DOWN.rotated(PI / 4), b.lightened(0.02))
+	landmark(c, 26.0, Vector3(0.3, 9, 0.3), Vector2.DOWN, Color("cfcfcf"))
+	landmark(c + Vector2(3.6, 0), 28.2, Vector3(7, 4.4, 0.15), Vector2.DOWN, Color("da251d"), 0.35)
+	landmark(c + Vector2(3.6, 0), 28.2, Vector3(1.7, 1.7, 0.24), Vector2.DOWN, Color("ffdf2b"), 0.5)
+
+func _opera(c: Vector2) -> void:
+	var y := Color("e7c56a")
+	solid.add(c, Vector2.RIGHT, Vector2(14, 11), 14.0)
+	landmark(c + Vector2(0, 1), 5.5, Vector3(28, 11, 19), Vector2.DOWN, y)
+	landmark(c - Vector2(0, 10), 0.6, Vector3(20, 1.2, 4), Vector2.DOWN, Color("d6cfbd"))
+	for i in 7:
+		landmark(c + Vector2(-9 + i * 3, -9.6), 5.4, Vector3(0.7, 8.6, 0.7), Vector2.DOWN, Color("f3e8c8"))
+		landmark(c + Vector2(-9 + i * 3 + 1.5, -8.6), 4.6, Vector3(1.4, 5.6, 0.2), Vector2.DOWN, Color("5a4634"), 0.4)
+	landmark(c - Vector2(0, 9.2), 10.2, Vector3(22, 1.2, 2.6), Vector2.DOWN, Color("f3e8c8"))
+	for x in [-11.0, 11.0]:
+		landmark(c + Vector2(x, -4), 13.0, Vector3(5, 4, 5), Vector2.DOWN, y.lightened(0.05))
+		landmark(c + Vector2(x, -4), 15.9, Vector3(3.8, 1.8, 3.8), Vector2.DOWN, Color("76828a"))
+	landmark(c + Vector2(0, 2), 12.6, Vector3(15, 3.4, 12), Vector2.DOWN, Color("76828a"))
+	landmark(c + Vector2(0, 2), 15.0, Vector3(9, 1.8, 7), Vector2.DOWN, Color("87939b"))
+
+func _temple(c: Vector2) -> void:
+	_flat(c, Vector2(29, 34), 0.02, Color("6f9348"))
+	var wall := Color("a4775c")
+	for s in [-1.0, 1.0]:
+		landmark(c + Vector2(29.5 * s, 0), 1.2, Vector3(0.7, 2.4, 70), Vector2.DOWN, wall)
+		solid.add(c + Vector2(29.5 * s, 0), Vector2.RIGHT, Vector2(0.5, 35), 2.4)
+		landmark(c + Vector2(0, 35 * s), 1.2, Vector3(59, 2.4, 0.7), Vector2.DOWN, wall)
+		solid.add(c + Vector2(0, 35 * s), Vector2.RIGHT, Vector2(29.5, 0.5), 2.4)
+	# Khue Van Cac pavilion
+	for x in [-2.4, 2.4]:
+		for z in [-2.4, 2.4]:
+			landmark(c + Vector2(x, z + 14), 1.9, Vector3(0.9, 3.8, 0.9), Vector2.DOWN, Color("d9cfbb"))
+	landmark(c + Vector2(0, 14), 5.4, Vector3(5.4, 3.2, 5.4), Vector2.DOWN, Color("b3342a"))
+	for f in [0.0, PI / 2]:
+		landmark(c + Vector2(0, 14), 5.5, Vector3(2.0, 2.0, 5.5), Vector2.DOWN.rotated(f), Color("f0c04a"), 0.7)
+	_b.gable.add(Transform3D(Basis.IDENTITY.scaled(Vector3(7.6, 2.2, 7.4)), v3(c + Vector2(0, 14), 7.0)), Color("8a4a3a"))
+	landmark(c - Vector2(0, 14), 2.4, Vector3(26, 4.4, 10), Vector2.DOWN, Color("a8452f"))
+	_b.gable.add(Transform3D(Basis(Vector3.UP, PI / 2).scaled_local(Vector3(14, 4.5, 30)), v3(c - Vector2(0, 14), 4.6)), Color("7d4636"))
+	for i in 12:
+		_b.tree.add(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.9, 1.3)), v3(c + Vector2(-24 + (i % 6) * 9.6, -30 if i < 6 else 29))), _pick(LEAF))
+
+func _river() -> void:
+	# Mosaic wall on the dyke, the Red River and Long Bien bridge behind it.
+	for e in graph.edges:
+		if not e.name in ["Trần Quang Khải", "Yên Phụ", "Nghi Tàm", "Trần Khánh Dư"]:
+			continue
+		var side := 1 if e.right.dot((e.pa + e.pb) * 0.5 - Vector2(-150, 0)) > 0.0 else -1
+		var lat: float = e.half + RoadGraph.WALK[e.type] + 0.5
+		# the wall stops short of the gates into Phúc Tân
+		var s0 := 2.7 if Riverside.gate_road(graph, e.a) else -1.0
+		var s1 := e.length - (2.7 if Riverside.gate_road(graph, e.b) else -1.0)
+		var mid := e.at((s0 + s1) * 0.5, lat * side)
+		_reserved.add(mid, e.dir, Vector2((s1 - s0) * 0.5, 1.0 if e.name == "Trần Quang Khải" else 14.0))
+		solid.add(mid, e.dir, Vector2((s1 - s0) * 0.5, 0.5), 3.0)
+		put("house", mid, 1.6, Vector3(s1 - s0, 3.2, 1.0), -e.right * side, Color(0.7, 0.5, 0.4, 5.3))
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(420, 2400)
+	_water(pm, Vector3(488, -0.6, 0), Color("9c6446"))
+	landmark(Vector2(660, 0), 1.0, Vector3(20, 6, 2400), Vector2.DOWN, Color("5f7d4c"))
+	var steel := Color("6e5a4e")
+	for i in 11:
+		var x := 285.0 + i * 38.0
+		landmark(Vector2(x, -232), 2.0, Vector3(3, 9, 7), Vector2.DOWN, Color("9b927f"))
+		landmark(Vector2(x + 19, -232), 6.6, Vector3(38, 0.7, 7), Vector2.DOWN, steel)
+		var top := 9.0 if i % 2 else 5.0
+		for z in [-3.4, 3.4]:
+			landmark(Vector2(x + 19, -232 + z), 6.6 + top, Vector3(26, 0.6, 0.5), Vector2.DOWN, steel)
+			for j in 6:
+				var px := x + 6 + j * 5.2
+				landmark(Vector2(px, -232 + z), 6.6 + top * 0.5, Vector3(0.45, top, 0.45), Vector2.DOWN, steel)
+	# the river sweeps round the north of the city
+	var bend := MeshKit.new()
+	var bank := points(CityData.RIVER)
+	for i in bank.size() - 1:
+		bend.quad(v3(bank[i]), v3(bank[i + 1]), v3(Vector2(bank[i + 1].x, -1100)), v3(Vector2(bank[i].x, -1100)), Vector3.UP, Color.WHITE)
+	_water(bend.build(), Vector3(0, 0.03, 0), Color("9c6446"))
+
+func _gate() -> void:
+	# O Quan Chuong, the last old city gate, straddles Hang Chieu.
+	for e in graph.edges:
+		if e.name == "Hàng Chiếu" and e.pb.x > 240.0:
+			var c := e.at(e.length * 0.62)
+			var b := Color("8f7a63")
+			for s in [-1.0, 1.0]:
+				var p: Vector2 = c + e.right * (e.half + 1.5) * s
+				landmark(p, 3.0, Vector3(3.0, 6.0, 5.0), e.dir, b)
+				solid.add(p, e.dir, Vector2(2.5, 1.45), 6.0)
+				_reserved.add(p, e.dir, Vector2(3.0, 3.0))
+			landmark(c, 6.4, Vector3(15.2, 2.0, 5.0), e.dir, b.lightened(0.05))
+			landmark(c, 8.7, Vector3(6.0, 2.6, 4.0), e.dir, b)
+			_b.gable.add(Transform3D((facing(e.dir) * Basis(Vector3.UP, PI / 2)).scaled_local(Vector3(5.4, 1.8, 7.4)), v3(c, 10.0)), Color("7d4636"))
+			return
+
+# ---------------------------------------------------------------- sign atlas
+const CELL := Vector2i(160, 32)
+const COLS := 4
+
+func _make_atlas() -> void:
+	var rows := ceili(_sign_texts.size() / float(COLS))
+	_sign_mat.set_shader_parameter("cells", Vector2(COLS, rows))
+	if DisplayServer.get_name() == "headless":
+		return
+	var vp := SubViewport.new()
+	vp.size = Vector2i(CELL.x * COLS, CELL.y * rows)
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	vp.disable_3d = true
+	var art := Control.new()
+	art.size = vp.size
+	art.draw.connect(_paint_signs.bind(art))
+	vp.add_child(art)
+	add_child(vp)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img := vp.get_texture().get_image()
+	img.generate_mipmaps()
+	_sign_mat.set_shader_parameter("atlas", ImageTexture.create_from_image(img))
+	vp.queue_free()
+
+func _paint_signs(ci: Control) -> void:
+	var font := ThemeDB.get_project_theme().default_font if ThemeDB.get_project_theme() else ThemeDB.fallback_font
+	font = load("res://fonts/VT323-Regular.ttf")
+	var schemes := [["b3261e", "ffe24d"], ["f4d23c", "b3261e"], ["1d5f3a", "fff6da"], ["1f3f7a", "ffffff"], ["f2ede0", "b3261e"], ["2b2b30", "ffb347"], ["f2ede0", "1d5f3a"], ["d6601f", "fff6da"]]
+	for i in _sign_texts.size():
+		var t: String = _sign_texts[i]
+		var r := Rect2(Vector2(i % COLS, i / COLS) * Vector2(CELL), CELL)
+		var bg: Color
+		var fg: Color
+		if t.begins_with("#"):
+			bg = Color("1b4fa0")
+			fg = Color.WHITE
+			t = t.substr(1)
+		elif t.begins_with("!"): # letters cut into grey granite
+			bg = Color("a9a6a1")
+			fg = Color("8a2a22")
+			t = t.substr(1)
+		elif t.begins_with("@"):
+			bg = Color("f2ede0")
+			fg = Color("b3261e")
+			t = t.substr(1).to_upper()
+		else:
+			var s: Array = schemes[i % schemes.size()]
+			bg = Color(s[0])
+			fg = Color(s[1])
+		ci.draw_rect(r, bg)
+		ci.draw_rect(r.grow(-1.5), fg, false, 1.0)
+		var icon := Glyphs.trade(_sign_texts[i])
+		var left := 0.0
+		if icon != "": # what they sell, on a pale tile
+			left = 31.0
+			ci.draw_rect(Rect2(r.position + Vector2(2, 2), Vector2(29, 28)), Color("f6f0de"))
+			Glyphs.put(ci, icon, r.position + Vector2(3, 3), 3)
+		var fs := 32 if font.get_string_size(t, 0, -1, 32).x < CELL.x - left - 6 else 16
+		var w := font.get_string_size(t, 0, -1, fs).x
+		ci.draw_string(font, r.position + Vector2(left + (CELL.x - left - w) * 0.5, 26 if fs == 32 else 21), t, 0, -1, fs, fg)

@@ -1,0 +1,341 @@
+class_name Planner extends PixelUI
+## The heart of the game: choose parcels, order the stops, watch the ETAs.
+
+signal closed
+
+var game: Node
+var wid := ""                 ## warehouse id, or "" when opened on the road
+var map := MapView.new()
+var plan := []                ## GS.simulate result
+var hover = null              ## parcel under the mouse
+var loaded := 0
+var drag := -1
+var _route_rects: Array = []
+var _scroll := 0
+var _pan := false
+
+const LEFT := 208.0
+const RIGHT := 160.0
+
+func open(id: String) -> void:
+	wid = id
+	loaded = 0
+	_scroll = 0
+	show()
+	replan()
+	# frame what matters now; the wheel zooms in and out from there
+	map.layout(_map_rect().grow(-3))
+	var spots := [game.player.pos]
+	for p in GS.offers.get(wid, []) + GS.cargo:
+		spots.append(p.stop)
+	for s in GS.route:
+		spots.append(GS.stop_pos(s))
+	if spots.size() > 1:
+		map.fit(spots)
+	else:
+		map.zoom = 1.0
+
+func _map_rect() -> Rect2:
+	return Rect2(LEFT + 12, 22, size.x - LEFT - RIGHT - 24, size.y - 28)
+
+func replan() -> void:
+	plan = GS.simulate(game.player_loc(), GS.route)
+	queue_redraw()
+
+func close() -> void:
+	drag = -1
+	hide()
+	closed.emit()
+
+func _gui_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion and _pan:
+		map.focus -= e.relative / map.scale
+		queue_redraw()
+	if e is InputEventMouseButton:
+		if e.button_index == MOUSE_BUTTON_RIGHT:
+			_pan = e.pressed and _map_rect().has_point(e.position)
+			return
+		if e.pressed and _map_rect().has_point(e.position) and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			map.zoom_at(e.position, 1.25 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8)
+			queue_redraw()
+			return
+		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
+			_scroll += 1
+			queue_redraw()
+			return
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
+			_scroll = maxi(0, _scroll - 1)
+			queue_redraw()
+			return
+		if e.button_index == MOUSE_BUTTON_LEFT:
+			if e.pressed:
+				if not click_at(e.position):
+					for i in _route_rects.size():
+						if _route_rects[i].has_point(e.position):
+							drag = i
+			elif drag >= 0:
+				drop(e.position)
+			return
+	super(e)
+
+func drop(p: Vector2) -> void:
+	var to := _route_rects.size() - 1
+	for i in _route_rects.size():
+		if p.y < _route_rects[i].position.y + _route_rects[i].size.y:
+			to = i
+			break
+	if to != drag:
+		GS.move_stop(drag, to)
+		Sfx.play("load", -6.0)
+		replan()
+	drag = -1
+	queue_redraw()
+
+func take(p: Dictionary) -> void:
+	if GS.load_parcel(wid, p):
+		loaded += 1
+		Sfx.play("load")
+	else:
+		Sfx.play("deny")
+	replan()
+
+func give_back(p: Dictionary) -> void:
+	GS.unload_parcel(p)
+	loaded = maxi(0, loaded - 1)
+	Sfx.play("load", -4.0, 0.7)
+	replan()
+
+func _due_col(p: Dictionary, eta: float) -> Color:
+	var spare: float = p.due - eta
+	return RED if spare < 0.0 else (GOLD if spare < 20.0 else LIME)
+
+func _draw() -> void:
+	fresh()
+	hover = null
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.06, 0.07, 0.1, 0.94))
+	var here := GS.poi(wid) if wid != "" else {}
+	var title: String = here.name if wid != "" else "Route planner"
+	text(Vector2(8, 3), title, GOLD)
+	if wid != "":
+		text(Vector2(14 + width(title), 3), here.data.blurb, DIM)
+	var purse := GS.cash(GS.money)
+	text_right(Vector2(size.x - 8, 3), purse, GOLD if GS.money >= 0 else RED)
+	Glyphs.put(self, "coin", Vector2(size.x - 21 - width(purse), 6))
+	text_right(Vector2(size.x - 30 - width(purse), 3), "Day %d  %s" % [GS.day, GS.clock_text(GS.minute)], TEXT)
+	Glyphs.put(self, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(size.x - 47 - width(purse) - width("Day %d  %s" % [GS.day, GS.clock_text(GS.minute)]), 4))
+	_draw_left(Rect2(6, 22, LEFT, size.y - 28))
+	_draw_map(_map_rect())
+	_draw_route(Rect2(size.x - RIGHT - 6, 22, RIGHT, size.y - 28))
+
+func _draw_left(r: Rect2) -> void:
+	box(r)
+	var cap := GS.capacity()
+	var used := GS.used()
+	text(r.position + Vector2(6, 3), "Cargo %d/%d" % [used, cap], TEXT)
+	text_right(Vector2(r.end.x - 6, r.position.y + 3), "%d kg" % roundi(GS.load_kg()), DIM)
+	var cell := minf(12.0, (r.size.x - 12) / cap)
+	var i := 0
+	for p in GS.cargo:
+		for j in p.slots:
+			draw_rect(Rect2(r.position + Vector2(6 + i * cell, 19), Vector2(cell - 1, 7)), Color(GS.KINDS[p.kind].col))
+			i += 1
+	while i < cap:
+		draw_rect(Rect2(r.position + Vector2(6 + i * cell, 19), Vector2(cell - 1, 7)), INK)
+		i += 1
+	var y := r.position.y + 31
+	var rows := []
+	if wid != "":
+		for p in GS.offers[wid]:
+			rows.append([p, false])
+		rows.sort_custom(func(a, b): return a[0].due < b[0].due)
+		for p in GS.cargo:
+			rows.append([p, true])
+	else:
+		for p in GS.cargo:
+			rows.append([p, true])
+	var fit_rows := int((r.end.y - y - 2) / 34.0)
+	_scroll = clampi(_scroll, 0, maxi(0, rows.size() - fit_rows))
+	if rows.is_empty():
+		text(Vector2(r.position.x + 6, y + 4), "Nothing on board.", DIM)
+		text(Vector2(r.position.x + 6, y + 20), "Ride to a", DIM)
+		place_badge(Vector2(r.position.x + 6 + width("Ride to a") + 13, y + 27), "warehouse", MapView.POI_COL.warehouse)
+		text(Vector2(r.position.x + 32 + width("Ride to a"), y + 20), "on the map", DIM)
+		text(Vector2(r.position.x + 6, y + 34), "to pick up parcels.", DIM)
+	for n in range(_scroll, mini(rows.size(), _scroll + fit_rows)):
+		_row(Rect2(r.position.x + 3, y, r.size.x - 6, 32), rows[n][0], rows[n][1])
+		y += 34
+	if rows.size() > fit_rows:
+		text_right(Vector2(r.end.x - 60, r.position.y + 3), "wheel %d-%d/%d" % [_scroll + 1, mini(rows.size(), _scroll + fit_rows), rows.size()], DIM)
+
+func _row(r: Rect2, p: Dictionary, on_bike: bool) -> void:
+	var k: Dictionary = GS.KINDS[p.kind]
+	var ok := on_bike or GS.can_load(p)
+	var mine: bool = on_bike and wid != "" and p.from == wid
+	var over := r.has_point(mouse)
+	if over:
+		hover = p
+	var bg := Color("1f4632") if on_bike else PANEL2
+	box(r, bg.lightened(0.08) if over else bg, GREEN if on_bike else LINE)
+	icon_pkg(r.position + Vector2(4, 4), Color(k.col))
+	text(r.position + Vector2(17, 1), fit(p.name, 78), TEXT if ok else DIM)
+	text(r.position + Vector2(97, 1), k.tag, Color(k.col))
+	text_right(Vector2(r.end.x - 4, r.position.y + 1), GS.cash(p.fee), GOLD if ok else DIM)
+	draw_rect(Rect2(r.position + Vector2(4, 19), Vector2(9, 9)), CityData.DISTRICT_COLORS[p.district])
+	text(r.position + Vector2(17, 15), fit(p.label, 112), DIM)
+	text_right(Vector2(r.end.x - 40, r.position.y + 15), "x%d" % p.slots, TEXT if ok else RED)
+	text_right(Vector2(r.end.x - 4, r.position.y + 15), GS.clock_text(p.due), GOLD if p.due - GS.minute < p.direct * 1.6 + 15.0 else TEXT)
+	if mine:
+		hit(r, give_back.bind(p))
+	elif not on_bike:
+		hit(r, take.bind(p))
+
+func _draw_map(r: Rect2) -> void:
+	box(r, INK)
+	map.layout(r.grow(-3))
+	map.base(self)
+	for i in range(plan.size() - 1, -1, -1):
+		var c := Color("35e07c") if i == 0 else Color("35e07c").lerp(Color("3a7bd5"), minf(1.0, i / 4.0))
+		map.path(self, plan[i].path.points, c)
+	if wid != "":
+		for p in GS.offers[wid]:
+			if not map.shows(p.stop):
+				continue
+			var c := map.to_map(p.stop).floor()
+			draw_rect(Rect2(c - Vector2(2, 2), Vector2(5, 5)), INK)
+			draw_rect(Rect2(c - Vector2(1, 1), Vector2(3, 3)), Color(GS.KINDS[p.kind].col))
+	map.sellers(self)
+	for p in GS.city.pois:
+		if not map.shows(p.stop):
+			continue
+		var c := map.to_map(p.stop)
+		var a := Rect2(c - Vector2(7, 7), Vector2(14, 14))
+		var over := hit(a, func(): GS.toggle_poi(p.id); replan())
+		map.poi(self, p, over)
+	for i in GS.route.size():
+		var s: Dictionary = GS.route[i]
+		if not map.shows(GS.stop_pos(s)):
+			continue
+		var c := map.to_map(GS.stop_pos(s)).floor()
+		if s.has("pkg"):
+			badge(c, str(i + 1), CityData.DISTRICT_COLORS[GS.parcel(s.pkg).district])
+			hit(Rect2(c - Vector2(7, 7), Vector2(14, 14)), func(): GS.move_stop(GS.route.find(s), 0); replan())
+	if map.shows(game.player.pos):
+		map.player(self, game.player.pos, game.player.heading)
+	if hover != null and map.shows(hover.stop):
+		var c := map.to_map(hover.stop).floor()
+		draw_rect(Rect2(c - Vector2(9, 9), Vector2(19, 19)), Color.WHITE, false, 1.0)
+		var label: String = hover.label
+		var tx := clampf(c.x - width(label) * 0.5, r.position.x + 2, r.end.x - width(label) - 4)
+		var ty := c.y + 11 if c.y < r.end.y - 34 else c.y - 26
+		draw_rect(Rect2(tx - 2, ty, width(label) + 4, 14), INK)
+		text(Vector2(tx, ty), label, TEXT)
+	else:
+		for p in GS.city.pois:
+			if Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
+				var tip: String = p.name + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
+				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
+				text(r.position + Vector2(6, 3), tip, TEXT)
+	var next := Train.upcoming(GS.minute, 2)
+	if not next.is_empty():
+		var line := "Trains: " + ", ".join(next.map(func(t): return "%s %s" % [GS.clock_text(t[0]), "north" if t[1] else "south"]))
+		draw_rect(Rect2(r.position.x + 3, r.end.y - 33, width(line) + 6, 14), Color(0.05, 0.06, 0.09, 0.8))
+		text(Vector2(r.position.x + 6, r.end.y - 33), line, TEXT)
+	var sky: String = game.forecast()
+	sky = fit(sky[0].to_upper() + sky.substr(1), r.size.x - 14)
+	var wet_at := GS.weather.flood_from(GS.minute)
+	draw_rect(Rect2(r.position.x + 3, r.end.y - 48, width(sky) + 6, 14), Color(0.05, 0.06, 0.09, 0.8))
+	text(Vector2(r.position.x + 6, r.end.y - 48), sky, TEXT)
+	if wet_at >= 0.0:
+		var warn := "Low streets are flooded" if wet_at <= GS.minute else "Floods likely from " + GS.clock_text(wet_at)
+		draw_rect(Rect2(r.position.x + 3, r.end.y - 63, width(warn) + 6, 14), Color(0.05, 0.06, 0.09, 0.8))
+		text(Vector2(r.position.x + 6, r.end.y - 63), warn, Color("8fc7ee"))
+	var lx := r.position.x + 6
+	for i in 3:
+		draw_rect(Rect2(lx, r.end.y - 11, 5, 5), MapView.jam_color([0.1, 0.45, 0.8][i]))
+		lx += 8 + text(Vector2(lx + 8, r.end.y - 16), ["clear", "slow", "jam"][i], DIM) + 6
+	if GS.weather.water(GS.minute) > 0.1:
+		draw_rect(Rect2(lx, r.end.y - 11, 5, 5), MapView.WATER)
+		text(Vector2(lx + 8, r.end.y - 16), "flood", DIM)
+	text_right(Vector2(r.end.x - 6, r.end.y - 16), "wheel: zoom", DIM)
+
+func _draw_route(r: Rect2) -> void:
+	box(r)
+	_route_rects.clear()
+	text(r.position + Vector2(6, 3), "Route", TEXT)
+	text_right(Vector2(r.end.x - 6, r.position.y + 3), "drag to sort", DIM)
+	var y := r.position.y + 19
+	var n := GS.route.size()
+	var bottom := r.end.y - 76
+	var rh := 28.0
+	if n * rh > bottom - y: # squeeze long routes to one line per stop
+		rh = maxf(13.0, floorf((bottom - y) / n))
+	var fees := 0
+	var late := 0
+	for i in n:
+		var s: Dictionary = GS.route[i]
+		var rr := Rect2(r.position.x + 3, y, r.size.x - 6, rh - 1)
+		_route_rects.append(rr)
+		if y + rh <= bottom + 1:
+			var over := rr.has_point(mouse)
+			box(rr, PANEL2.lightened(0.15) if drag == i else (PANEL2.lightened(0.06) if over else PANEL2))
+			var eta: float = plan[i].eta if i < plan.size() else 0.0
+			if s.has("pkg"):
+				var p := GS.parcel(s.pkg)
+				if over:
+					hover = p
+				draw_rect(Rect2(rr.position + Vector2(2, 2), Vector2(15, rh - 5)), CityData.DISTRICT_COLORS[p.district])
+				text_mid(rr.position + Vector2(10, floorf(rh * 0.5) - 8), str(i + 1), INK)
+				text(rr.position + Vector2(21, -1 if rh < 20 else 0), fit(p.label, 84 if rh < 20 else 130), TEXT)
+				if rh >= 20:
+					text(rr.position + Vector2(21, 12), GS.clock_text(eta), _due_col(p, eta))
+					text(rr.position + Vector2(56, 12), "due " + GS.clock_text(p.due), DIM)
+				else:
+					text_right(rr.position + Vector2(rr.size.x - 15, -1), GS.clock_text(eta), _due_col(p, eta))
+			else:
+				var p := GS.poi(s.poi)
+				place_badge(rr.position + Vector2(9, floorf(rh * 0.5) - 1), p.kind, MapView.POI_COL[p.kind])
+				text(rr.position + Vector2(21, -1 if rh < 20 else 0), fit(p.name, 100 if rh < 20 else 118), TEXT)
+				if rh >= 20:
+					text(rr.position + Vector2(21, 12), GS.clock_text(eta), DIM)
+				var xr := Rect2(rr.end.x - 13, rr.position.y, 13, rh - 1)
+				text(xr.position + Vector2(4, floorf(rh * 0.5) - 8), "x", RED)
+				hit(xr, func(): GS.toggle_poi(p.id); replan())
+			if drag == i:
+				draw_rect(rr, GOLD, false, 1.0)
+		if s.has("pkg"):
+			var p := GS.parcel(s.pkg)
+			fees += p.fee
+			if i < plan.size() and plan[i].eta > p.due:
+				late += 1
+		y += rh
+	if drag >= 0:
+		draw_rect(Rect2(r.position.x + 3, mouse.y, r.size.x - 6, 1), GOLD)
+	if n == 0:
+		text(r.position + Vector2(8, 24), "Click parcels to load", DIM)
+		text(r.position + Vector2(8, 38), "them, or a shop icon", DIM)
+		text(r.position + Vector2(8, 52), "on the map for a stop.", DIM)
+	var dist := 0.0
+	for p in plan:
+		dist += p.dist
+	var by := r.end.y - 72
+	draw_line(Vector2(r.position.x + 4, by), Vector2(r.end.x - 4, by), LINE)
+	text(Vector2(r.position.x + 6, by + 2), "%.1f km" % (dist / 1000.0), TEXT)
+	text(Vector2(r.position.x + 54, by + 2), "til " + GS.clock_text(plan[-1].eta) if n > 0 else "", DIM)
+	text_right(Vector2(r.end.x - 6, by + 2), GS.cash(fees), GOLD)
+	if late > 0:
+		text(Vector2(r.position.x + 6, by + 15), "%d stop%s will be late" % [late, "" if late == 1 else "s"], RED)
+	elif n > 0:
+		text(Vector2(r.position.x + 6, by + 15), "All on time", LIME)
+	var can_auto: bool = GS.up.phone >= 3
+	button(Rect2(r.position.x + 5, r.end.y - 41, 78, 17), "Auto-route" if can_auto else "Auto (ph.3)", _auto, can_auto and n > 1, Color("4a8fd8"))
+	button(Rect2(r.position.x + 86, r.end.y - 41, r.size.x - 91, 17), "Reverse", _reverse, n > 1, Color("7a7f92"))
+	button(Rect2(r.position.x + 5, r.end.y - 21, r.size.x - 10, 17), "Ride!  [F]" if wid != "" else "Back  [Tab]", close)
+
+func _auto() -> void:
+	GS.optimise(game.player_loc())
+	replan()
+
+func _reverse() -> void:
+	GS.route.reverse()
+	GS.route_changed.emit()
+	replan()

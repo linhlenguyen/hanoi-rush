@@ -1,0 +1,117 @@
+# Hanoi Rush
+
+**Play it in a browser:** https://linhlenguyen.github.io/hanoi-rush/ (keyboard needed, about 37 MB)
+
+A low-res 3D motorbike courier game set in Hanoi, made with Godot 4.7 (GDScript). Every model, texture and sound is generated in code; the only asset is the font.
+
+Load parcels at warehouses, decide the order of your stops, beat rush hour, and spend the money on yourself, your bike and your cargo rack. The long-term goal is to save 6,000k and open your own delivery company.
+
+## Run
+
+Open `project.godot` in Godot 4.6 or 4.7 and press F5.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| W / S or arrows | Throttle / brake, reverse |
+| A / D | Steer |
+| Space | Slide |
+| F or Enter | Use a warehouse, garage or petrol station; order at a food stall |
+| Tab | Route planner (pauses the clock) |
+| H | Horn: riders ahead move over |
+| V | Switch between the chase and isometric cameras |
+| Mouse wheel | Zoom in and out (each camera remembers its own zoom) |
+| Q, E | Turn the camera gradually (hold) |
+| C | Look back; in the isometric view, turn it a quarter |
+| R | Radio: next station, then off (d-pad up on a gamepad). Volume is in the pause menu |
+| M, F11, Esc | Mute, fullscreen, pause |
+
+Gamepads work for riding; the menus need a mouse.
+
+## Web version
+
+Export the `Web` preset with Godot 4.6.3 (Project > Export) to `build/web`, then serve that folder; `index.html` cannot be opened directly from disk. Browsers use the simpler Compatibility renderer: `shaders/linear.gdshaderinc` and `sun_gain` / `shade_gain` in `scripts/main.gd` keep the look close to the desktop one. The preset adds a service worker and a small script so that threads work on hosts such as GitHub Pages. Saves stay in the browser.
+
+The VT323 font is by The VT323 Project Authors, under the SIL Open Font License (`fonts/OFL.txt`).
+
+## Map editor
+
+Title screen > Map editor. Changes apply to streets, buildings, depots, garages, petrol stations, lakes and flood zones.
+
+- **Select:** click something, then drag it or change it on the right. On a road, big squares are its points and small ones add a point.
+- **Road:** click points, right-click or Enter to finish. Ends join nearby roads.
+- **Build:** pick from the catalogue and click. Houses turn to the street by themselves; Q and E turn anything.
+- **Keys:** wheel zooms, right-drag or arrows pan, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D copies, Del deletes, Ctrl+S saves.
+- **Test ride from here** rebuilds the city and drops you at the centre of the map. It never touches your saved game. Pause > Back to map editor returns.
+- Things that do not fit (a building on a road, a road that joins nothing) turn red and are left out of the game. The railway and the first depot cannot be removed.
+
+The map is saved to `data/map.json`, with the previous version in `data/map.json.bak`. Delete the file, or use Original map in the editor, to get the built-in city back. The tests always use the built-in city. An exported game saves its map in the user folder instead.
+
+## How the logistics work
+
+- **Five warehouses (W)** stock different goods. Each parcel has an address, size, weight, fee and a due time.
+- **Planner:** click parcels to load, drag stops to reorder, click a depot (box), garage (spanner) or petrol pump on the map to add a stop. ETAs include traffic and signals. Colours show the district.
+- **Roads:** avenues are fast but jam at 08:00 and 17:30 and have traffic lights. Alleys are slow, empty and too narrow for cars.
+- **Streaks:** each on-time drop in a row adds a 5% tip, up to 40%. One late drop resets it.
+- **Cargo:** heavy loads blunt speed and steering. A fall costs roughly a third of the bike and damages every parcel, fragile ones most. A battered bike is slow (`FALL_*` in `scripts/game_state.gd`).
+- **Hazards:** trains really do run down Phố Đường Tàu: ten a day to a fixed timetable, shown in the planner. Barriers shut each crossing about 8 seconds ahead. They cover only half the road, so you can swerve round them at your own risk.
+- **Police:** officers stand at 16 junctions and 9 roadside spots, different every day. If one sees you run a red, ride on the wrong side, use the pavement or hit someone, they chase you. Let them get close and you are stopped and fined 100k to 200k, half as much again if you made them chase you. Get far enough away or out of sight and they give up. The Riders' chat upgrade shows them from further off. Alleys have no wrong side. Tune it at the top of `scripts/trouble.gd`.
+- **Blocking the road:** stand in a lane with traffic waiting behind you and people honk, then someone calls the police. Red lights, barriers, jams and the kerb do not count.
+- **Tempers:** people you hit may yell, and some come after you to hit back.
+- **Battered bike:** below 55% it smokes, shakes, pulls to one side and misses beats, worse as it gets lower.
+- **Weather:** each day has its own forecast, shown in the planner and next to the clock: sun, cloud, fog, drizzle, rain or storm. Rain cuts grip and raises fees. Storms fill the low streets (`BASE_BASINS` in `scripts/city_data.gd`); flooded roads turn blue on the maps, slow everyone down, and damage the engine if you ride fast through deep water. ETAs and routes allow for it. Tune it in `scripts/weather.gd`.
+- **Food:** stop beside a stall and press F. Phở and bánh mì make you full (you fall less easily, +10% tips); coffee and trà đá keep you awake (+10% speed, and planner ETAs allow for it). Each costs money and minutes. Prices and effects are in `MENU` in `scripts/game_state.gd`; sellers show on the maps as a bowl, loaf, cup or glass.
+- **Repairs:** pavement mechanics (Sửa xe, an orange spanner on the maps) put back 20% of the bike for 25k and 10 minutes, but never above 60%. A garage does a full repair for less per point. `PATCH`, `PATCH_UP_TO` and the price in `MENU` are in `scripts/game_state.gd`; `FIXER_GAP` in `scripts/city_builder.gd` sets how far apart they stand.
+- **Money:** police fines are owed even if you cannot pay, so your money can go below zero. Rent and other penalties never add to a debt. In debt you cannot buy, repair or eat, but a petrol station gives a little fuel on credit when you are nearly empty.
+- **Radio:** five lo-fi stations. The game writes and records every tune itself while you ride, on a separate thread, so there are no music files. Stations, chords and tune names are in `STATIONS` in `scripts/lofi.gd`; volume steps are `LEVELS` in `scripts/radio.gd`.
+- **Icons:** shop signs, map places, weather and money are drawn from `ART` in `scripts/ui/glyphs.gd`, one letter per pixel. `TRADES` there decides which icon a shop sign gets.
+- **Costs:** fuel (F), repairs and upgrades (G), daily rent, and 40% of the fee for parcels still on the bike at the end of the shift.
+
+The game saves at the end of each shift and after each upgrade.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `scripts/city_data.gd` | The built-in map, and loading and saving an edited one |
+| `scripts/ui/map_editor.gd` | The map editor |
+| `scripts/ba_dinh.gd` | Ba Đình square, the mausoleum, state buildings, museum and Bách Thảo park |
+| `scripts/leisure.gd` | Joggers, cyclists, sport and exercise by the lakes |
+| `scripts/landmarks.gd`, `metro.gd` | Sights outside the old centre, lakes, bridges, the elevated metro |
+| `scripts/road_graph.gd` | Junctions, congestion, signals, pathfinding |
+| `scripts/city_builder.gd`, `models.gd` | Buildings, street life, landmarks, vehicles |
+| `scripts/game_state.gd` | Economy, parcels, upgrades, saving: most balance numbers |
+| `scripts/traffic.gd`, `player_bike.gd`, `train.gd` | Simulation |
+| `scripts/trouble.gd` | Police, chases, fines, angry people |
+| `assets/icons/`, `tools/make_icons.py` | Upgrade icons and the script that draws them |
+| `scripts/ui/` | Planner, HUD, garage, menus |
+
+Pixel size: the interface is laid out on a 640x360 grid and scaled up by whole numbers. The 3D view renders at 640x360 by default; Pause > Pixels cycles fine (640x360), sharp (full window resolution) and chunky (320x180). The pixel size and camera are remembered in `user://settings.cfg`.
+
+Isometric view: houses that would hide a road are cut down to size (`cut_for_view` in `scripts/city_builder.gd`), and anything between the camera and the rider turns see-through in a circle (`BUBBLE` in `scripts/main.gd`). Pause > Buildings switches this: lowered (both), see-through (circle only) or whole (neither; an arrow marks the bike). Zoom is `ISO_SIZE` in `scripts/main.gd`.
+
+## The city
+
+About 1040 x 1160 m, eight districts: Old Quarter, French Quarter, Đống Đa, Ba Đình, Tây Hồ, Cầu Giấy, Hai Bà Trưng and Phúc Tân, the shanty quarter on the river bank behind the dyke wall (`scripts/riverside.gd`, shore line `BANK` in `scripts/city_data.gd`). `MIX` in `scripts/city_builder.gd` sets which house styles each district gets. A new kind of building needs an entry in `KINDS` and a line in `raise()` in `scripts/landmarks.gd`; it then shows up in the map editor. What surrounds the lakes is set by `LAKE_FUN` and `LAKE_TRADE` in `scripts/city_builder.gd`.
+
+Bicycles, flower sellers on bicycles and xích lô ride in traffic; `PEDAL` in `scripts/traffic.gd` sets their share per district. Pavement cafés, phở kitchens with a steaming stock pot, bánh mì stands, trà đá stalls, bánh mì and fruit carts, basket and flower sellers and balloon men stand on the pavement; Alleys are lined with shallower cafés, bún chả grills, tables and chairs (`ALLEY_TRADE`, `ALLEY_BUSY`). `trade` in `_furniture` and `_pick_stall` (`scripts/city_builder.gd`) set how many and which.
+
+The railway is in `scripts/train.gd`: edit `TIMETABLE` for departures and `KINDS` for speeds and cars. It is a single track, and the logic test checks that no two trains meet.
+
+In the isometric view, houses are lowered only where they would hide the road being ridden, the junction ahead, or nearby parts of the route (`_roads_in_use` in `scripts/main.gd`).
+
+Customers live within `reach()` metres of a depot (`scripts/game_state.gd`): short trips at first, across town at higher ranks. In the planner, the wheel zooms the map and dragging with the right button moves it.
+
+## Tests
+
+```
+godot --headless --path . res://tests/logic_test.tscn
+godot --path . -- --bot --ui
+godot --path . -- --bot --edit
+godot --headless --path . --fixed-fps 60 -- --bot --from=420 --until=640
+```
+
+The first checks the map and economy, the second drives every screen with real key presses, the third does the same for the map editor, and the last is a self-driving courier.
+
+Font: VT323 by Peter Hull, SIL Open Font License 1.1.

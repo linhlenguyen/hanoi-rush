@@ -1,0 +1,156 @@
+class_name MapView
+## Draws the city map into any PixelUI screen.
+
+const ROAD := [Color("4b5163"), Color("6d748a"), Color("969db3")]
+const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d")}
+const WATER := Color("3f8fe0")
+const WORLD := CityData.WORLD
+
+var rect := Rect2()
+var scale := 1.0
+var origin := Vector2.ZERO
+var zoom := 1.0
+var max_zoom := 5.0
+var roam := false                    ## lets the edge of the city come to the middle
+var focus := WORLD.get_center()      ## world spot in the middle of the map
+
+func layout(r: Rect2) -> void:
+	rect = r
+	scale = minf(r.size.x / WORLD.size.x, r.size.y / WORLD.size.y) * zoom
+	# never pan past the edge of the city
+	var half := r.size * 0.5 / scale
+	for k in 2:
+		var lo := WORLD.position[k] + half[k]
+		var hi := WORLD.end[k] - half[k]
+		if roam:
+			lo = WORLD.position[k]
+			hi = WORLD.end[k]
+		focus[k] = clampf(focus[k], lo, hi) if lo < hi else WORLD.get_center()[k]
+	origin = r.get_center() - focus * scale
+
+## Frames a set of places.
+func fit(pts: Array) -> void:
+	var box := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		box = box.expand(p)
+	box = box.grow(45.0)
+	var whole := minf(rect.size.x / WORLD.size.x, rect.size.y / WORLD.size.y)
+	zoom = clampf(minf(rect.size.x / box.size.x, rect.size.y / box.size.y) / whole, 1.0, 3.0)
+	focus = box.get_center()
+	layout(rect)
+
+## Zooms while keeping the spot under the pointer in place.
+func zoom_at(p: Vector2, factor: float) -> void:
+	var spot := (p - origin) / scale
+	zoom = clampf(zoom * factor, 1.0, max_zoom)
+	layout(rect)
+	focus += spot - (p - origin) / scale
+	layout(rect)
+
+func shows(p: Vector2) -> bool:
+	return rect.grow(-4).has_point(to_map(p))
+
+## A line in world space, cut off at the edge of the map.
+func seg(ui: PixelUI, a: Vector2, b: Vector2, col: Color, w: float) -> void:
+	var p := to_map(a)
+	var d := to_map(b) - p
+	var t0 := 0.0
+	var t1 := 1.0
+	for k in 2:
+		if absf(d[k]) < 0.001:
+			if p[k] < rect.position[k] or p[k] > rect.end[k]:
+				return
+			continue
+		var u := (rect.position[k] - p[k]) / d[k]
+		var v := (rect.end[k] - p[k]) / d[k]
+		t0 = maxf(t0, minf(u, v))
+		t1 = minf(t1, maxf(u, v))
+	if t0 < t1:
+		ui.draw_line(p + d * t0, p + d * t1, col, w)
+
+func _area(ui: PixelUI, pts: PackedVector2Array, col: Color) -> void:
+	var shape := PackedVector2Array()
+	for p in pts:
+		shape.append(to_map(p))
+	var frame := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+	for part in Geometry2D.intersect_polygons(shape, frame):
+		ui.draw_colored_polygon(part, col)
+
+func to_map(p: Vector2) -> Vector2:
+	return origin + p * scale
+
+static func jam_color(c: float) -> Color:
+	if c < 0.35:
+		return Color("5fae6e")
+	if c < 0.55:
+		return Color("d8b24a")
+	return Color("d85545")
+
+func base(ui: PixelUI) -> void:
+	ui.draw_rect(rect, Color("1a1d26"))
+	for l in CityData.LAKES:
+		var lake := PackedVector2Array()
+		for i in 24:
+			var a := TAU * i / 24.0
+			lake.append(Vector2(l[0] + cos(a) * l[2], l[1] + sin(a) * l[3]))
+		_area(ui, lake, Color("2f5f73"))
+	var river := CityBuilder.points(CityData.RIVER)
+	river.append_array([Vector2(-760, -900), Vector2(900, -900), Vector2(900, 900), Vector2(278, 900)])
+	var bank := CityBuilder.points(CityData.BANK)
+	for i in range(bank.size() - 1, -1, -1):
+		river.append(Vector2(maxf(bank[i].x, 278.0), bank[i].y))
+	_area(ui, river, Color("5a4238"))
+	var g := GS.graph
+	var live := GS.live_traffic()
+	for t in 3:
+		for e in g.edges:
+			if e.type != t:
+				continue
+			var col: Color = ROAD[t]
+			if t > 0:
+				col = col.lerp(jam_color(g.congestion(e, GS.minute, live)), 0.75 if live else 0.35)
+			if g.flooded(e, GS.minute) > 0.04:
+				seg(ui, e.pa, e.pb, WATER, [2.0, 3.0, 4.0][t])
+				continue
+			seg(ui, e.pa, e.pb, col, [1.0, 2.0, 3.0][t])
+	for i in Train.LINE.size() - 1: # the railway, drawn as black and white dashes
+		var a := Train.LINE[i]
+		var b := Train.LINE[i + 1]
+		seg(ui, a, b, PixelUI.INK, 3.0)
+		var n := maxi(1, int(a.distance_to(b) / 24.0))
+		for j in n:
+			seg(ui, a.lerp(b, (j + 0.25) / n), a.lerp(b, (j + 0.75) / n), Color("e8e4da"), 1.0)
+	if GS.up.phone >= 2:
+		for n in g.police:
+			if not shows(g.nodes[n]):
+				continue
+			var p := to_map(g.nodes[n]).floor()
+			ui.draw_rect(Rect2(p - Vector2(3, 3), Vector2(7, 7)), PixelUI.INK)
+			ui.draw_rect(Rect2(p - Vector2(2, 2), Vector2(5, 5)), Color("f3d34a"))
+			ui.draw_rect(Rect2(p - Vector2(0, 1), Vector2(1, 3)), PixelUI.INK)
+
+func path(ui: PixelUI, pts: PackedVector2Array, col: Color, w := 2.0) -> void:
+	for i in pts.size() - 1:
+		seg(ui, pts[i], pts[i + 1], col, w)
+
+func poi(ui: PixelUI, p: Dictionary, bright := false) -> void:
+	var c := to_map(p.stop).floor()
+	var col: Color = POI_COL[p.kind]
+	if bright:
+		ui.draw_rect(Rect2(c - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
+	ui.place_badge(c, p.kind, col)
+
+## Where to eat and drink, once the map is close enough to tell them apart.
+func sellers(ui: PixelUI) -> void:
+	if scale < 0.42:
+		return
+	for s in GS.city.seller_marks():
+		if shows(s[0]):
+			Glyphs.put(ui, Glyphs.STALL[s[1]], to_map(s[0]) - Vector2(4, 4))
+
+func player(ui: PixelUI, p: Vector2, heading: float) -> void:
+	var c := to_map(p)
+	var f := Vector2(sin(heading), -cos(heading))
+	var s := Vector2(-f.y, f.x)
+	ui.draw_colored_polygon(PackedVector2Array([c + f * 7, c - f * 5 + s * 5, c - f * 5 - s * 5]), PixelUI.INK)
+	ui.draw_colored_polygon(PackedVector2Array([c + f * 5, c - f * 4 + s * 3.5, c - f * 4 - s * 3.5]), Color("4dff8c"))

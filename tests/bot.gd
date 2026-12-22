@@ -1,0 +1,822 @@
+extends Node
+## Self-driving courier used for automated play-tests:
+##   godot --path . -- --bot [--days=N] [--day=N] [--from=MIN] [--until=MIN]
+##                          [--shots=DIR] [--report=FILE] [--tour] [--ui] [--iso]
+## It uses the same planner, handling and economy as a person would.
+
+var game: Node
+var args: PackedStringArray
+var days := 1
+var shots := ""
+var report := ""
+var _t := 0.0
+var _shot_t := 0.0
+var _shot_n := 0
+var _stuck := 0.0
+var _rev := 0.0
+var _last := Vector2.ZERO
+var _begun := false
+var _busy := false
+var unstick := 0
+var results := []
+var crashes := 0
+var worst_ms := 0.0
+var _path := PackedVector2Array()
+var _repath := 0.0
+var _wary := 0.0
+var _ms := 0.0
+var _every := 0
+var _until := 99999.0
+var _stand := 0.0
+var _stand_n := 0
+var _near: Array = []
+var _ms_n := 0
+
+func opt(k: String, d: String) -> String:
+	for a in args:
+		if a.begins_with("--" + k + "="):
+			return a.get_slice("=", 1)
+	return d
+
+func _ready() -> void:
+	days = int(opt("days", "1"))
+	shots = opt("shots", "")
+	report = opt("report", "")
+	Engine.time_scale = float(opt("speed", "1"))
+	Engine.max_physics_steps_per_frame = 64
+	GS.saving = false
+	seed(7)
+	game.player.crashed.connect(func(f): if f > 5.0: crashes += 1)
+
+func _snap(tag: String) -> void:
+	if shots == "":
+		return
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("%s/%02d_%s.png" % [shots, _shot_n, tag])
+	_shot_n += 1
+
+func _process(_dt: float) -> void:
+	if _busy:
+		return
+	_t += _dt
+	_ms += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+	_ms_n += 1
+	worst_ms = maxf(worst_ms, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+	if not _begun:
+		if _t > 1.0 * Engine.time_scale or shots == "":
+			_begun = true
+			_busy = true
+			await _snap("title")
+			GS.reset()
+			var first := int(opt("day", "1"))
+			GS.day = first
+			game.begin_day()
+			_until = float(opt("until", "99999"))
+			if opt("from", "") != "":
+				GS.minute = float(opt("from", "420"))
+				for w in CityData.WAREHOUSES: # stock that matches the later hour
+					GS.offers[w.id].clear()
+					for i in 6 + GS.level():
+						GS._restock_one(w)
+			_busy = false
+			if args.has("--tour"):
+				_tour()
+			elif args.has("--ui"):
+				_ui()
+		return
+	if args.has("--tour") or args.has("--ui"):
+		return
+	match game.state:
+		game.SUMMARY:
+			_busy = true
+			await _snap("summary")
+			var l: Dictionary = game.menus.log
+			results.append(l.duplicate())
+			if results.size() >= days:
+				_finish()
+				return
+			_shop()
+			game.begin_day()
+			_busy = false
+		game.RIDE:
+			if shots != "":
+				_shot_t -= _dt
+				if _shot_t <= 0.0:
+					_shot_t = 24.0
+					_busy = true
+					await _snap("ride")
+					_busy = false
+
+func _shop() -> void:
+	for id in ["box", "engine", "phone", "hands", "tires", "phone", "box", "engine", "service", "frame", "tank", "susp", "reflex", "stamina"]:
+		if GS.upgrade_cost(id) > 0 and GS.money - GS.upgrade_cost(id) > 60:
+			GS.buy(id)
+
+func _physics_process(dt: float) -> void:
+	if not _begun or game.state != game.RIDE or args.has("--tour") or args.has("--ui"):
+		return
+	if opt("sky", "") != "" and GS.weather.plan.size() > 1:
+		GS.weather.force(opt("sky", ""), float(opt("water", "0")))
+	var pl: PlayerBike = game.player
+	var target := _goal()
+	_repath -= dt
+	if _repath <= 0.0:
+		_repath = 0.4
+		var x := GS.graph.explore(game.player_loc(), GS.minute, GS.pace(), true)
+		_path = GS.graph.path_to(x, target).points
+	_every += 1
+	if _every % 60 == 0:
+		_stand += game.traffic.standing()
+		_stand_n += 1
+	if GS.minute >= _until and results.size() >= days - 1:
+		results.append(GS.day_log.duplicate())
+		_finish()
+		return
+	if _every % 3 == 0 or _rev > 0.0:
+		_steer(pl, target, dt * (1.0 if _rev > 0.0 else 3.0))
+	var stop: Vector2 = target.stop
+	if stop.distance_to(pl.pos) < 3.8 and pl.vel.length() < 1.5 and target.has("kind") and target.has("data"):
+		game.use()
+		if game.state == game.SCREEN:
+			_screen(target)
+
+func _goal() -> Dictionary:
+	if GS.fuel < 0.2 and GS.money > 0:
+		return _nearest("fuel")
+	if GS.condition < 0.45 and GS.money >= 20:
+		return _nearest("garage")
+	if not GS.cargo.is_empty():
+		return GS.stop_loc(GS.route[0])
+	return _nearest("warehouse")
+
+func _nearest(kind: String) -> Dictionary:
+	var best := {}
+	var d := INF
+	for p in GS.city.pois:
+		if p.kind == kind:
+			if kind == "warehouse" and GS.offers[p.id].size() < 3:
+				continue
+			var q: float = p.stop.distance_to(game.player.pos)
+			if q < d:
+				d = q
+				best = p
+	return best if not best.is_empty() else GS.city.pois[0]
+
+func _screen(p: Dictionary) -> void:
+	if p.kind == "garage":
+		GS.repair()
+		_later_close(game.shop, "garage")
+		return
+	# greedy packing: best fee per slot among those we can still make
+	var list: Array = GS.offers[p.id].duplicate()
+	list.sort_custom(func(a, b): return a.fee / float(a.slots) > b.fee / float(b.slots))
+	for q in list:
+		if GS.cargo.size() < 8 and GS.can_load(q) and q.due - GS.minute > q.direct * 1.3:
+			game.planner.take(q)
+			GS.optimise(game.player_loc())
+			var sim := GS.simulate(game.player_loc(), GS.route)
+			for i in sim.size():
+				if GS.route[i].has("pkg") and sim[i].eta > GS.parcel(GS.route[i].pkg).due - 5.0:
+					game.planner.give_back(q)
+					break
+	game.planner.replan()
+	_later_close(game.planner, "planner")
+
+func _later_close(s: Control, tag: String) -> void:
+	if shots != "":
+		_busy = true
+		await get_tree().process_frame
+		await _snap(tag)
+		_busy = false
+	s.close()
+
+func _steer(pl: PlayerBike, target: Dictionary, dt: float) -> void:
+	# aim a little way along the path, keeping to the right-hand lane
+	var stop: Vector2 = target.stop
+	var aim := stop
+	var look := 5.0 + pl.vel.length() * 0.75
+	var straight := pl.pos.distance_to(stop)
+	if straight > look or _path.size() > 2:
+		var left := look
+		var at := pl.pos
+		for i in range(1, _path.size()):
+			var l := at.distance_to(_path[i])
+			if l >= left:
+				var d := (_path[i] - at).normalized()
+				at = at + d * left
+				var lane := Vector2(-d.y, d.x)
+				var e := GS.graph.edges[GS.graph.locate(at).edge]
+				aim = at + lane * ([0.5, 2.6, 4.6][e.type] if at.distance_to(stop) > 12.0 else 0.0)
+				break
+			left -= l
+			at = _path[i]
+	var to := aim - pl.pos
+	var f := pl.forward()
+	var ang := f.angle_to(to)
+	var speed := pl.vel.length()
+	# score a fan of sideways offsets and take the clearest one
+	var tf := to.normalized()
+	var side := Vector2(-tf.y, tf.x)
+	var gap := 99.0
+	var best := -INF
+	var reach := minf(16.0, maxf(3.0, straight))
+	_wary = maxf(0.0, _wary - dt)
+	_near.clear()
+	for a in game.traffic.agents:
+		if a.pos.distance_squared_to(pl.pos) < 500.0:
+			_near.append(a)
+	for off in [0.0, 1.1, -1.1, 2.2, -2.2, 3.4, -3.4, 4.8, -4.8]:
+		var o: Vector2 = side * off
+		var free := reach
+		for sg in [-0.52, 0.0, 0.52]:
+			var p0: Vector2 = pl.pos + side * sg
+			free = minf(free, game.city.solid.ray(p0, p0 + tf * 3.0 + o, 0.0) * 3.4)
+			if free > 3.0:
+				free = minf(reach, 3.4 + game.city.solid.ray(p0 + tf * 3.0 + o, p0 + tf * reach + o, 0.0) * reach)
+		for a in _near:
+			var r: Vector2 = a.pos - pl.pos - o
+			var al := r.dot(tf)
+			if al > 0.0 and al < 16.0 and absf(r.dot(side)) < 0.75 + lerpf(Traffic.HALF_LEN[a.kind], Traffic.HALF_WID[a.kind], absf(a.dir.dot(tf))):
+				free = minf(free, al - Traffic.HALF_LEN[a.kind] + maxf(0.0, a.dir.dot(tf)) * a.speed * 0.9)
+		var sc := free - absf(off) * 0.7
+		if sc > best:
+			best = sc
+			gap = free
+			aim = pl.pos + tf * 6.0 + o
+	if straight < 5.0:
+		aim = stop
+	ang = f.angle_to(aim - pl.pos)
+	pl.in_steer = clampf(ang * 2.2, -1.0, 1.0)
+	var want := 15.0
+	want = minf(want, 4.0 + maxf(0.0, 1.2 - absf(ang)) * 11.0)
+	want = minf(want, maxf(1.6, gap * 0.9))
+	if straight < 26.0:
+		want = minf(want, maxf(0.0, (straight - 1.8) * 0.75))
+	var red := _red_ahead(pl)
+	want = minf(want, red)
+	pl.in_slide = false
+	pl.in_throttle = 1.0 if speed < want else 0.0
+	pl.in_brake = 1.0 if speed > want + 1.0 or want < 0.1 else 0.0
+	if want > 1.0 and pl.pos.distance_to(_last) < 0.02 * dt * 60.0 and pl.down <= 0.0:
+		_stuck += dt
+	else:
+		_stuck = maxf(0.0, _stuck - dt * 0.5)
+	_last = pl.pos
+	if _stuck > 1.2:
+		_rev = 1.3
+		_stuck = 0.0
+		unstick += 1
+		pl.honk()
+		if OS.has_environment("BOTLOG"):
+			var near := 99.0
+			for a in game.traffic.agents:
+				near = minf(near, a.pos.distance_to(pl.pos))
+			print("STUCK ", pl.pos.round(), " ", GS.graph.edges[pl.loc.edge].name, " off=", snappedf(pl.loc.dist, 0.1), " near=", snappedf(near, 0.1), " want=", snappedf(want, 0.1), " hdg=", snappedf(rad_to_deg(ang), 1), " goal=", stop.round())
+	if _rev > 0.0:
+		_rev -= dt
+		pl.in_throttle = 0.0
+		pl.in_brake = 1.0
+		pl.in_steer = -pl.in_steer
+
+func _red_ahead(pl: PlayerBike) -> float:
+	var g := GS.graph
+	var e := g.edges[pl.loc.edge]
+	var fwd := pl.forward().dot(e.dir) > 0.0
+	var n := e.b if fwd else e.a
+	var left: float = (e.length - pl.loc.s if fwd else pl.loc.s) - g.node_trim[n]
+	if left > 0.5 and left < 16.0 and g.signal_state(n, e, game.traffic.clock) == 2:
+		return maxf(0.0, (left - 1.5) * 0.7)
+	var gate: float = (e.length - pl.loc.s if fwd else pl.loc.s) - game.train.gate_dist.get(Vector2i(n, e.id), 0.0)
+	if game.train.closed.has(n) and not e.rail and gate > 0.3 and gate < 16.0:
+		return maxf(0.0, (gate - 1.6) * 0.7)
+	return 99.0
+
+func _finish() -> void:
+	var out := {"days": results, "money": GS.money, "rating": GS.rating, "drops": GS.delivered_total, "upgrades": GS.up,
+		"unstick": unstick, "crashes": crashes, "worst_physics_ms": worst_ms, "standing": snappedf(_stand / maxi(1, _stand_n), 0.01), "traffic_us": roundi(game.traffic_us), "avg_physics_ms": _ms / maxi(1, _ms_n), "agents": game.traffic.agents.size(), "fps": Engine.get_frames_per_second()}
+	print("BOT ", JSON.stringify(out))
+	if report != "":
+		var fa := FileAccess.open(report, FileAccess.WRITE)
+		fa.store_string(JSON.stringify(out, "  "))
+	get_tree().quit()
+
+## Postcards: jump round the landmarks at different hours.
+func _tour() -> void:
+	var stops := [
+		["old_quarter", Vector2(46, -150), Vector2(0, 1), 540, false], ["lake", Vector2(27, -58), Vector2(-0.4, 1), 600, false],
+		["alley", Vector2(-190, 75), Vector2(0.1, 1), 700, false], ["railway", Vector2(-106, 60), Vector2(0, -1), 720, false],
+		["dyke", Vector2(243, -130), Vector2(-0.2, 1), 620, false], ["opera", Vector2(150, 122), Vector2(1, 0), 660, false],
+		["temple", Vector2(-227, 30), Vector2(-0.8, -0.6), 640, false], ["flag", Vector2(-216, -140), Vector2(0.5, 1), 800, false],
+		["cathedral", Vector2(0, 11), Vector2(-1, 0), 840, false], ["gate", Vector2(170, -210), Vector2(1, 0), 900, false],
+		["rain", Vector2(-60, 62), Vector2(0.7, 1), 760, true], ["dusk", Vector2(48, -100), Vector2(0, -1), 1050, false],
+		["night", Vector2(46, -150), Vector2(0, 1), 1145, false], ["night_avenue", Vector2(76, 200), Vector2(0, 1), 1150, false],
+		["lanterns", Vector2(-50, -205), Vector2(1, 0), 1120, false], ["huc_bridge", Vector2(106, -28), Vector2(-0.8, 1), 560, false],
+		["mausoleum", Vector2(-349, -169), Vector2(-1, 0), 600, false], ["square", Vector2(-292, -108), Vector2(-0.6, -1), 600, false], ["assembly", Vector2(-300, -140), Vector2(1, 0.1), 600, false],
+		["palace", Vector2(-362, -205), Vector2(-1, -0.15), 600, false], ["hcm_museum", Vector2(-362, -124), Vector2(-1, 0), 600, false], ["bach_thao", Vector2(-488, -234), Vector2(0.1, 1), 600, false], ["bach_thao_in", Vector2(-478, -135), Vector2(-0.3, -1), 600, false],
+		["party", Vector2(-292, -212), Vector2(1, 0), 600, false], ["doan_mon", Vector2(-218, -190), Vector2(1, -0.1), 600, false], ["stilt", Vector2(-437, -164), Vector2(0, -1), 600, false], ["ministry", Vector2(-212, -100), Vector2(1, -0.6), 600, false],
+		["hoan_kiem", Vector2(24, 60), Vector2(0.25, -1), 390, false], ["west_shore", Vector2(-336, -430), Vector2(-0.5, 1), 1040, false], ["thong_nhat", Vector2(-35, 430.5), Vector2(-1, -0.2), 600, false], ["west_lake", Vector2(-313, -372), Vector2(-0.8, 0.6), 1040, false],
+		["dong_xuan", Vector2(44, -238), Vector2(1, 0.15), 560, false], ["water_tower", Vector2(16, -266), Vector2(-0.9, -0.6), 580, false],
+		["station", Vector2(-124, 262), Vector2(-1, 0.25), 640, false], ["kim_ma", Vector2(-380, -63), Vector2(-1, 0.1), 700, false],
+		["towers", Vector2(-505, 316), Vector2(-0.7, 0.7), 800, false], ["museum", Vector2(-502, 470), Vector2(-1, 0.6), 620, false],
+		["metro", Vector2(-624, 30), Vector2(-0.35, 1), 700, false], ["bach_khoa", Vector2(-40, 470), Vector2(0, 1), 640, false],
+		["park", Vector2(20, 370), Vector2(-1, 0.4), 660, false], ["mound", Vector2(-328, 520), Vector2(1, -0.2), 640, false],
+		["sisters", Vector2(214, 466), Vector2(-0.1, -1), 660, false], ["yen_phu", Vector2(70, -452), Vector2(-1, -0.2), 1080, false],
+		["one_pillar", Vector2(-440, -112), Vector2(0.05, -1), 660, false], ["church", Vector2(-150, -249), Vector2(-1, -0.5), 600, false],
+		["truc_bach", Vector2(-120, -380), Vector2(0, -1), 640, false], ["dong_da", Vector2(-180, 400), Vector2(0, 1), 700, false],
+		["cau_giay", Vector2(-548, -150), Vector2(0, 1), 700, false], ["metro_night", Vector2(-615, 200), Vector2(0.1, 1), 1145, false],
+		["tra_da", Vector2.ZERO, Vector2.ZERO, 560, false], ["banh_mi", Vector2.ZERO, Vector2.ZERO, 560, false], ["fruit_cart", Vector2.ZERO, Vector2.ZERO, 620, false],
+		["sua_xe", Vector2.ZERO, Vector2.ZERO, 560, false], ["cafe", Vector2.ZERO, Vector2.ZERO, 560, false], ["pho", Vector2.ZERO, Vector2.ZERO, 450, false], ["banh_mi_stand", Vector2.ZERO, Vector2.ZERO, 450, false],
+		["cafe_night", Vector2.ZERO, Vector2.ZERO, 1130, false], ["pho_night", Vector2.ZERO, Vector2.ZERO, 1130, false],
+		["baskets", Vector2.ZERO, Vector2.ZERO, 560, false], ["flower_bike", Vector2.ZERO, Vector2.ZERO, 560, false], ["balloons", Vector2.ZERO, Vector2.ZERO, 620, false], ["tra_da_night", Vector2.ZERO, Vector2.ZERO, 1130, false],
+		["river_gate", Vector2(232, 32), Vector2(1, 0), 600, false], ["river_lane", Vector2(262, 0), Vector2(0, 1), 640, false], ["river_mid", Vector2(290, 0), Vector2(0, -1), 640, false], ["river_shore", Vector2(326, 80), Vector2(0, -1), 1040, false], ["river_night", Vector2(290, 60), Vector2(0, -1), 1180, false],
+		["alley_two", Vector2(-222, 240), Vector2(0, -1), 640, false], ["alley_three", Vector2(120, 408), Vector2(0, -1), 1130, false], ["alley_rail", Vector2(-106, 200), Vector2(0, -1), 690, false],
+		["flood_street", Vector2(-455, 312), Vector2(1, 0), 640, false], ["flood_alley", Vector2(-222, 240), Vector2(0, -1), 640, false], ["behind", Vector2(-415, 0), Vector2(1, 0), 600, false],
+		["nhat_tan", Vector2(-340, -545), Vector2(-0.8, -0.5), 640, false]]
+	if opt("only", "") != "":
+		stops = stops.filter(func(s): return s[0] in opt("only", "").split(","))
+	if opt("half", "") != "": # split the tour so two runs can share it
+		stops = stops.slice(0, stops.size() / 2) if opt("half", "") == "1" else stops.slice(stops.size() / 2)
+	GS.up.stamina = 3
+	for s in stops:
+		var stall: String = s[0].trim_suffix("_night")
+		if s[1] == Vector2.ZERO: # pull up beside a stall of that kind
+			for mi in game.city._b[stall].nodes:
+				var x: Transform3D = mi.multimesh.get_instance_transform(0)
+				var at := Vector2(x.origin.x + mi.position.x, x.origin.z + mi.position.z)
+				var out := Vector2(x.basis.z.x, x.basis.z.z)
+				s[1] = at + out * 2.6 + out.orthogonal() * 3.2
+				s[2] = (at - s[1]).normalized()
+				if game.city.solid.push_out(s[1], 0.6)[1] == Vector2.ZERO:
+					break
+		GS.minute = s[3]
+		GS.weather.force(opt("sky", "rain" if s[4] else "sunny"), float(opt("water", "0")))
+		game._sky = ""
+		game.player.place(s[1], s[2])
+		game._cam_dir = s[2].normalized()
+		game._cam_pos = Vector3.INF
+		game._iso_focus = Vector2.INF
+		game.traffic.player_pos = s[1]
+		game.traffic.refill()
+		if s[0] == "railway":
+			_call_train(0, s[1] + Vector2(0, 26), 0.0)
+		game.player.grace = 9.0
+		for i in 45:
+			await get_tree().physics_frame
+		await _snap(s[0])
+	print("TOUR DONE")
+	get_tree().quit()
+
+## Real key presses and clicks through the engine's input system.
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+
+func _tap(code: Key) -> void:
+	_key(code, true)
+	await _frames(3)
+	_key(code, false)
+	await _frames(3)
+
+## Game time, so results do not depend on the frame rate.
+func _ticks(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+func _mouse(p: Vector2, press := false, release := false) -> void:
+	var xf := get_viewport().get_screen_transform()
+	var m := InputEventMouseMotion.new()
+	m.position = xf * p
+	Input.parse_input_event(m)
+	await _frames(2)
+	for down in ([true] if press else []) + ([false] if release else []):
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = down
+		b.position = xf * p
+		Input.parse_input_event(b)
+		await _frames(2)
+
+## Sets the clock so that a train is `short` metres before a spot on the line.
+func _call_train(row: int, spot: Vector2, short: float) -> void:
+	var t: Array = Train.TIMETABLE[row]
+	var d: float = Train.locate(spot)[0]
+	if not t[1]:
+		d = Train.length() - d
+	GS.minute = t[0] + (d - short) / Train.KINDS[t[2]].speed * GS.MIN_PER_SEC
+
+func _wheel(button: MouseButton, clicks: int) -> void:
+	for i in clicks:
+		var e := InputEventMouseButton.new()
+		e.button_index = button
+		e.pressed = true
+		e.position = Vector2(get_window().size) * 0.5
+		Input.parse_input_event(e)
+		var up := e.duplicate()
+		up.pressed = false
+		Input.parse_input_event(up)
+		await _frames(1)
+	await _frames(45)
+
+func _expect(c: bool, what: String) -> void:
+	print("ok   " if c else "FAIL ", what)
+
+func _ui() -> void:
+	game.buildings = 0
+	game.bot = null # hand the controls back to the keyboard
+	var pl: PlayerBike = game.player
+	var start := pl.pos
+	await _ticks(90) # losing window focus at launch would let go of held keys
+	_key(KEY_W, true)
+	await _ticks(70)
+	_key(KEY_D, true)
+	await _ticks(12)
+	print("riding: focus ", get_window().has_focus(), ", throttle ", pl.in_throttle, ", steer ", pl.in_steer, ", moved ", snappedf(pl.pos.distance_to(start), 0.1), " m")
+	_expect(pl._lean > 0.02 and pl.in_steer > 0.9, "D steers right")
+	_key(KEY_D, false)
+	_key(KEY_W, false)
+	_expect(pl.pos.distance_to(start) > 3.0, "W moves the bike")
+	_key(KEY_S, true)
+	await _frames(60)
+	_key(KEY_S, false)
+	var w := GS.poi("ga")
+	pl.place(w.stop, pl.forward())
+	await _frames(5)
+	await _tap(KEY_F)
+	_expect(game.planner.visible, "F opens the warehouse")
+	var P: Planner = game.planner
+	for i in 4:
+		await _mouse(Vector2(80, 70 + i * 34), true, true)
+	_expect(GS.cargo.size() >= 2, "clicking rows loads parcels (%d)" % GS.cargo.size())
+	_expect(GS.route.size() == GS.cargo.size(), "loaded parcels join the route")
+	var second = GS.route[1]
+	await _mouse(P._route_rects[1].get_center(), true)
+	await _mouse(P._route_rects[0].get_center(), false, true)
+	_expect(GS.route[0] == second, "dragging reorders stops")
+	var f := GS.poi("f2")
+	await _mouse(P.map.to_map(f.stop), true, true)
+	_expect(GS.route.has({"poi": "f2"}), "clicking F on the map adds a stop")
+	await _mouse(Vector2(80, 80))
+	await _snap("planner_load")
+	await _tap(KEY_F)
+	_expect(game.state == game.RIDE, "F rides off")
+	var first := GS.stop_loc(GS.route[0])
+	var p: Dictionary = first if first.has("fee") else GS.cargo[0]
+	pl.place(p.stop, pl.forward())
+	var had := GS.money
+	await _frames(45)
+	await _snap("handover")
+	await _frames(120)
+	_expect(GS.money > had and not GS.cargo.has(p), "stopping in the ring delivers and pays")
+	await _snap("paid")
+	GS.up.phone = 3
+	await _tap(KEY_TAB)
+	_expect(P.visible, "Tab opens the planner")
+	await _snap("planner_road")
+	await _tap(KEY_TAB)
+	_expect(not P.visible, "Tab closes it")
+	await _tap(KEY_ESCAPE)
+	_expect(game.state == game.PAUSE, "Esc pauses")
+	await _snap("pause")
+	await _tap(KEY_ESCAPE)
+	var m := GS.minute
+	await _frames(30)
+	_expect(GS.minute > m, "clock runs again")
+	var part: Array = game.city._b.house.owned[0]
+	await _tap(KEY_V)
+	_expect(game.cam.projection == Camera3D.PROJECTION_ORTHOGONAL, "V switches to the isometric camera")
+	var t0 := Time.get_ticks_msec()
+	await _tap(KEY_C)
+	print("turning the view took ", Time.get_ticks_msec() - t0, " ms")
+	await _frames(60)
+	var spot: Vector2 = game.cam.unproject_position(pl.position) / Vector2(game.world.size)
+	_expect(Rect2(0.25, 0.25, 0.5, 0.5).has_point(spot) and is_equal_approx(game._iso_want, PI * 0.75), "C turns it and the bike stays in the middle")
+	await _snap("iso")
+	var yaw: float = game._iso_yaw
+	_key(KEY_E, true)
+	await _frames(12)
+	var part_way: float = game._iso_yaw - yaw
+	await _frames(40)
+	_key(KEY_E, false)
+	await _frames(90)
+	_expect(part_way > 0.02 and game._iso_yaw - yaw > part_way + 0.2, "holding E turns the view little by little (%.2f, then %.2f)" % [part_way, game._iso_yaw - yaw])
+	_expect(game.city._view_key == CityBuilder._dir_key(game._cut_dir()), "and the lowered houses follow it")
+	await _snap("iso_turned")
+	yaw = game._iso_yaw
+	_key(KEY_Q, true)
+	await _frames(40)
+	_key(KEY_Q, false)
+	await _frames(20)
+	_expect(game._iso_yaw < yaw - 0.2, "Q turns it back")
+	# the radio: R goes round the stations and then off, and music really plays
+	Sfx.radio.tune_to(-1)
+	var heard := {}
+	for i in Lofi.STATIONS.size():
+		await _tap(KEY_R)
+		heard[Sfx.radio.station_name()] = true
+	_expect(heard.size() == Lofi.STATIONS.size() and not heard.has("off"), "R tunes through %d stations" % heard.size())
+	await _snap("radio_tuning")
+	await _tap(KEY_R)
+	_expect(Sfx.radio.station == -1, "and then switches the radio off")
+	await _tap(KEY_R)
+	var loudest := -200.0
+	for i in 1500:
+		await _frames(1)
+		loudest = maxf(loudest, AudioServer.get_bus_peak_volume_left_db(AudioServer.get_bus_index("Radio"), 0))
+		if Sfx.radio.tune != "" and loudest > -30.0:
+			break
+	_expect(Sfx.radio.tune != "" and loudest > -30.0, "music plays: %s, %s (%.0f dB)" % [Sfx.radio.station_name(), Sfx.radio.tune, loudest])
+	await _snap("radio")
+	# the buildings option: pause, click it, and look again
+	var was := pl.pos
+	pl.place(Vector2(-190, 75), Vector2(0.1, 1))
+	await _frames(90)
+	_expect(game.city._shown.size() > 0, "houses in the way are lowered (%d)" % game.city._shown.size())
+	for want in ["see-through", "whole"]:
+		await _tap(KEY_ESCAPE)
+		await _mouse(Vector2(game.menus.size.x * 0.5, 153), true, true)
+		await _snap("buildings_menu")
+		await _tap(KEY_ESCAPE)
+		await _frames(30)
+		_expect(game.city._shown.is_empty(), "buildings %s: no house is lowered" % want)
+		_expect(game.rider_mark().is_finite() == (want == "whole"), "the arrow shows only when buildings are whole")
+		await _snap("buildings_" + want)
+	game._menu("buildings")
+	_expect(game.buildings == 0 and game.city._shown.size() > 0, "and back to lowered")
+	pl.place(was, pl.forward())
+	await _frames(60)
+	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 12)
+	_expect(is_equal_approx(game.zoom[1], game.ZOOM_MAX[1]) and game.cam.size > 50.0, "wheel zooms the isometric view out, up to a limit")
+	await _snap("iso_out")
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 20)
+	_expect(is_equal_approx(game.zoom[1], game.ZOOM_MIN[1]) and game.cam.size < 18.0, "and in again")
+	await _snap("iso_in")
+	_expect(game.zoom[0] == 1.0, "the chase view keeps its own zoom")
+	await _tap(KEY_V)
+	_expect(game.cam.projection == Camera3D.PROJECTION_PERSPECTIVE and part[0].get_instance_transform(part[1]).is_equal_approx(part[2]), "V goes back and houses regrow")
+	_key(KEY_Q, true)
+	await _frames(50)
+	_key(KEY_Q, false)
+	_expect(absf(game._swing) > 0.5, "Q swings the chase camera round the bike (%.2f)" % game._swing)
+	await _snap("chase_swing")
+	game._swing = 0.0
+	var spot3 := pl.position
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 20)
+	var near_by: float = game.cam.position.distance_to(spot3)
+	await _snap("chase_in")
+	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 20)
+	_expect(game.cam.position.distance_to(spot3) > near_by + 2.0, "wheel zooms the chase view with a wall behind")
+	await _snap("chase_wall")
+	var alley := [pl.pos, pl.forward()]
+	pl.place(Vector2(-40, 325), Vector2.RIGHT)
+	game._cam_dir = Vector2.RIGHT
+	await _frames(60)
+	var gap: float = game.cam.position.distance_to(pl.position)
+	_expect(gap > 10.0 and gap < 18.0, "and pulls right back on an open avenue (%.1f m)" % gap)
+	await _snap("chase_out")
+	pl.place(alley[0], alley[1])
+	await _tap(KEY_TAB)
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 3)
+	_expect(is_equal_approx(game.zoom[0], game.ZOOM_MAX[0]), "the wheel in the planner leaves the camera alone")
+	await _tap(KEY_TAB)
+	var g := GS.poi("g1")
+	pl.place(g.stop, pl.forward())
+	GS.money = 900
+	GS.condition = 0.6
+	await _frames(5)
+	await _tap(KEY_F)
+	_expect(game.shop.visible, "F opens the garage")
+	for h in game.shop.hot.duplicate():
+		if h[0].position.y < 60:
+			await _mouse(h[0].get_center(), true, true)
+			break
+	_expect(GS.up.hands == 1, "buying an upgrade works")
+	await _snap("garage")
+	await _tap(KEY_F)
+	# red light in front of an officer
+	var law: Trouble = game.trouble
+	var cop: int = GS.graph.police.keys()[0]
+	GS.money = 900
+	var cash := GS.money
+	game._red_node = cop
+	pl.place(GS.graph.nodes[cop], Vector2.UP)
+	game._cam_pos = Vector3.INF
+	pl.vel = Vector2(0, -6)
+	await _ticks(6)
+	_expect(law.hunted() != null and GS.money == cash, "running a red in front of an officer starts a chase")
+	await _snap("police_chase")
+	for i in 400:
+		await _ticks(1)
+		if law.stopped > 0.0:
+			break
+	_expect(law.stopped > 0.0 and pl.frozen, "let them get close and they stop you")
+	await _ticks(30)
+	await _snap("police_stop")
+	await _ticks(160)
+	_expect(GS.money == cash - Trouble.FINES.red and not pl.frozen and law.hunted() == null, "and fine you (%d)" % (cash - GS.money))
+	# far from any officer nothing happens; the riders' chat shows them sooner
+	law._calm = 0.0
+	var post: Trouble.Hunter = law.cops[1]
+	pl.place(post.pos + Vector2(100, 0), Vector2.UP)
+	await _ticks(2)
+	law.cops = law.cops.filter(func(h): return h == post or h.pos.distance_to(pl.pos) > 200.0)
+	law.offence("red")
+	_expect(law.hunted() == null and law.spotted().is_empty(), "an officer 100 m away sees nothing, and you do not see them")
+	GS.up.eyes = 2
+	_expect(law.spotted().size() == 1, "with the riders' chat you do")
+	GS.up.eyes = 0
+	# outrun them
+	law._begin(post, "red")
+	pl.place(post.pos + Vector2(130, 0), Vector2.UP)
+	await _ticks(120)
+	_expect(law.hunted() == null and GS.money == cash - Trouble.FINES.red, "get far enough and they give up")
+	# wrong side of the road, then the pavement
+	for h in law.cops:
+		h.pos = Vector2(5000, 5000)
+	law._calm = 0.0
+	var av := GS.graph.edges[GS.graph.locate(Vector2(-225, 320)).edge]
+	for bad in ["wrong", "pavement"]:
+		pl.place(av.at(av.length * 0.3, -4.0 if bad == "wrong" else av.half + 1.6), av.dir)
+		var seen := ""
+		for i in 100:
+			pl.vel = av.dir * 5.0
+			pl.grace = 1.0
+			await _ticks(1)
+			seen = law.warning if law.warning != "" else seen
+			game.traffic.agents.clear()
+		_expect(seen == bad, "riding there counts as '%s' (%s)" % [bad, seen])
+	pl.place(av.at(av.length * 0.3, 4.0), av.dir)
+	pl.vel = av.dir * 5.0
+	law._wrong = {"wrong": 0.0, "pavement": 0.0}
+	await _ticks(60)
+	_expect(law.warning == "", "riding on the right is fine")
+	# standing in the middle of the road brings the police
+	pl.place(av.at(av.length * 0.5, 3.0), av.dir)
+	pl.vel = Vector2.ZERO
+	game.traffic.player_pos = pl.pos
+	game.traffic.refill()
+	Engine.time_scale = 4.0
+	var waited := 0
+	while law.hunted() == null and waited < 5400:
+		await _ticks(1)
+		waited += 1
+		if waited == 1500:
+			await _snap("blocking")
+	Engine.time_scale = 1.0
+	_expect(law.hunted() != null and law.hunted().why == "block", "blocking the traffic brings the police (after %d s)" % (waited / 60))
+	law.clear()
+	# hit someone on foot, then have them, and a rider, come after you
+	var ped: Traffic.Walker = game.traffic.walkers[0]
+	pl.place(ped.pos - Vector2(0, 3), Vector2.DOWN)
+	ped.alert = false
+	pl.grace = 0.0
+	for i in 60:
+		pl.vel = (ped.pos - pl.pos).normalized() * 5.0
+		await _ticks(1)
+		if ped.fallen > 0.0:
+			break
+	_expect(ped.fallen > 0.0 and law.shouts.size() > 0, "a pedestrian you hit goes down and yells")
+	await _ticks(12)
+	game._cam_pos = Vector3.INF
+	await _frames(4)
+	await _snap("pedestrian")
+	law.clear()
+	for sort in ["rider", "pedestrian"]:
+		pl.place(av.at(av.length * 0.5, 4.0), av.dir)
+		pl.down = 0.0
+		pl.grace = 0.0
+		GS.condition = 1.0
+		game.traffic.player_pos = pl.pos
+		game.traffic.refill()
+		await _ticks(3)
+		var foe: Object = null
+		for a in (game.traffic.agents if sort == "rider" else game.traffic.walkers):
+			if (sort == "pedestrian" or a.kind == Traffic.BIKE) and a.pos.distance_to(pl.pos) < 45.0 and (foe == null or a.pos.distance_to(pl.pos) < foe.pos.distance_to(pl.pos)):
+				foe = a
+		law.enrage(foe)
+		if sort == "pedestrian":
+			law.angry[-1].pos = pl.pos + av.right * 9.0
+		pl.vel = Vector2.ZERO
+		for i in 900:
+			pl.grace = 0.0
+			await _ticks(1)
+			if GS.condition < 1.0:
+				break
+			if i == 60:
+				await _snap("angry_" + sort)
+		_expect(pl.down > 0.0 and GS.condition < 0.85 and not foe.hunted, "an angry %s catches up, knocks you over and leaves (bike %.2f)" % [sort, GS.condition])
+	law.clear()
+	# a battered bike smokes, weaves and is slower to answer
+	var drift := []
+	for shape in [1.0, 0.12]:
+		GS.condition = shape
+		pl.place(av.at(12.0, 4.0), av.dir)
+		pl.grace = 30.0
+		pl._age = 0.0
+		var off := 0.0
+		_key(KEY_W, true)
+		for i in 150:
+			game.traffic.agents.clear()
+			game.traffic.walkers.clear()
+			await _ticks(1)
+			off = maxf(off, absf(av.dir.angle_to(pl.forward())))
+		_key(KEY_W, false)
+		drift.append(off)
+		_expect(pl._smoke.emitting == (shape < 0.5), "smoke at %d%%: %s" % [shape * 100, pl._smoke.emitting])
+	await _snap("wreck")
+	_expect(drift[1] > drift[0] + 0.08, "a wreck wanders off line by itself (%.2f rad, sound bike %.2f)" % [drift[1], drift[0]])
+	GS.condition = 1.0
+	pl.grace = 0.0
+	law._calm = 9999.0 # the rest of the test is not about the police
+	# a level crossing: each kind of train shuts it, and the arm stops the bike
+	for row in [0, 1, 4]:
+		pl.place(Vector2(-70, 319), Vector2.LEFT)
+		_call_train(row, Vector2(-106, 322), 100.0)
+		await _frames(150)
+		pl.place(Vector2(-88, 319), Vector2.LEFT)
+		pl.grace = 5.0
+		pl.vel = Vector2(-9, 0)
+		await _frames(90)
+		_expect(game.train.closed.size() > 0 and pl.pos.x > -101.0 and pl.pos.x < -85.0, "the barrier holds the bike (%s, x %.1f)" % [Train.TIMETABLE[row][2], pl.pos.x])
+		game._cam_pos = Vector3.INF
+		_call_train(row, Vector2(-106, 322), -28.0)
+		await _frames(20)
+		await _snap("crossing_" + Train.TIMETABLE[row][2])
+	_call_train(0, Vector2(-106, 322), -140.0)
+	await _frames(200)
+	_expect(game.train.block(pl.pos + Vector2(-1, 0), 0.6)[1] == Vector2.ZERO, "and opens when the train has gone")
+	# the train
+	pl.place(Vector2(-106, 60), Vector2.UP)
+	pl.grace = 0.0
+	_call_train(0, pl.pos, 28.0)
+	cash = GS.money
+	await _frames(130)
+	_expect(GS.money == cash - 80 and pl.pos.distance_to(Vector2(-106, 60)) > 15.0, "the train knocks you clear")
+	# a flooded street: slow going, and fast riding drowns the engine
+	GS.fuel = 1.0
+	var metres := []
+	for tide in [0.0, 1.0]:
+		GS.condition = 1.0
+		GS.weather.force("storm", tide)
+		pl.place(Vector2(-455, 312), Vector2.RIGHT)
+		pl.grace = 20.0
+		game.traffic.agents.clear()
+		var from := pl.pos
+		_key(KEY_W, true)
+		for i in 170:
+			game.traffic.agents.clear()
+			await _ticks(1)
+		_key(KEY_W, false)
+		metres.append(pl.pos.distance_to(from))
+		if tide > 0.0:
+			_expect(GS.condition < 0.99, "fast riding in deep water hurts the bike (%.3f)" % GS.condition)
+			_expect(game.hud.toasts.any(func(t): return t[0].begins_with("Water in the engine")), "and says so")
+			await _snap("flood_ride")
+			await _tap(KEY_TAB)
+			await _snap("flood_plan")
+			await _tap(KEY_TAB)
+	_expect(metres[1] < metres[0] * 0.75, "flood water slows the bike (%.0f m, dry %.0f m)" % [metres[1], metres[0]])
+	GS.weather.force("sunny", 0.0)
+	# pull up for phở, then coffee
+	GS.money = 100
+	GS.condition = 0.3
+	for kind in ["pho", "cafe", "sua_xe"]:
+		for s in game.city.stall_spots:
+			var out: Vector2 = s[1].orthogonal()
+			if game.city._off_road(s[0] + out * 2.6, 0.0):
+				out = -out
+			if s[2] == kind and game.city.solid.push_out(s[0] + out * 2.6, 0.7)[1] == Vector2.ZERO:
+				pl.place(s[0] + out * 2.6, s[1])
+				break
+		game.traffic.player_pos = pl.pos
+		game.traffic.refill()
+		game._cam_pos = Vector3.INF
+		game._cam_dir = pl.forward()
+		await _ticks(20)
+		_expect(game.hud.prompt.begins_with("[F] "), "a prompt offers %s: %s" % [kind, game.hud.prompt])
+		await _snap("order_" + kind)
+		var before: float = GS.minute
+		await _tap(KEY_F)
+		await _ticks(40)
+		await _snap("eating_" + kind)
+		await _ticks(100)
+		var perk: String = GS.MENU[kind].gives
+		if perk == "fix":
+			_expect(is_equal_approx(GS.condition, 0.5) and GS.minute - before > 10.0 and not pl.frozen, "a pavement mechanic patches the bike (%.2f)" % GS.condition)
+			continue
+		_expect(GS.has_perk(perk) and GS.minute - before > GS.MENU[kind].takes and not pl.frozen, "%s takes time and leaves you %s" % [kind, perk])
+	_expect(GS.money == 30, "and costs money (%d left)" % GS.money)
+	await _snap("perks")
+	GS.minute = GS.shift_end() + 61.0
+	await _frames(5)
+	_expect(game.state == game.SUMMARY, "the shift ends")
+	await _snap("summary")
+	print("fps ", Engine.get_frames_per_second())
+	get_tree().quit()

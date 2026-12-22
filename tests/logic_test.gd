@@ -1,0 +1,547 @@
+extends Node
+## godot --headless --path . res://tests/logic_test.tscn
+var fails := 0
+var checks := 0
+
+func ok(c: bool, what: String) -> void:
+	checks += 1
+	if not c:
+		fails += 1
+		print("FAIL ", what)
+
+func _ready() -> void:
+	GS.save_path = "user://test_save.json"
+	CityData.use_base()
+	var g := RoadGraph.new()
+	g.build()
+	var city := CityBuilder.new()
+	add_child(city)
+	var t_build := Time.get_ticks_msec()
+	city.build(g)
+	print("city built in %d ms" % (Time.get_ticks_msec() - t_build))
+	GS.attach(g, city)
+	ok(g.reachable_count() == g.nodes.size(), "road network is one piece: %d of %d" % [g.reachable_count(), g.nodes.size()])
+	print("nodes %d edges %d signals %d addresses %d solids %d" % [g.nodes.size(), g.edges.size(), g.signals.size(), city.addresses.size(), city.solid.c.size()])
+	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size(), "all lots placed: %d" % city.pois.size())
+	for p in city.pois:
+		var want := Vector2(p.data.at[0], p.data.at[1])
+		ok(p.stop.distance_to(want) < 60.0, "%s is near its authored spot (%d m)" % [p.name, p.stop.distance_to(want)])
+		ok(city.solid.push_out(p.stop, 1.0)[1] == Vector2.ZERO, "%s stop is clear" % p.name)
+	var blocked := 0
+	for a in city.addresses:
+		if city.solid.push_out(a.stop, 0.5)[1] != Vector2.ZERO:
+			blocked += 1
+	ok(blocked == 0, "%d drop points sit inside obstacles" % blocked)
+	# every road can be ridden end to end down the middle
+	for e in g.edges:
+		var f := city.solid.ray(e.at(0.5), e.at(e.length - 0.5), 0.0)
+		var hit := e.at(e.length * f)
+		if f < 1.0:
+			for i in city.solid._near(hit - Vector2.ONE, hit + Vector2.ONE):
+				if city.solid.c[i].distance_to(hit) < city.solid.h[i].length() + 1.0:
+					print("  box ", city.solid.c[i], city.solid.h[i], city.solid.height[i])
+		ok(f >= 1.0, "%s blocked at %s" % [e.name, hit])
+	# landmarks stay off the roads and every new district has customers
+	for p in CityData.problems(g):
+		ok(false, "%s at %s" % [p[2], p[3].round()])
+	ok(g.islands.is_empty() and city.left_out.buildings.is_empty(), "nothing is left off the built-in map")
+	_ba_dinh(g, city)
+	_editing()
+	_lakes(g, city)
+	var homes := {}
+	for a in city.addresses:
+		homes[a.district] = homes.get(a.district, 0) + 1
+	var gates := 0
+	for n in g.nodes.size():
+		if Riverside.gate_road(g, n):
+			gates += 1
+			for ei in g.node_edges[n]:
+				var lane := g.edges[ei]
+				if not Riverside.here(lane):
+					continue
+				var free := true
+				for i in 60: # a bike must fit through the wall
+					var at := lane.at(8.0 + i * 0.25 if lane.a == n else lane.length - 8.0 - i * 0.25)
+					free = free and not city.solid.overlaps(at, lane.dir, Vector2(0.5, 0.5))
+				ok(free, "gate open: " + lane.name)
+	ok(gates == 5, "five gates through the dyke: %d" % gates)
+	var wet := 0
+	for a in city.addresses:
+		if a.district == Riverside.DISTRICT and a.stop.x > Riverside.shore(a.stop.y) - 3.0:
+			wet += 1
+	ok(wet == 0 and homes.get(Riverside.DISTRICT, 0) > 100, "riverside customers on dry land: %d of %d wet" % [wet, homes.get(Riverside.DISTRICT, 0)])
+	ok(homes.size() == CityData.DISTRICTS.size(), "customers in every district: %s" % homes)
+	print("customers per district ", homes)
+	# street trade: every kind of stall exists, and none reaches into a road
+	ok(city.stalls.size() == CityBuilder.STALLS.size(), "all stalls present: %s" % city.stalls)
+	print("stalls ", city.stalls)
+	var fixers := city.stall_spots.filter(func(s): return s[2] == "sua_xe")
+	var alone := 0
+	for e in g.edges:
+		if fixers.all(func(s): return s[0].distance_to((e.pa + e.pb) * 0.5) > 200.0):
+			alone += 1
+	print("mechanics: %d, roads further than 200 m from one: %d" % [fixers.size(), alone])
+	ok(fixers.size() > 20 and alone < g.edges.size() / 20, "%d mechanics, %d roads far from one" % [fixers.size(), alone])
+	var in_road := 0
+	var in_alley := 0
+	for s in city.stall_spots:
+		var size: Array = CityBuilder.STALLS[s[2]]
+		if g.edges[s[3]].type == CityData.ALLEY: # these stand in the alley, but must leave a lane and stay out of other roads
+			in_alley += 1
+			var own := g.edges[s[3]]
+			var bad: bool = absf((s[0] - own.pa).dot(own.right)) - size[1] < Traffic.ALLEY_LANE
+			for c in [-1.0, 1.0]:
+				var corner: Vector2 = s[0] + s[1] * size[0] * c
+				for ei in g.near(corner):
+					var o := g.edges[ei]
+					if ei != own.id and Geometry2D.get_closest_point_to_segment(corner, o.pa, o.pb).distance_to(corner) < o.half - 0.4:
+						bad = true
+			in_road += int(bad)
+			continue
+		for c in [Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1), Vector2(-1, -1)]:
+			if not city._off_road(s[0] + s[1] * size[0] * c.x + s[1].orthogonal() * size[1] * c.y, 0.0):
+				in_road += 1
+				break
+	print("stalls in alleys ", in_alley)
+	ok(in_alley > 900, "alleys are packed: %d" % in_alley)
+	ok(in_road == 0, "%d stalls stick out into a road" % in_road)
+	for kind in ["cafe", "pho", "banh_mi_stand"]:
+		ok(city.stalls.get(kind, 0) >= 40, "plenty of %s: %d" % [kind, city.stalls.get(kind, 0)])
+	var poked := 0 # power poles standing in someone's soup
+	for e in g.edges:
+		for at in city._poles(e):
+			if e.type == CityData.ALLEY:
+				continue
+			var pole := e.at(at, (e.half + 0.45) * city._pole_side(e))
+			for s in city.stall_spots:
+				var size: Array = CityBuilder.STALLS[s[2]]
+				var d: Vector2 = pole - s[0]
+				if absf(d.dot(s[1])) < size[0] and absf(d.dot(s[1].orthogonal())) < size[1]:
+					poked += 1
+	ok(poked == 0, "%d poles stand in a stall" % poked)
+	# two minutes of Old Quarter traffic with bicycles and xích lô in the mix
+	var tr := Traffic.new()
+	add_child(tr)
+	tr.setup(g)
+	tr.rng.seed = 5
+	tr.player_pos = Vector2(48, -100)
+	tr.refill()
+	var seen := {}
+	var still := 0.0
+	var astray := 0
+	for i in 3600:
+		tr.step(1.0 / 30.0, 600.0)
+		if i % 60 == 0:
+			still += tr.standing() / 60.0
+			for a in tr.agents:
+				seen[Traffic.MODEL[a.kind]] = seen.get(Traffic.MODEL[a.kind], 0) + 1
+				if not a.turning and absf(a.lat) > a.edge.half + 0.5:
+					astray += 1
+	for k in ["bicycle", "bicycle_load", "xich_lo"]:
+		ok(seen.get(k, 0) > 20, "%s rides the Old Quarter" % k)
+	ok(astray == 0, "%d vehicles strayed off the road" % astray)
+	ok(still < 0.4, "traffic keeps moving: %.2f standing" % still)
+	print("traffic mix ", seen, " standing %.2f" % still)
+	tr.queue_free()
+	_railway(g, city)
+	# alley houses are tall
+	var tall := 0.0
+	var many := 0
+	for h in city._houses:
+		var near: RoadGraph.Edge = g.edges[g.locate(h[0] + h[1] * (h[3] + 1.5)).edge]
+		if near.type == CityData.ALLEY and not Riverside.here(near): # the shacks by the river are low
+			tall += h[4] / 3.3
+			many += 1
+	ok(tall / many > 4.5, "alley houses average %.1f floors" % (tall / many))
+	print("alley houses: %d, %.1f floors on average" % [many, tall / many])
+	# isometric view: tall alley houses stay up except where one hides the way
+	var toward := Vector2(sin(PI / 4), cos(PI / 4))
+	var rise := tan(0.6155)
+	var t_cut := Time.get_ticks_msec()
+	city.cut_for_view(toward, rise)
+	print("first cut %d ms" % (Time.get_ticks_msec() - t_cut))
+	var up := func() -> float:
+		var sum := 0.0
+		var n := 0
+		for i in city._houses.size():
+			var h: Array = city._houses[i]
+			var by: RoadGraph.Edge = g.edges[g.locate(h[0] + h[1] * (h[3] + 1.5)).edge]
+			if by.type == CityData.ALLEY and not Riverside.here(by):
+				sum += city.height_shown(i) / 3.3
+				n += 1
+		return sum / n
+	ok(up.call() > 4.5, "alley houses stay tall in the isometric view")
+	for ei in [g.locate(Vector2(-190, 75)).edge, g.locate(Vector2(-33, -185)).edge, g.locate(Vector2(-40, 322)).edge]:
+		city.open_roads(PackedInt32Array([ei]), true)
+		var e := g.edges[ei]
+		var hidden := 0
+		for i in city._houses.size(): # does any house still cover the middle of this alley?
+			var h: Array = city._houses[i]
+			if h[0].distance_to((e.pa + e.pb) * 0.5) > 70.0:
+				continue
+			for k in 9:
+				var p := e.at(e.length * (0.1 + 0.1 * k))
+				var d := 1.0
+				while d < 30.0:
+					var q: Vector2 = p + toward * d - h[0]
+					if absf(q.dot(h[1])) < h[3] - 1.0 and absf(q.dot(h[1].orthogonal())) < h[2] - 0.5 and d * rise < city.height_shown(i) - 1.7:
+						hidden += 1
+						break
+					d += 0.8
+		print("%s: %d houses lowered" % [e.name, city._shown.size()])
+		var facing := 0
+		var flat := 0
+		for i in city._houses.size(): # fronts that look at the camera hide nothing of their own road
+			var h: Array = city._houses[i]
+			if g.locate(h[0] + h[1] * (h[3] + 1.5)).edge == ei and h[1].dot(toward) > 0.3:
+				facing += 1
+				if city.height_shown(i) < h[4]:
+					flat += 1
+		ok(flat <= facing * 0.15, "%d of %d houses facing the camera are lowered" % [flat, facing])
+		ok(hidden == 0, "%s is in view when ridden (%d)" % [e.name, hidden])
+	city.open_roads(PackedInt32Array(), true)
+	ok(city._shown.is_empty(), "houses rise again behind you")
+	city.cut_for_view(Vector2.ZERO)
+	ok(city._shown.is_empty(), "and all are whole in the chase view")
+	# food: every seller has a price, and each perk does what the prompt says
+	GS.start_day()
+	GS.money = 100
+	for kind in GS.MENU:
+		ok(CityBuilder.STALLS.has(kind) and city.stalls.get(kind, 0) > 0, "%s is sold somewhere" % kind)
+	var slow := [GS.top_speed(), GS.pace(), GS.balance()]
+	GS.pay_meal("cafe")
+	GS.finish_meal("cafe")
+	GS.pay_meal("pho")
+	GS.finish_meal("pho")
+	ok(GS.money == 55 and GS.day_log.food == 45, "meals are paid for")
+	ok(GS.top_speed() > slow[0] * 1.09 and GS.pace() > slow[1] and GS.balance() > slow[2], "coffee is faster, phở steadier")
+	ok(GS.pace(GS.perks.awake + 1.0) == slow[1], "the planner knows when coffee wears off")
+	ok(GS.no_sale("pho") != "" and GS.no_sale("tra_da") != "", "no second helping while still full or awake")
+	GS.minute += 299.0
+	ok(GS.no_sale("pho") == "" and not GS.has_perk("awake"), "perks wear off")
+	GS.money = 3
+	ok(GS.no_sale("cafe") != "", "no credit")
+	var unreachable := 0
+	for ei in city.stalls_on:
+		for s in city.stalls_on[ei]:
+			var e := g.edges[ei]
+			var at: float = (s[0] - e.pa).dot(e.dir)
+			var lat: float = (s[0] - e.pa).dot(e.right)
+			var spot := e.at(at, signf(lat) * (e.half - 0.9))
+			if city.stall_near(spot, ei).is_empty() or g.locate(spot).edge != ei:
+				unreachable += 1
+	ok(unreachable == 0, "%d stalls cannot be ordered from at the kerb" % unreachable)
+	GS.start_day()
+	ok(GS.perks.full == 0.0, "a new day starts hungry")
+	# weather: a mix of days, and water only where the ground is low
+	var seen_sky := {}
+	var worst := 0.0
+	var wet_days := 0
+	for d in range(1, 61):
+		GS.weather.roll(d)
+		var peak := 0.0
+		for i in 73:
+			seen_sky[GS.weather.kind(420.0 + i * 10.0)] = true
+			peak = maxf(peak, GS.weather.water(420.0 + i * 10.0))
+		worst = maxf(worst, peak)
+		wet_days += int(peak > 0.3)
+	ok(seen_sky.size() == Weather.KINDS.size(), "every kind of weather turns up: %s" % [seen_sky.keys()])
+	ok(worst > 0.85 and wet_days >= 15 and wet_days <= 40, "%d of 60 days flood, the worst to %.2f" % [wet_days, worst])
+	print("flood days %d of 60, worst %.2f" % [wet_days, worst])
+	GS.weather.roll(1)
+	ok(GS.weather.flood_from(420.0) < 0.0, "the first day stays above water")
+	var low := 0
+	var rails_low := 0
+	for e in g.edges:
+		low += int(e.lowest > 0.0)
+		rails_low += int(e.rail and e.lowest > 0.0)
+	ok(low > g.edges.size() / 10 and low < g.edges.size() / 2 and rails_low == 0, "%d of %d roads can flood" % [low, g.edges.size()])
+	var here := {"edge": g.locate(Vector2(-350, 316)).edge, "s": 5.0}
+	var there := {"edge": g.locate(Vector2(-520, 314)).edge, "s": 5.0}
+	GS.weather.force("storm", 0.0)
+	var dry: Dictionary = g.path_to(g.explore(here, 640.0), there)
+	GS.weather.force("storm", 1.0)
+	var flooded: Dictionary = g.path_to(g.explore(here, 640.0), there)
+	ok(flooded.time > dry.time * 1.1, "the planner allows for floods: %d s, was %d s" % [flooded.time, dry.time])
+	print("across Thái Hà: %d s dry, %d s flooded, %s" % [dry.time, flooded.time, "same way" if flooded.edges == dry.edges else "goes round"])
+	ok(Weather.depth(Weather.bowl(Vector2(-425, 320)), 1.0) > 0.4 and Weather.depth(Weather.bowl(Vector2(245, 90)), 1.0) == 0.0, "deep in Thái Hà, dry on the dyke")
+	GS.weather.force("sunny")
+	# falls: a bad one costs far more than a knock, and repairs work when broke
+	var was := [GS.condition, GS.money, GS.cargo]
+	GS.condition = 1.0
+	GS.day_log = {"repair": 0}
+	GS.cargo = [{"frag": 1.0, "cond": 1.0, "kg": 1, "slots": 1}, {"frag": 0.0, "cond": 1.0, "kg": 1, "slots": 1}]
+	GS.hurt(10.0)
+	var knock := 1.0 - GS.condition
+	GS.condition = 1.0
+	GS.fall(10.0)
+	ok(1.0 - GS.condition > knock * 5.0, "a fall takes %.0f%% of the bike" % ((1.0 - GS.condition) * 100))
+	ok(GS.cargo[0].cond < 0.3 and GS.cargo[1].cond < 0.9 and GS.cargo[1].cond > 0.7, "and damages all the cargo")
+	GS.money = 10
+	var worn := GS.condition
+	ok(GS.repair() and GS.money == 0 and GS.condition > worn and GS.condition < 1.0, "a part repair for what you can afford")
+	for i in 5:
+		GS.fall(16.0)
+	ok(GS.condition == 0.0 and GS.top_speed() > 5.0, "a wreck still rolls")
+	GS.condition = was[0]
+	GS.money = was[1]
+	GS.cargo = was[2]
+	var kinds := {}
+	for t in 5:
+		GS.reset()
+		GS.delivered_total = GS.LEVELS[t][0]
+		GS.up.box = 5
+		GS.start_day()
+		for w in GS.offers:
+			ok(GS.offers[w].size() == 6 + t, "stock size")
+			for p in GS.offers[w]:
+				kinds[p.kind] = true
+				ok(p.fee > 0 and p.due > GS.minute + p.direct, "parcel is feasible: %s" % p.name)
+	ok(kinds.size() == GS.KINDS.size(), "every kind shows up: %s" % [kinds.keys()])
+	# loading, planning, optimising
+	var home := GS.poi("ga")
+	var from := {"edge": home.edge, "s": home.s}
+	for w in ["ga", "chohom"]:
+		for p in GS.offers[w].duplicate():
+			GS.load_parcel(w, p)
+	ok(GS.used() <= GS.capacity(), "capacity respected")
+	ok(GS.route.size() == GS.cargo.size(), "one stop per parcel")
+	var cost := func() -> float:
+		var late := 0.0
+		var sim := GS.simulate(from, GS.route)
+		for i in sim.size():
+			late += maxf(0.0, sim[i].eta - GS.parcel(GS.route[i].pkg).due)
+		return sim[-1].eta - GS.minute + late * 6.0
+	var before: float = cost.call()
+	var t0 := Time.get_ticks_msec()
+	GS.optimise(from)
+	print("optimise %d stops: %d ms, cost %.0f -> %.0f" % [GS.route.size(), Time.get_ticks_msec() - t0, before, cost.call()])
+	ok(cost.call() <= before * 1.02, "optimiser does not make things worse")
+	GS.toggle_poi("f1")
+	GS.move_stop(GS.route.size() - 1, 0)
+	ok(GS.route[0] == {"poi": "f1"}, "stops can be reordered")
+	GS.toggle_poi("f1")
+	# paying out
+	var p0: Dictionary = GS.cargo[0]
+	var m0 := GS.money
+	var r := GS.deliver(p0)
+	ok(GS.money == m0 + r.gain and r.gain >= p0.fee - 1, "on-time pay")
+	var p1: Dictionary = GS.cargo[0]
+	p1.due = GS.minute - 60.0
+	r = GS.deliver(p1)
+	ok(r.gain < p1.fee and GS.streak == 0, "late pay is cut and breaks the streak")
+	var back: Dictionary = GS.cargo[0]
+	var stock: int = GS.offers[back.from].size()
+	GS.unload_parcel(back)
+	ok(GS.offers[back.from].size() == stock + 1 and not GS.route.has({"pkg": back.id}), "parcels can be put back")
+	# shopping, failing and saving
+	GS.money = 1000
+	GS.up.engine = 0
+	ok(GS.buy("engine") and GS.money == 850 and GS.up.engine == 1, "buy upgrade")
+	GS.money = 10
+	ok(not GS.buy("engine"), "cannot overspend")
+	GS.fuel = 0.5
+	ok(GS.refuel() and GS.money == 0 and GS.fuel < 1.0, "partial refuel when short of cash")
+	# pavement mechanics: a little back, never a full repair, and never far away
+	GS.money = 100
+	GS.condition = 0.5
+	ok(GS.no_sale("sua_xe") == "", "a worn bike can be patched")
+	var spent: int = GS.day_log.repair
+	GS.pay_meal("sua_xe")
+	GS.finish_meal("sua_xe")
+	ok(is_equal_approx(GS.condition, 0.6) and GS.money == 75 and GS.day_log.repair == spent + 25, "patched up to 60%% for 25k (%.2f)" % GS.condition)
+	ok(GS.no_sale("sua_xe") != "", "but no further")
+	GS.condition = 0.9
+	GS.finish_meal("sua_xe")
+	ok(GS.condition == 0.9, "and a sound bike is never made worse")
+	GS.condition = 1.0
+	# debt: only the police can put you there, and rent does not wipe it out
+	GS.money = 30
+	GS.fine(80, "test")
+	ok(GS.money == 0, "other penalties stop at nothing")
+	GS.fine(150, "test", true)
+	ok(GS.money == -150, "a police fine is owed: %d" % GS.money)
+	GS.fuel = 0.05
+	ok(GS.refuel() and is_equal_approx(GS.fuel, 0.3) and GS.money < -150, "a little fuel on credit when broke and empty")
+	GS.money = -150
+	GS.fine(80, "test")
+	ok(GS.money == -150 and not GS.repair() and not GS.refuel() and not GS.buy("engine"), "in debt nothing else is taken or sold")
+	for t in CityData.SHOP_SIGNS:
+		ok(Glyphs.trade(t) != "", "an icon for " + t)
+	for k in GS.MENU:
+		ok(Glyphs.ART.has(Glyphs.STALL.get(k, "")), "an icon for " + k)
+	for k in Weather.KINDS:
+		ok(Glyphs.ART.has(k), "an icon for " + k)
+	for t in Glyphs.ART:
+		Glyphs.tex(t)
+	# the radio: every station records a tune that is neither silent nor distorted
+	var jobs := []
+	var makers := []
+	for i in Lofi.STATIONS.size():
+		var job := Thread.new()
+		makers.append(Lofi.new()) # a thread does not keep it alive
+		job.start(makers[i].record.bind(i, 7))
+		jobs.append(job)
+	for i in jobs.size():
+		var tape: PackedByteArray = jobs[i].wait_to_finish()
+		var samples := tape.size() / 2
+		var clipped := 0
+		var power := 0.0
+		for j in range(0, samples, 5):
+			var v := tape.decode_s16(j * 2) / 32768.0
+			power += v * v
+			clipped += 1 if absf(v) > 0.97 else 0
+		var loud := sqrt(power * 5.0 / maxi(1, samples))
+		ok(samples > 60 * Lofi.RATE and loud > 0.08 and loud < 0.25 and clipped < samples / 2000, "radio %s: %d s, loudness %.2f, %d clipped" % [Lofi.STATIONS[i].name, samples / Lofi.RATE, loud, clipped])
+	GS.money = 500
+	GS.close_day()
+	ok(GS.money < 500 and GS.cargo.is_empty(), "failed parcels cost money")
+	var snap := [GS.money, GS.day, GS.up.duplicate()]
+	GS.reset()
+	ok(GS.load_game() and [GS.money, GS.day, GS.up] == snap, "save round trip")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(GS.save_path))
+	print("%d checks, %d failed" % [checks, fails])
+	get_tree().quit(1 if fails else 0)
+
+## A map survives being written and read, and one bad edit does not spoil the rest.
+func _editing() -> void:
+	var path := "user://logic_test_map.json"
+	ok(CityData.write(CityData.current(), path), "the map can be written")
+	var m := CityData.read(path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	ok(JSON.stringify(JSON.parse_string(JSON.stringify(m))) == JSON.stringify(JSON.parse_string(JSON.stringify(CityData.current()))), "and read back unchanged")
+	CityData.apply(m)
+	var g := RoadGraph.new()
+	g.build()
+	ok(CityData.problems(g).is_empty(), "the map from disk has no problems")
+	CityData.ROADS.append(["Phố Lạc", 1, [-500, -390, -460, -390]])
+	CityData.BUILDINGS.append({"kind": "cathedral", "at": [-365, -150], "turn": 30.0, "scale": 1.0})
+	CityData.BUILDINGS.append({"kind": "nonsense", "at": [0, 0]})
+	CityData.LAKES.append([-535, -100, 12.0, 12.0, false])
+	g = RoadGraph.new()
+	g.build()
+	var told := CityData.problems(g).map(func(p): return p[0])
+	told.sort()
+	ok(told == ["buildings", "buildings", "lakes", "roads"], "misfits are found: %s" % [told])
+	ok(not g.edges.any(func(e): return e.name == "Phố Lạc"), "a road that joins nothing is left out")
+	CityData.use_base()
+
+## The state quarter is laid out as it is in life, and none of it overlaps.
+func _ba_dinh(g: RoadGraph, city: CityBuilder) -> void:
+	var at := {}
+	var plots := CollisionGrid.new()
+	for b in CityData.BUILDINGS:
+		at[b.kind] = Vector2(b.at[0], b.at[1])
+		if not Landmarks.KINDS[b.kind].get("water", false):
+			var q := Landmarks.plot(b, true)
+			var hit := plots.first_hit(q[0], q[1], q[2])
+			ok(hit < 0, "%s overlaps another building" % b.kind)
+			plots.add(q[0], q[1], q[2])
+	ok(at.mausoleum.x < at.ba_dinh_square.x and absf(at.mausoleum.y - at.ba_dinh_square.y) < 3.0, "the mausoleum faces the square")
+	ok(at.national_assembly.x > at.ba_dinh_square.x, "the assembly stands across the square")
+	var houses := 0
+	for h in city._houses:
+		if Rect2(-523, -232, 298, 120).has_point(h[0]):
+			houses += 1
+			if OS.has_environment("HR_LIST"):
+				print(h[0])
+	ok(houses < 45, "%d ordinary houses in the state quarter" % houses)
+
+func _lakes(g: RoadGraph, city: CityBuilder) -> void:
+	var kinds := {}
+	var bad := 0
+	for a in city.activities:
+		kinds[a[0]] = kinds.get(a[0], 0) + 1
+		if not city._off_road(a[1], 0.5):
+			bad += 1
+	print("lakeside: ", kinds, ", %d sellers, %d trees, %d joggers" % [city.park_stalls.size(), city.lake_trees, city.loops.reduce(func(n, l): return n + l[2], 0)])
+	ok(bad == 0, "%d activities are in a road" % bad)
+	for k in ["aerobics", "badminton", "da_cau", "tai_chi", "chess", "gym"]:
+		ok(kinds.get(k, 0) >= 4, "plenty of %s: %d" % [k, kinds.get(k, 0)])
+	ok(city.lake_trees > 400, "leafy shores: %d trees" % city.lake_trees)
+	for l in CityData.LAKES: # each lake has its own life
+		var c := Vector2(l[0], l[1])
+		var by := func(p: Vector2) -> bool: return ((p - c) / Vector2(l[2] + 24, l[3] + 24)).length() < 1.0
+		var n := city.activities.filter(func(a): return by.call(a[1])).size()
+		var s := city.stall_spots.filter(func(a): return by.call(a[0])).size()
+		ok(n >= 2 and s >= 4, "lake at %s: %d activities, %d sellers" % [c, n, s])
+	var shut := 0
+	for s in city.park_stalls:
+		if city.stall_near(s[0] + s[1].orthogonal() * 1.8, -1).is_empty():
+			shut += 1
+	ok(shut == 0, "%d lakeside sellers cannot be reached" % shut)
+
+func _railway(g: RoadGraph, city: CityBuilder) -> void:
+	var rail := Train.new()
+	add_child(rail)
+	rail.setup(g)
+	ok(rail.crossings.size() >= 14, "%d level crossings" % rail.crossings.size())
+	for c in rail.crossings:
+		for a in c.arms:
+			for i in 9:
+				ok(Train.near_track(a[1].lerp(a[2], i / 8.0)) > 2.0, "barrier at node %d clears the train" % c.node)
+	for k in rail.gate_dist:
+		var e := g.edges[k.y]
+		ok(rail.gate_dist[k] < e.length - g.node_trim[e.other(k.x)], "room for the barrier on %s" % e.name)
+	# nothing solid stands in the way of a train
+	var d := 8.0
+	while d < Train.length() - 335.0:
+		ok(city.solid.push_out(Train.at(d), 1.3)[1] == Vector2.ZERO, "track is clear at %s" % Train.at(d).round())
+		d += 2.0
+	# a whole day of trains: they never meet, and crossings are shut in time
+	var clash := 0
+	var open := 0
+	var m := 420.0
+	while m < 1400.0:
+		rail.step(0.25, m, Vector2(900, 900))
+		var spans := []
+		for r in rail.runs:
+			var tail := r.head - r.span - 7.0
+			var s := Vector2(tail, r.head + 7.0) if r.row[1] else Vector2(Train.length() - r.head - 7.0, Train.length() - tail)
+			for o in spans:
+				if s.x < o.y + 20.0 and o.x < s.y + 20.0:
+					clash += 1
+			spans.append(s)
+		for c in rail.crossings:
+			if c.drop < 0.99 and rail.touches(c.at, 4.0):
+				open += 1
+		m += 0.25
+	ok(clash == 0, "trains never meet on the single track (%d)" % clash)
+	ok(open == 0, "barriers are down whenever a train passes (%d)" % open)
+	# traffic at Đại Cồ Việt over several trains: nobody is driven through
+	var tr := Traffic.new()
+	add_child(tr)
+	tr.setup(g)
+	tr.rng.seed = 9
+	tr.train = rail
+	rail.reset()
+	tr.player_pos = Vector2(-60, 300)
+	tr.refill()
+	var struck := {}
+	var waiting := 0
+	var on_rails := 0
+	for row in [0, 2, 5]:
+		var t: Array = Train.TIMETABLE[row]
+		var at_road: float = Train.locate(Vector2(-106, 322))[0]
+		m = t[0] + ((at_road if t[1] else Train.length() - at_road) - 220.0) / Train.KINDS[t[2]].speed
+		for i in 1500:
+			tr.step(1.0 / 30.0, m)
+			rail.step(1.0 / 30.0, m, tr.player_pos)
+			m += 1.0 / 30.0
+			for a in tr.agents:
+				if a.edge.rail:
+					on_rails += 1
+				if rail.touches(a.pos, 1.5):
+					if not struck.has(a):
+						print("struck ", Traffic.MODEL[a.kind], " ", a.pos.round(), " ", a.edge.name, " turning ", a.turning, " speed %.1f ghost %.1f" % [a.speed, a.ghost])
+					struck[a] = true
+			if i % 30 == 0:
+				for a in tr.agents:
+					if a.speed < 0.5 and Train.near_track(a.pos) < 25.0 and not rail.closed.is_empty():
+						waiting += 1
+	print("railway: %d struck, %d waits" % [struck.size(), waiting])
+	ok(struck.size() == 0, "%d vehicles were hit by a train" % struck.size())
+	ok(waiting > 20, "traffic queues at the barriers (%d)" % waiting)
+	ok(on_rails == 0, "no traffic rides along the track")
+	tr.queue_free()
+	rail.queue_free()

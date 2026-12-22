@@ -1,0 +1,936 @@
+class_name Models
+## Every 3D model in the game, assembled from primitives. Forward is -Z.
+
+static var _cache := {}
+static var _prop_mat: ShaderMaterial
+
+static func prop_material() -> ShaderMaterial:
+	if _prop_mat == null:
+		_prop_mat = ShaderMaterial.new()
+		_prop_mat.shader = load("res://shaders/prop.gdshader")
+	return _prop_mat
+
+static var _solid_mat: ShaderMaterial
+## The same, but it stays whole in front of the rider in the isometric view.
+static func solid_material() -> ShaderMaterial:
+	if _solid_mat == null:
+		_solid_mat = ShaderMaterial.new()
+		_solid_mat.shader = load("res://shaders/prop.gdshader")
+		_solid_mat.set_shader_parameter("keep_whole", true)
+	return _solid_mat
+
+## True in a browser, where the simpler Compatibility renderer is used.
+static func plain_colours() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+static func whiten(mm: MultiMesh) -> void:
+	if mm.use_colors:
+		for i in mm.instance_count:
+			mm.set_instance_color(i, Color.WHITE)
+
+static func marker_material(color: Color, mode: int) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/marker.gdshader")
+	m.set_shader_parameter("color", color)
+	m.set_shader_parameter("mode", mode)
+	return m
+
+static func get_mesh(id: String) -> ArrayMesh:
+	if not _cache.has(id):
+		var k := MeshKit.new()
+		match id:
+			"cube": k.box(Vector3.ZERO, Vector3.ONE, Color.WHITE, MeshKit.INST)
+			"drum": k.cyl(Vector3.ZERO, 0.5, 1.0, Color.WHITE, 12, -1.0, MeshKit.INST)
+			"cone": k.cyl(Vector3.ZERO, 0.5, 1.0, Color.WHITE, 12, 0.0, MeshKit.INST)
+			"dome": k.blob(Vector3.ZERO, Vector3.ONE * 0.5, Color.WHITE, 10, 6, MeshKit.INST)
+			"gable": k.gable(Vector3(0, 0, 0), Vector3.ONE, Color.WHITE, MeshKit.INST)
+			"bike": _bike(k, false)
+			"bike_load": _bike(k, true)
+			"parked": _scooter(k, Color.WHITE, MeshKit.PAINT)
+			"car": _car(k, false)
+			"taxi": _car(k, true)
+			"bus": _bus(k)
+			"truck": _truck(k)
+			"person": _person(k, false)
+			"hat": _person(k, true)
+			"tree": _tree(k)
+			"palm": _willow(k)
+			"stools": _stools(k)
+			"vendor": _vendor(k)
+			"bicycle": _bicycle(k, false)
+			"bicycle_load": _bicycle(k, true)
+			"xich_lo": _xich_lo(k)
+			"tra_da": _tra_da(k)
+			"banh_mi": _banh_mi(k)
+			"banh_mi_stand": _banh_mi_stand(k)
+			"sampan": _sampan(k)
+			"banana": _banana(k)
+			"alley_cafe": _alley_cafe(k)
+			"alley_food": _alley_food(k)
+			"alley_banh_mi": _alley_banh_mi(k)
+			"alley_table": _alley_table(k)
+			"cafe": _cafe(k)
+			"pho": _pho(k)
+			"fruit_cart": _fruit_cart(k)
+			"baskets": _baskets(k)
+			"sua_xe": _sua_xe(k)
+			"flower_bike": _flower_bike(k)
+			"balloons": _balloons(k)
+			"lantern": k.blob(Vector3.ZERO, Vector3(0.3, 0.36, 0.3), Color("e23b2e"), 6, 4, Vector2(0, 0.9))
+			"police": _police(k)
+			"guard": _guard(k)
+			"jogger": _jogger(k)
+			"dancer": _dancer(k)
+			"racket": _racket(k)
+			"ball": k.blob(Vector3.ZERO, Vector3.ONE * 0.16, Color("f4f4ef"), 7, 5)
+			"shuttle": k.cyl(Vector3.ZERO, 0.1, 0.2, Color("ffffff"), 6, 0.03, Vector2(0, 0.3))
+			"bench": _bench(k)
+			"angler": _angler(k)
+			"net": _net(k)
+			"chess": _chess(k)
+			"gym": _gym(k)
+			"speaker": _speaker(k)
+			"police_moto": _police_moto(k)
+			"police_rider": _police_rider(k)
+			"wheel": _wheel(k, Vector3.ZERO, 0.3)
+			"train": _train(k)
+			"loco": _loco(k, Color("c5392c"), Color("f0c63c"))
+			"loco_green": _loco(k, Color("2f6b4a"), Color("e8d27a"))
+			"railcar": _railcar(k, true)
+			"railcar_mid": _railcar(k, false)
+			"wagon_box": _wagon(k, "box")
+			"wagon_tank": _wagon(k, "tank")
+			"wagon_hopper": _wagon(k, "hopper")
+		_cache[id] = k.build()
+	return _cache[id]
+
+static func _wheel(k: MeshKit, at: Vector3, r := 0.3) -> void:
+	var rot := Basis(Vector3.BACK, PI / 2)
+	k.cyl(at, r, 0.13, Color("1c1c20"), 8, -1, MeshKit.PLAIN, rot)
+	k.cyl(at, r * 0.55, 0.16, Color("9a9ca3"), 6, -1, MeshKit.PLAIN, rot)
+
+static func _scooter(k: MeshKit, paint: Color, tag: Vector2, wheels := true) -> void:
+	if wheels:
+		_wheel(k, Vector3(0, 0.3, -0.62))
+		_wheel(k, Vector3(0, 0.3, 0.58))
+	k.box(Vector3(0, 0.42, 0.0), Vector3(0.3, 0.14, 0.62), Color("2b2c31"))
+	k.box(Vector3(0, 0.62, 0.42), Vector3(0.3, 0.3, 0.72), paint, tag)
+	k.box(Vector3(0, 0.81, 0.36), Vector3(0.28, 0.1, 0.78), Color("26242a"))
+	k.box(Vector3(0, 0.66, -0.4), Vector3(0.38, 0.55, 0.12), paint, tag, Basis(Vector3.RIGHT, 0.25))
+	k.box(Vector3(0, 0.52, -0.6), Vector3(0.16, 0.1, 0.42), paint, tag)
+	k.box(Vector3(0, 1.02, -0.46), Vector3(0.26, 0.2, 0.18), paint, tag)
+	k.box(Vector3(0, 1.02, -0.56), Vector3(0.18, 0.12, 0.04), Color("fff3c8"), Vector2(0, 2.0))
+	k.box(Vector3(0, 1.08, -0.4), Vector3(0.7, 0.05, 0.06), Color("2b2c31"))
+	k.box(Vector3(0, 0.66, 0.8), Vector3(0.2, 0.1, 0.05), Color("e02b20"), Vector2(0, 1.4))
+	k.box(Vector3(0.17, 0.34, 0.5), Vector3(0.1, 0.12, 0.5), Color("a7a9ad"))
+
+static func _rider(k: MeshKit, shirt: Color, st: Vector2, helmet: Color, ht: Vector2) -> void:
+	var skin := Color("dba47c")
+	k.box(Vector3(0, 1.18, 0.2), Vector3(0.42, 0.58, 0.28), shirt, st, Basis(Vector3.RIGHT, -0.1))
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.16 * s, 0.84, -0.02), Vector3(0.15, 0.16, 0.5), Color("31343f"))
+		k.box(Vector3(0.17 * s, 0.62, -0.24), Vector3(0.13, 0.42, 0.14), Color("31343f"))
+		k.box(Vector3(0.26 * s, 1.22, -0.06), Vector3(0.12, 0.13, 0.56), shirt, st, Basis(Vector3.RIGHT, -0.25))
+		k.box(Vector3(0.28 * s, 1.12, -0.36), Vector3(0.09, 0.09, 0.12), skin)
+	k.box(Vector3(0, 1.58, 0.14), Vector3(0.22, 0.22, 0.24), skin)
+	k.box(Vector3(0, 1.69, 0.16), Vector3(0.32, 0.2, 0.36), helmet, ht)
+	k.box(Vector3(0, 1.53, 0.03), Vector3(0.2, 0.1, 0.05), Color("a9c7d6"))
+
+static func _bike(k: MeshKit, load_up: bool) -> void:
+	_scooter(k, Color.WHITE, MeshKit.PAINT)
+	_rider(k, Color.WHITE, MeshKit.CLOTH, Color.WHITE, MeshKit.PAINT)
+	if load_up:
+		k.box(Vector3(0, 1.15, 0.72), Vector3(0.75, 0.7, 0.55), Color("b98b56"))
+		k.box(Vector3(0, 1.66, 0.7), Vector3(0.6, 0.32, 0.5), Color("d8cfbf"))
+		k.box(Vector3(0, 0.7, 0.6), Vector3(1.0, 0.5, 0.5), Color("8f6f4b"))
+	else:
+		# a pillion passenger with a mask, holding shopping
+		k.box(Vector3(0, 1.17, 0.58), Vector3(0.36, 0.52, 0.24), Color("cf6f8c"))
+		k.box(Vector3(0, 1.55, 0.56), Vector3(0.2, 0.22, 0.22), Color("dba47c"))
+		k.box(Vector3(0, 1.67, 0.57), Vector3(0.3, 0.18, 0.32), Color("ece6da"))
+		k.box(Vector3(0.3, 0.85, 0.55), Vector3(0.16, 0.3, 0.24), Color("e84c3d"))
+
+static func _car(k: MeshKit, taxi: bool) -> void:
+	for sx in [-0.78, 0.78]:
+		for z in [-1.25, 1.25]:
+			_wheel(k, Vector3(sx, 0.32, z), 0.32)
+	k.box(Vector3(0, 0.62, 0), Vector3(1.7, 0.55, 4.0), Color.WHITE, MeshKit.PAINT)
+	k.box(Vector3(0, 1.15, 0.2), Vector3(1.5, 0.56, 2.1), Color("232a33"))
+	k.box(Vector3(0, 1.45, 0.2), Vector3(1.46, 0.08, 1.9), Color.WHITE, MeshKit.PAINT)
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.6 * s, 0.7, -2.01), Vector3(0.34, 0.16, 0.05), Color("fff3c8"), Vector2(0, 2.0))
+		k.box(Vector3(0.6 * s, 0.72, 2.01), Vector3(0.34, 0.14, 0.05), Color("d8261c"), Vector2(0, 1.4))
+	k.box(Vector3(0, 0.42, -2.0), Vector3(1.6, 0.16, 0.1), Color("2d2f35"))
+	if taxi:
+		k.box(Vector3(0, 1.6, 0.2), Vector3(0.6, 0.2, 0.24), Color("fff7d0"), Vector2(0, 1.2))
+		k.box(Vector3(0, 0.68, 0), Vector3(1.72, 0.16, 2.6), Color("f5f1e4"))
+
+static func _bus(k: MeshKit) -> void:
+	for sx in [-1.05, 1.05]:
+		for z in [-2.9, 2.6]:
+			_wheel(k, Vector3(sx, 0.42, z), 0.42)
+	k.box(Vector3(0, 1.55, 0), Vector3(2.3, 2.3, 9.0), Color("d9b52c"))
+	k.box(Vector3(0, 0.85, 0), Vector3(2.34, 0.6, 9.02), Color("c0392b"))
+	k.box(Vector3(0, 1.95, -0.1), Vector3(2.36, 0.85, 8.2), Color("25303a"), Vector2(0, 0.12))
+	k.box(Vector3(0, 1.9, -4.5), Vector3(2.0, 1.1, 0.08), Color("2c3a45"))
+	k.box(Vector3(0, 2.58, -4.5), Vector3(1.4, 0.24, 0.1), Color("ff9d2e"), Vector2(0, 1.6))
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.85 * s, 0.85, -4.53), Vector3(0.34, 0.22, 0.05), Color("fff3c8"), Vector2(0, 2.0))
+		k.box(Vector3(0.85 * s, 0.95, 4.53), Vector3(0.3, 0.3, 0.05), Color("d8261c"), Vector2(0, 1.4))
+
+static func _truck(k: MeshKit) -> void:
+	for sx in [-0.85, 0.85]:
+		for z in [-1.7, 1.6]:
+			_wheel(k, Vector3(sx, 0.38, z), 0.38)
+	k.box(Vector3(0, 1.15, -1.9), Vector3(1.9, 1.5, 1.4), Color.WHITE, MeshKit.PAINT)
+	k.box(Vector3(0, 1.5, -2.56), Vector3(1.6, 0.6, 0.12), Color("25303a"))
+	k.box(Vector3(0, 0.7, 0.9), Vector3(1.95, 0.25, 4.0), Color("3b3d44"))
+	k.box(Vector3(0, 1.6, 0.95), Vector3(1.95, 1.6, 3.9), Color("5f7f6a"))
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.7 * s, 0.75, -2.62), Vector3(0.3, 0.2, 0.05), Color("fff3c8"), Vector2(0, 2.0))
+		k.box(Vector3(0.7 * s, 0.75, 2.93), Vector3(0.3, 0.2, 0.05), Color("d8261c"), Vector2(0, 1.4))
+
+static func _person(k: MeshKit, hat: bool) -> void:
+	var skin := Color("dba47c")
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.1 * s, 0.4, 0.06 * s), Vector3(0.15, 0.8, 0.17), Color("3a3d4b"))
+		k.box(Vector3(0.27 * s, 1.08, -0.04 * s), Vector3(0.11, 0.56, 0.13), Color.WHITE, MeshKit.CLOTH)
+	k.box(Vector3(0, 1.1, 0), Vector3(0.42, 0.62, 0.25), Color.WHITE, MeshKit.CLOTH)
+	k.box(Vector3(0, 1.55, 0), Vector3(0.22, 0.26, 0.23), skin)
+	if hat:
+		k.cyl(Vector3(0, 1.76, 0), 0.42, 0.3, Color("e2cd8f"), 8, 0.02)
+	else:
+		k.box(Vector3(0, 1.68, 0.02), Vector3(0.26, 0.13, 0.28), Color("201c1c"))
+
+## Honour guard in white, rifle at the shoulder.
+static func _guard(k: MeshKit) -> void:
+	var white := Color("f4f3ee")
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.1 * s, 0.45, 0), Vector3(0.16, 0.9, 0.19), white)
+		k.box(Vector3(0.28 * s, 1.15, 0), Vector3(0.11, 0.56, 0.13), white)
+	k.box(Vector3(0, 1.17, 0), Vector3(0.44, 0.62, 0.26), white)
+	k.box(Vector3(0, 0.9, 0), Vector3(0.46, 0.08, 0.28), Color("6b4a2a"))
+	k.box(Vector3(0, 1.6, 0), Vector3(0.22, 0.25, 0.22), SKIN)
+	k.box(Vector3(0, 1.77, 0), Vector3(0.34, 0.12, 0.36), white)
+	k.box(Vector3(0, 1.73, 0), Vector3(0.35, 0.05, 0.37), Color("c0392b"))
+	k.box(Vector3(0.3, 1.3, -0.12), Vector3(0.05, 1.2, 0.07), Color("4a3426"))
+
+static func _jogger(k: MeshKit) -> void:
+	k.box(Vector3(0, 1.16, -0.03), Vector3(0.4, 0.56, 0.24), Color.WHITE, MeshKit.CLOTH, Basis(Vector3.RIGHT, -0.12))
+	k.box(Vector3(0, 0.82, 0), Vector3(0.38, 0.22, 0.25), Color("2b3040"))
+	for s in [-1.0, 1.0]:
+		var knee := Vector3(0.1 * s, 0.5, -0.24 * s - 0.04)
+		_bar(k, Vector3(0.1 * s, 0.78, 0), knee, 0.14, SKIN)
+		_bar(k, knee, knee + Vector3(0, -0.36, 0.2), 0.11, SKIN)
+		k.box(knee + Vector3(0, -0.4, 0.17), Vector3(0.12, 0.1, 0.25), Color("f2f2ee"))
+		_bar(k, Vector3(0.25 * s, 1.36, 0), Vector3(0.27 * s, 1.1, 0.12 * s), 0.1, SKIN)
+		_bar(k, Vector3(0.27 * s, 1.1, 0.12 * s), Vector3(0.2 * s, 1.22, 0.12 * s - 0.24), 0.09, SKIN)
+	_head(k, Vector3(0, 1.6, -0.07), false)
+
+static func _dancer(k: MeshKit) -> void:
+	k.box(Vector3(0, 1.14, 0), Vector3(0.4, 0.58, 0.24), Color.WHITE, MeshKit.CLOTH)
+	for s in [-1.0, 1.0]:
+		_bar(k, Vector3(0.1 * s, 0.84, 0), Vector3(0.24 * s, 0.06, 0), 0.15, Color("3a3d4b"))
+		_bar(k, Vector3(0.22 * s, 1.38, 0), Vector3(0.52 * s, 1.5, -0.08), 0.1, SKIN)
+		_bar(k, Vector3(0.52 * s, 1.5, -0.08), Vector3(0.42 * s, 1.86, -0.1), 0.09, SKIN)
+	_head(k, Vector3(0, 1.58, 0), false)
+
+static func _racket(k: MeshKit) -> void:
+	k.box(Vector3(0, 1.14, 0), Vector3(0.4, 0.58, 0.24), Color.WHITE, MeshKit.CLOTH)
+	k.box(Vector3(0, 0.8, 0), Vector3(0.38, 0.22, 0.25), Color("f2f2ee"))
+	for s in [-1.0, 1.0]:
+		_bar(k, Vector3(0.1 * s, 0.76, 0), Vector3(0.2 * s, 0.06, -0.12 * s), 0.13, SKIN)
+	_bar(k, Vector3(-0.22, 1.36, 0), Vector3(-0.44, 1.1, -0.2), 0.1, SKIN)
+	_bar(k, Vector3(0.22, 1.38, 0), Vector3(0.38, 1.76, -0.14), 0.1, SKIN)
+	_bar(k, Vector3(0.38, 1.76, -0.14), Vector3(0.42, 2.08, -0.26), 0.035, Color("33363f"))
+	k.box(Vector3(0.43, 2.24, -0.32), Vector3(0.24, 0.32, 0.03), Color("e6ecee"), MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.35))
+	_head(k, Vector3(0, 1.58, 0), false)
+
+## Stone bench, sometimes with someone on it. +Z looks at the view.
+static func _bench(k: MeshKit) -> void:
+	k.box(Vector3(0, 0.44, 0), Vector3(1.8, 0.1, 0.5), Color("b9b4a8"))
+	k.box(Vector3(0, 0.76, -0.24), Vector3(1.8, 0.36, 0.08), Color("b9b4a8"))
+	for x in [-0.7, 0.7]:
+		k.box(Vector3(x, 0.2, 0), Vector3(0.16, 0.4, 0.44), Color("a09b8f"))
+	_sitter(k, Vector3(-0.42, 0.16, -0.02), PI, false, Color.WHITE, MeshKit.CLOTH, Color("b9b4a8"))
+	_sitter(k, Vector3(0.12, 0.16, -0.02), PI - 0.2, false, Color("d98a9c"), MeshKit.PLAIN, Color("b9b4a8"))
+
+static func _angler(k: MeshKit) -> void:
+	_sitter(k, Vector3(0, 0, 0), PI, true, Color.WHITE, MeshKit.CLOTH, Color("3f78c2"))
+	_bar(k, Vector3(0.2, 0.62, 0.4), Vector3(0.3, 2.1, 3.0), 0.035, Color("8a6a42"))
+	_bar(k, Vector3(0.3, 2.1, 3.0), Vector3(0.3, 0.1, 3.3), 0.015, Color("e6ecee"))
+	k.cyl(Vector3(0.55, 0.18, 0.05), 0.16, 0.34, Color("2f8a55"), 7)
+
+static func _net(k: MeshKit) -> void:
+	for x in [-2.7, 2.7]:
+		k.box(Vector3(x, 0.78, 0), Vector3(0.08, 1.56, 0.08), Color("4a4e5c"))
+	for i in 5:
+		k.box(Vector3(0, 0.86 + i * 0.16, 0), Vector3(5.4, 0.03, 0.02), Color("e6ecee"))
+	for i in 19:
+		k.box(Vector3((i - 9) * 0.3, 1.18, 0), Vector3(0.025, 0.66, 0.02), Color("d5dadd"))
+	k.box(Vector3(0, 1.54, 0), Vector3(5.4, 0.07, 0.04), Color("f8f8f4"))
+
+## Two old friends over a cờ tướng board.
+static func _chess(k: MeshKit) -> void:
+	k.box(Vector3(0, 0.46, 0), Vector3(0.8, 0.07, 0.74), Color("d9b77a"))
+	k.box(Vector3(0, 0.22, 0), Vector3(0.4, 0.42, 0.4), Color("a09b8f"))
+	for i in 9:
+		k.cyl(Vector3((i % 3 - 1) * 0.2 + 0.04 * (i % 2), 0.52, (i / 3 - 1) * 0.2), 0.05, 0.04, Color("c0392b") if i % 2 else Color("2b2b30"), 7)
+	_sitter(k, Vector3(-0.78, 0, 0), -PI / 2, false, Color("e8e6df"), MeshKit.PLAIN, Color("a09b8f"))
+	_sitter(k, Vector3(0.78, 0, 0), PI / 2, false, Color.WHITE, MeshKit.CLOTH, Color("a09b8f"))
+	k.cyl(Vector3(0.5, 0.1, 0.5), 0.05, 0.2, Color("c98f2e"), 6)
+
+## The yellow and green machines found in every Hanoi park.
+static func _gym(k: MeshKit) -> void:
+	var y := Color("f0b72c")
+	var g := Color("2f8a55")
+	for i in 3:
+		var x := (i - 1) * 2.2
+		k.box(Vector3(x, 0.05, 0), Vector3(1.0, 0.1, 0.9), Color("5b5d64"))
+		k.box(Vector3(x, 0.8, 0.4), Vector3(0.12, 1.6, 0.12), y)
+		k.box(Vector3(x, 1.5, 0.32), Vector3(0.9, 0.08, 0.08), g)
+		for s in [-1.0, 1.0]:
+			_bar(k, Vector3(x + 0.35 * s, 1.5, 0.3), Vector3(x + 0.3 * s, 0.3, -0.05), 0.07, y)
+			k.box(Vector3(x + 0.2 * s, 0.28, -0.05), Vector3(0.18, 0.05, 0.4), g)
+	k.box(Vector3(3.2, 1.0, 0.4), Vector3(0.08, 2.0, 0.08), y)
+	k.box(Vector3(3.2, 1.7, 0.4), Vector3(0.5, 0.6, 0.05), g)
+
+static func _speaker(k: MeshKit) -> void:
+	k.box(Vector3(0, 0.55, 0), Vector3(0.55, 1.1, 0.45), Color("26262a"))
+	for y in [0.35, 0.8]:
+		k.cyl(Vector3(0, y, 0.24), 0.18, 0.04, Color("8d9298"), 9, -1, MeshKit.PLAIN, Basis(Vector3.RIGHT, PI / 2))
+	k.box(Vector3(0, 1.06, 0.23), Vector3(0.3, 0.05, 0.02), Color("35e07c"), Vector2(0, 1.6))
+
+static func _police_moto(k: MeshKit) -> void:
+	_scooter(k, Color("f2f2ee"), MeshKit.PLAIN)
+	k.box(Vector3(0, 0.62, 0.42), Vector3(0.32, 0.1, 0.74), Color("2456a8"))
+	k.box(Vector3(0, 0.95, 0.84), Vector3(0.42, 0.34, 0.34), Color("2456a8"))
+	k.box(Vector3(0, 0.95, 1.02), Vector3(0.3, 0.12, 0.02), Color("f2f2ee"), Vector2(0, 0.6))
+	k.box(Vector3(-0.12, 1.2, 0.84), Vector3(0.14, 0.14, 0.14), Color("ff3a30"), Vector2(0, 2.6))
+	k.box(Vector3(0.12, 1.2, 0.84), Vector3(0.14, 0.14, 0.14), Color("3a7bff"), Vector2(0, 2.6))
+
+static func _police_rider(k: MeshKit) -> void:
+	_police_moto(k)
+	_rider(k, Color("d9b45a"), MeshKit.PLAIN, Color("f6f3e8"), MeshKit.PLAIN)
+
+static func _police(k: MeshKit) -> void:
+	var tan_c := Color("d9b45a")
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.11 * s, 0.42, 0), Vector3(0.17, 0.84, 0.2), tan_c)
+		k.box(Vector3(0.3 * s, 1.15, 0), Vector3(0.12, 0.58, 0.14), tan_c)
+	k.box(Vector3(0, 1.14, 0), Vector3(0.46, 0.64, 0.28), tan_c)
+	k.box(Vector3(0, 0.88, 0), Vector3(0.48, 0.08, 0.3), Color("f2f2ee"))
+	k.box(Vector3(0, 1.58, 0), Vector3(0.23, 0.26, 0.23), Color("dba47c"))
+	k.box(Vector3(0, 1.76, 0), Vector3(0.38, 0.14, 0.4), Color("f3ecd8"))
+	k.box(Vector3(0.38, 1.2, -0.3), Vector3(0.07, 0.07, 0.6), Color("f4f4f4"), Vector2(0, 0.6))
+
+static func _tree(k: MeshKit) -> void:
+	k.cyl(Vector3(0, 1.9, 0), 0.26, 3.8, Color("6b5a48"), 6, 0.17)
+	k.blob(Vector3(0, 5.0, 0), Vector3(2.5, 1.7, 2.5), Color.WHITE, 7, 4, MeshKit.PAINT)
+	k.blob(Vector3(1.2, 6.0, 0.6), Vector3(1.7, 1.3, 1.7), Color.WHITE, 6, 4, MeshKit.PAINT)
+	k.blob(Vector3(-1.0, 5.9, -0.7), Vector3(1.8, 1.4, 1.6), Color.WHITE, 6, 4, MeshKit.PAINT)
+	k.cyl(Vector3(0, 0.5, 0), 0.29, 1.0, Color("e4e0d4"), 6)
+
+static func _willow(k: MeshKit) -> void:
+	k.cyl(Vector3(0, 1.6, 0), 0.24, 3.2, Color("5c5040"), 6, 0.14, MeshKit.PLAIN, Basis(Vector3.BACK, 0.2))
+	k.blob(Vector3(-0.4, 4.1, 0), Vector3(2.3, 1.2, 2.3), Color("7fa04b"), 7, 4)
+	for i in 9:
+		var a := TAU * i / 9.0
+		k.box(Vector3(-0.4 + cos(a) * 2.0, 2.9, sin(a) * 2.0), Vector3(0.4, 2.3, 0.4), Color("8fb158"))
+
+static func _stools(k: MeshKit) -> void:
+	k.box(Vector3(0, 0.4, 0), Vector3(0.6, 0.06, 0.6), Color("3f78c2"))
+	k.box(Vector3(0, 0.2, 0), Vector3(0.4, 0.4, 0.4), Color("32619f"))
+	for p in [Vector3(0.65, 0.16, 0.1), Vector3(-0.65, 0.16, -0.1), Vector3(0.1, 0.16, 0.65)]:
+		k.box(p, Vector3(0.3, 0.32, 0.3), Color("d8392f"))
+	k.cyl(Vector3(0.1, 0.52, 0), 0.08, 0.2, Color("d9c27a"), 5)
+	# someone sipping iced tea
+	k.box(Vector3(-0.65, 0.62, -0.1), Vector3(0.3, 0.55, 0.4), Color.WHITE, MeshKit.CLOTH)
+	k.box(Vector3(-0.38, 0.4, -0.1), Vector3(0.45, 0.16, 0.34), Color("353846"))
+	k.box(Vector3(-0.62, 1.02, -0.1), Vector3(0.22, 0.25, 0.22), Color("dba47c"))
+	k.box(Vector3(-0.65, 1.16, -0.1), Vector3(0.27, 0.11, 0.26), Color("241f1f"))
+
+static func _vendor(k: MeshKit) -> void:
+	_person(k, true)
+	k.box(Vector3(0.2, 1.42, 0), Vector3(0.07, 0.05, 2.1), Color("a9834c"))
+	for z in [-1.0, 1.0]:
+		k.box(Vector3(0.2, 0.92, z), Vector3(0.03, 1.0, 0.03), Color("7a623f"))
+		k.cyl(Vector3(0.2, 0.36, z), 0.26, 0.22, Color("b89055"), 7, 0.36)
+		k.blob(Vector3(0.2, 0.5, z), Vector3(0.3, 0.2, 0.3), Color("ef8d2c") if z > 0 else Color("7dbb45"), 6, 3)
+
+# ------------------------------------------------ pedal power and street trade
+const SKIN := Color("dba47c")
+const STRAW := Color("e2cd8f")
+const TROUSERS := Color("31343f")
+
+static func _spokes(k: MeshKit, at: Vector3, r: float) -> void:
+	var rot := Basis(Vector3.BACK, PI / 2)
+	k.cyl(at, r, 0.05, Color("232327"), 10, -1, MeshKit.PLAIN, rot)
+	k.cyl(at, r * 0.82, 0.06, Color("b9bcc2"), 10, -1, MeshKit.PLAIN, rot)
+	k.cyl(at, r * 0.16, 0.12, Color("5b5d64"), 5, -1, MeshKit.PLAIN, rot)
+
+## A thin bar between two points.
+static func _bar(k: MeshKit, a: Vector3, b: Vector3, w: float, col: Color, tag := MeshKit.PLAIN) -> void:
+	var d := b - a
+	var up := Vector3.RIGHT if absf(d.normalized().y) > 0.95 else Vector3.UP
+	k.box((a + b) * 0.5, Vector3(w, w, d.length()), col, tag, Basis.looking_at(d.normalized(), up))
+
+static func _head(k: MeshKit, at: Vector3, cone: bool) -> void:
+	k.box(at, Vector3(0.22, 0.25, 0.23), SKIN)
+	if cone:
+		k.cyl(at + Vector3(0, 0.21, 0), 0.4, 0.28, STRAW, 8, 0.02)
+	else:
+		k.box(at + Vector3(0, 0.13, 0.02), Vector3(0.26, 0.13, 0.28), Color("201c1c"))
+
+## Someone on a low plastic stool, facing `yaw` (0 = -Z).
+static func _sitter(k: MeshKit, at: Vector3, yaw: float, cone: bool, shirt := Color.WHITE, tag := MeshKit.CLOTH, stool := Color("d8392f")) -> void:
+	var was := k.xf
+	k.xf = was * Transform3D(Basis(Vector3.UP, yaw), at)
+	k.box(Vector3(0, 0.15, 0), Vector3(0.32, 0.3, 0.32), stool)
+	k.box(Vector3(0, 0.62, 0.02), Vector3(0.4, 0.56, 0.26), shirt, tag)
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.11 * s, 0.42, -0.24), Vector3(0.15, 0.15, 0.46), TROUSERS)
+		k.box(Vector3(0.11 * s, 0.2, -0.44), Vector3(0.13, 0.4, 0.13), TROUSERS)
+		k.box(Vector3(0.24 * s, 0.62, -0.18), Vector3(0.1, 0.1, 0.42), SKIN)
+	_head(k, Vector3(0, 1.04, 0), cone)
+	k.xf = was
+
+static func _stander(k: MeshKit, at: Vector3, yaw: float, cone := true) -> void:
+	var was := k.xf
+	k.xf = was * Transform3D(Basis(Vector3.UP, yaw), at)
+	_person(k, cone)
+	k.xf = was
+
+static func _parasol(k: MeshKit, at: Vector3, r := 1.15, tall := 2.25) -> void:
+	k.box(at + Vector3(0, tall * 0.5, 0), Vector3(0.05, tall, 0.05), Color("c9ccd0"))
+	k.cyl(at + Vector3(0, tall, 0), r, 0.42, Color.WHITE, 8, 0.04, MeshKit.PAINT)
+	k.cyl(at + Vector3(0, tall - 0.24, 0), r * 1.01, 0.09, Color("f3ead2"), 8)
+
+static func _bulb(k: MeshKit, at: Vector3) -> void:
+	k.box(at, Vector3(0.13, 0.17, 0.13), Color("ffe2a0"), Vector2(0, 1.8))
+
+static func _bicycle_frame(k: MeshKit) -> void:
+	var back := Vector3(0, 0.35, 0.52)
+	var front := Vector3(0, 0.35, -0.55)
+	var crank := Vector3(0, 0.36, 0.06)
+	var saddle := Vector3(0, 0.86, 0.24)
+	var neck := Vector3(0, 0.86, -0.36)
+	_spokes(k, back, 0.35)
+	_spokes(k, front, 0.35)
+	for l in [[back, crank], [back, saddle], [crank, saddle], [crank, neck], [saddle, neck], [neck, front]]:
+		_bar(k, l[0], l[1], 0.055, Color.WHITE, MeshKit.PAINT)
+	k.box(saddle + Vector3(0, 0.07, 0.02), Vector3(0.17, 0.07, 0.28), Color("26242a"))
+	_bar(k, neck, neck + Vector3(0, 0.22, 0.03), 0.05, Color("b9bcc2"))
+	k.box(neck + Vector3(0, 0.22, 0.06), Vector3(0.56, 0.05, 0.05), Color("b9bcc2"))
+	k.box(neck + Vector3(0, 0.02, -0.24), Vector3(0.34, 0.24, 0.26), Color("a08a62")) # wicker basket
+	k.box(Vector3(0, 0.74, 0.58), Vector3(0.18, 0.04, 0.44), Color("5b5d64"))
+	k.box(Vector3(0, 0.62, 0.86), Vector3(0.1, 0.07, 0.04), Color("d8261c"), Vector2(0, 0.7))
+
+static func _cyclist(k: MeshKit, at: Vector3, cone: bool, shirt := Color.WHITE, tag := MeshKit.CLOTH) -> void:
+	k.box(at + Vector3(0, 0.36, -0.03), Vector3(0.38, 0.56, 0.25), shirt, tag, Basis(Vector3.RIGHT, -0.12))
+	for s in [-1.0, 1.0]: # one knee up, one leg down
+		var knee := at + Vector3(0.12 * s, 0.02 + 0.07 * s, -0.36)
+		_bar(k, at + Vector3(0.1 * s, 0.08, 0.0), knee, 0.14, TROUSERS)
+		_bar(k, knee, at + Vector3(0.12 * s, -0.42 + 0.14 * s, -0.2), 0.11, TROUSERS)
+		_bar(k, at + Vector3(0.22 * s, 0.54, -0.06), at + Vector3(0.24 * s, 0.24, -0.52), 0.1, SKIN)
+	_head(k, at + Vector3(0, 0.78, -0.08), cone)
+
+static func _flowers(k: MeshKit, at: Vector3, r: float) -> void:
+	var cols := [Color("e8486f"), Color("f6d13c"), Color("f4f0ea"), Color("d86ad0"), Color("ef7f34")]
+	k.blob(at - Vector3(0, r * 0.25, 0), Vector3(r, r * 0.6, r), Color("4f8a3e"), 7, 4)
+	for i in 11:
+		var a := i * 2.4
+		var d := r * (0.25 + 0.65 * fmod(i * 0.37, 1.0))
+		k.box(at + Vector3(cos(a) * d, r * 0.42 - d * 0.25, sin(a) * d), Vector3.ONE * r * 0.36, cols[i % 5], MeshKit.PLAIN, Basis(Vector3.UP, a))
+
+static func _bicycle(k: MeshKit, flowers: bool) -> void:
+	_bicycle_frame(k)
+	_cyclist(k, Vector3(0, 0.94, 0.22), flowers)
+	if flowers: # dawn flower seller with a bed of blooms over the back wheel
+		k.box(Vector3(0, 0.84, 0.7), Vector3(0.95, 0.1, 0.62), Color("8a6a42"))
+		_flowers(k, Vector3(0.24, 1.02, 0.72), 0.42)
+		_flowers(k, Vector3(-0.26, 1.0, 0.72), 0.42)
+	else:
+		k.box(Vector3(0, 0.93, -0.6), Vector3(0.26, 0.14, 0.2), Color("7dbb45"))
+
+## Xích lô: passengers ride up front under a hood, the driver pedals behind.
+static func _xich_lo(k: MeshKit) -> void:
+	var chrome := Color("c3c7cd")
+	var red := Color("a8242a")
+	for s in [-1.0, 1.0]:
+		_spokes(k, Vector3(0.5 * s, 0.34, -0.62), 0.34)
+		k.box(Vector3(0.5 * s, 0.73, -0.62), Vector3(0.12, 0.05, 0.62), chrome)
+		_bar(k, Vector3(0.36 * s, 0.4, -0.2), Vector3(0.08 * s, 0.4, 0.98), 0.06, chrome)
+		k.box(Vector3(0.42 * s, 0.86, -0.42), Vector3(0.09, 0.3, 0.72), red)
+		_bar(k, Vector3(0.46 * s, 0.95, -0.1), Vector3(0.46 * s, 1.92, -0.06), 0.04, chrome)
+	_spokes(k, Vector3(0, 0.36, 0.95), 0.36)
+	k.box(Vector3(0, 0.5, -0.42), Vector3(0.8, 0.16, 0.78), red)
+	k.box(Vector3(0, 0.61, -0.44), Vector3(0.72, 0.09, 0.68), Color("d9b13c"))
+	k.box(Vector3(0, 1.02, -0.06), Vector3(0.82, 0.78, 0.12), red, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.14))
+	k.box(Vector3(0, 0.3, -1.05), Vector3(0.62, 0.05, 0.46), Color("8a6a42"))
+	# folding hood with a yellow fringe
+	k.box(Vector3(0, 2.0, -0.42), Vector3(1.04, 0.08, 0.96), Color.WHITE, MeshKit.PAINT)
+	k.box(Vector3(0, 1.8, 0.08), Vector3(1.04, 0.42, 0.08), Color.WHITE, MeshKit.PAINT, Basis(Vector3.RIGHT, 0.3))
+	k.box(Vector3(0, 1.92, -0.91), Vector3(1.04, 0.14, 0.03), Color("e9c84a"))
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.52 * s, 1.92, -0.42), Vector3(0.03, 0.14, 0.96), Color("e9c84a"))
+	# a visitor taking pictures
+	k.box(Vector3(0, 0.98, -0.24), Vector3(0.4, 0.56, 0.26), Color("f1efe6"))
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.12 * s, 0.72, -0.52), Vector3(0.15, 0.15, 0.5), Color("b9a57c"))
+		k.box(Vector3(0.12 * s, 0.5, -0.78), Vector3(0.12, 0.42, 0.12), SKIN)
+		_bar(k, Vector3(0.22 * s, 1.14, -0.26), Vector3(0.08 * s, 1.3, -0.5), 0.09, SKIN)
+	k.box(Vector3(0, 1.4, -0.24), Vector3(0.22, 0.25, 0.23), Color("eec2a2"))
+	k.box(Vector3(0, 1.53, -0.22), Vector3(0.26, 0.12, 0.28), Color("c98f3f"))
+	k.box(Vector3(0, 1.34, -0.55), Vector3(0.17, 0.12, 0.1), Color("1c1c20"))
+	# frame, saddle and driver
+	_bar(k, Vector3(0, 0.4, 0.95), Vector3(0, 0.98, 0.78), 0.06, chrome)
+	_bar(k, Vector3(0, 0.42, 0.1), Vector3(0, 0.98, 0.78), 0.06, chrome)
+	k.box(Vector3(0, 1.04, 0.8), Vector3(0.2, 0.08, 0.3), Color("26242a"))
+	k.box(Vector3(0, 1.32, 0.26), Vector3(0.7, 0.05, 0.05), chrome)
+	_cyclist(k, Vector3(0, 1.08, 0.8), true, Color("4a6a8a"), MeshKit.PLAIN)
+
+## Trà đá: iced tea, peanut sweets and gossip on ankle-high stools. +Z faces the road.
+static func _tra_da(k: MeshKit) -> void:
+	_parasol(k, Vector3(0.1, 0, -0.35), 1.3, 2.3)
+	k.box(Vector3(0, 0.4, 0), Vector3(1.0, 0.06, 0.56), Color("8a6a42"))
+	for x in [-0.42, 0.42]:
+		k.box(Vector3(x, 0.19, 0), Vector3(0.07, 0.38, 0.46), Color("6b5236"))
+	for i in 3: # jars of sweets, candy and sunflower seeds
+		k.cyl(Vector3(-0.36 + i * 0.2, 0.55, -0.12), 0.085, 0.24, [Color("e0a24a"), Color("d8574a"), Color("e9e0c4")][i], 7)
+		k.cyl(Vector3(-0.36 + i * 0.2, 0.69, -0.12), 0.09, 0.05, Color("c0392b"), 7)
+	for i in 5: # glasses of tea
+		k.cyl(Vector3(-0.36 + i * 0.13, 0.49, 0.14), 0.042, 0.13, Color("c98f2e"), 6)
+	k.cyl(Vector3(0.32, 0.57, 0.02), 0.12, 0.28, Color("7a4a2c"), 8, 0.09) # teapot in its basket
+	k.box(Vector3(0.47, 0.6, 0.02), Vector3(0.14, 0.05, 0.05), Color("7a4a2c"))
+	k.box(Vector3(0.82, 0.24, -0.3), Vector3(0.48, 0.44, 0.38), Color("2f74c0")) # ice box
+	k.box(Vector3(0.82, 0.49, -0.3), Vector3(0.52, 0.07, 0.42), Color("f2f4f5"))
+	_bar(k, Vector3(-0.62, 0.05, -0.1), Vector3(-0.7, 0.72, -0.22), 0.09, Color("b08d4c")) # điếu cày
+	_bulb(k, Vector3(0.1, 1.85, -0.2))
+	_sitter(k, Vector3(0.1, 0, -0.62), PI, true, Color("8a4a6a"), MeshKit.PLAIN, Color("3f78c2"))
+	_sitter(k, Vector3(-0.95, 0, 0.1), -PI / 2 - 0.2, false)
+	_sitter(k, Vector3(0.05, 0, 0.72), 0.0, false, Color("e8e6df"), MeshKit.PLAIN, Color("3f78c2"))
+	k.box(Vector3(0.72, 0.15, 0.55), Vector3(0.32, 0.3, 0.32), Color("d8392f"))
+	k.box(Vector3(-0.68, 0.15, 0.72), Vector3(0.32, 0.3, 0.32), Color("3f78c2"))
+
+static func _cart(k: MeshKit, col: Color) -> void:
+	k.box(Vector3(0, 0.62, 0), Vector3(1.5, 0.5, 0.72), col)
+	k.box(Vector3(0, 0.89, 0), Vector3(1.6, 0.06, 0.82), Color("c9ccd0"))
+	for x in [-0.55, 0.55]:
+		for z in [-0.38, 0.38]:
+			_spokes(k, Vector3(x, 0.22, z), 0.22)
+	_bar(k, Vector3(-0.75, 0.82, 0), Vector3(-1.08, 0.94, 0), 0.05, Color("9aa0a6"))
+
+static func _banh_mi(k: MeshKit) -> void:
+	_cart(k, Color("d8b13f"))
+	k.box(Vector3(0.15, 1.16, 0), Vector3(1.1, 0.5, 0.6), Color("b9d3da"))
+	k.box(Vector3(0.15, 1.43, 0), Vector3(1.16, 0.05, 0.66), Color("c0392b"))
+	for i in 5:
+		k.blob(Vector3(-0.22 + i * 0.18, 1.06, 0.31), Vector3(0.075, 0.075, 0.13), Color("d9964a"), 6, 4)
+	for i in 6: # a pyramid of loaves on top
+		k.blob(Vector3(-0.05 + (i % 3) * 0.2 + (0.1 if i > 2 else 0.0), 1.52 + (0.12 if i > 2 else 0.0), 0), Vector3(0.09, 0.085, 0.24), Color("d08a3c"), 6, 4)
+	_parasol(k, Vector3(-0.55, 0, -0.3), 1.15, 2.4)
+	_bulb(k, Vector3(-0.3, 1.75, 0.1))
+	_stander(k, Vector3(0.1, 0, -0.72), PI)
+
+## A roof sloping down to the road on four poles. Striped canvas, or one plain sheet of tarpaulin.
+static func _awning(k: MeshKit, half: float, stripes: int) -> void:
+	for x in [-half, half]:
+		_bar(k, Vector3(x, 0, -0.76), Vector3(x, 2.62, -0.76), 0.05, Color("9aa0a6"))
+		_bar(k, Vector3(x, 0, 0.5), Vector3(x, 2.2, 0.5), 0.05, Color("9aa0a6"))
+	var tilt := Basis(Vector3.RIGHT, 0.33)
+	var w := 2.0 * (half + 0.08) / stripes
+	for i in stripes:
+		var x := -half - 0.08 + w * (i + 0.5)
+		var tag := MeshKit.PAINT if i % 2 == 0 else MeshKit.PLAIN
+		k.box(Vector3(x, 2.4, -0.13), Vector3(w, 0.04, 1.42), Color("f3ead2"), tag, tilt)
+		k.box(Vector3(x, 2.1, 0.54), Vector3(w, 0.2, 0.03), Color("f3ead2"), tag)
+
+static func _low_table(k: MeshKit, at: Vector3, w: float, d: float, col: Color) -> void:
+	k.box(at + Vector3(0, 0.42, 0), Vector3(w, 0.05, d), col)
+	for x in [-1.0, 1.0]:
+		k.box(at + Vector3(x * (w * 0.5 - 0.06), 0.2, 0), Vector3(0.05, 0.4, d * 0.8), col.darkened(0.25))
+
+static func _stool(k: MeshKit, at: Vector3, col: Color) -> void:
+	k.box(at + Vector3(0, 0.15, 0), Vector3(0.3, 0.3, 0.3), col)
+
+## Bánh mì stand: a long glass counter, a hot plate and a hill of loaves. +Z faces the road.
+static func _banh_mi_stand(k: MeshKit) -> void:
+	k.box(Vector3(-0.2, 0.45, 0.05), Vector3(2.0, 0.9, 0.62), Color("c0392b"))
+	k.box(Vector3(-0.2, 0.6, 0.37), Vector3(1.9, 0.12, 0.02), Color("f6d13c"))
+	k.box(Vector3(-0.2, 0.92, 0.05), Vector3(2.1, 0.05, 0.72), Color("d5d9dd"))
+	k.box(Vector3(-0.6, 1.15, -0.02), Vector3(1.1, 0.42, 0.42), Color("b9d3da")) # glass case of fillings
+	k.box(Vector3(-0.6, 1.38, -0.02), Vector3(1.16, 0.04, 0.5), Color("e9ecef"))
+	var filling := [Color("b5533a"), Color("e8b0a0"), Color("6fae3f"), Color("ef8d2c"), Color("8a4a2c")]
+	for i in 5: # chả, pâté, herbs, pickled carrot, char siu
+		k.box(Vector3(-1.02 + i * 0.21, 1.0, 0.24), Vector3(0.17, 0.09, 0.1), Color("d5d9dd"))
+		k.blob(Vector3(-1.02 + i * 0.21, 1.06, 0.24), Vector3(0.075, 0.05, 0.06), filling[i], 6, 3)
+	for i in 11: # loaves heaped on the case
+		var row := 0 if i < 5 else (1 if i < 9 else 2)
+		var n: int = i - [0, 5, 9][row]
+		k.blob(Vector3(-1.0 + n * 0.2 + row * 0.1, 1.46 + row * 0.12, 0), Vector3(0.09, 0.08, 0.23), Color("d08a3c") if i % 3 else Color("e0a352"), 6, 4)
+	k.cyl(Vector3(0.35, 0.98, 0.08), 0.24, 0.07, Color("26262a"), 9) # eggs on the hot plate
+	k.cyl(Vector3(0.3, 1.03, 0.12), 0.1, 0.02, Color("f7f4ea"), 7)
+	k.blob(Vector3(0.3, 1.05, 0.12), Vector3(0.04, 0.03, 0.04), Color("f0b429"), 5, 3)
+	for i in 3: # chilli sauce, soy, mayonnaise
+		k.cyl(Vector3(0.62 + i * 0.09, 1.05, -0.12), 0.035, 0.22, [Color("d8392f"), Color("3a2418"), Color("f3ead2")][i], 5)
+	_awning(k, 1.28, 9)
+	_bulb(k, Vector3(-0.2, 1.95, 0.1))
+	_stander(k, Vector3(-0.1, 0, -0.55), PI)
+	_stander(k, Vector3(1.12, 0, 0.12), PI / 2, false)
+	k.blob(Vector3(0.8, 1.12, 0.06), Vector3(0.18, 0.07, 0.07), Color("d9964a"), 6, 4)
+
+## Pavement café: everyone sits in a row and watches the traffic. +Z faces the road.
+static func _cafe(k: MeshKit) -> void:
+	k.box(Vector3(-1.8, 0.45, 0.1), Vector3(0.85, 0.9, 0.5), Color("6e4a2e"))
+	k.box(Vector3(-1.8, 0.92, 0.1), Vector3(0.95, 0.05, 0.6), Color("b98a55"))
+	for i in 3: # drip filters over glasses
+		k.cyl(Vector3(-2.08 + i * 0.17, 1.0, 0.24), 0.045, 0.11, Color("3a2013"), 6)
+		k.cyl(Vector3(-2.08 + i * 0.17, 1.09, 0.24), 0.06, 0.08, Color("c9ccd0"), 6)
+	for i in 3: # jars of beans
+		k.cyl(Vector3(-2.08 + i * 0.2, 1.06, -0.03), 0.08, 0.24, [Color("4a2a18"), Color("6b3d20"), Color("2c1a10")][i], 7)
+		k.cyl(Vector3(-2.08 + i * 0.2, 1.2, -0.03), 0.085, 0.04, Color("d9c27a"), 7)
+	k.cyl(Vector3(-1.5, 1.1, 0.05), 0.09, 0.32, Color("c8322d"), 7) # hot water flask
+	_stander(k, Vector3(-1.8, 0, -0.52), PI, false)
+	var red := Color("d8392f")
+	var blue := Color("3f78c2")
+	for t in 2:
+		var x := -0.45 + t * 1.6
+		_low_table(k, Vector3(x, 0, 0.38), 0.7, 0.36, Color("8a5a34"))
+		for j in 3: # iced coffee, milk coffee, egg coffee
+			var at := Vector3(x - 0.2 + j * 0.2, 0.5, 0.36 + 0.06 * (j % 2))
+			k.cyl(at, 0.045, 0.12, Color("4a2817"), 6)
+			k.cyl(at + Vector3(0, 0.07, 0), 0.047, 0.03, [Color("c9a27a"), Color("e9d9bd"), Color("f2cf63")][j], 6)
+		_sitter(k, Vector3(x - 0.34, 0, -0.32), PI + 0.12, false, Color.WHITE if t == 0 else Color("e8e6df"), MeshKit.CLOTH if t == 0 else MeshKit.PLAIN, red if t == 0 else blue)
+		if t == 0:
+			_sitter(k, Vector3(x + 0.36, 0, -0.32), PI - 0.15, false, Color("d98a9c"), MeshKit.PLAIN, blue)
+		else:
+			_stool(k, Vector3(x + 0.36, 0, -0.32), red)
+	_sitter(k, Vector3(1.98, 0, -0.3), PI + 0.35, false, Color("3d5a7a"), MeshKit.PLAIN, red)
+	k.box(Vector3(1.86, 0.72, 0.1), Vector3(0.4, 0.28, 0.02), Color("e9e4d4")) # the morning paper
+	_awning(k, 2.24, 14)
+	for x in [-1.5, -0.1, 1.3]:
+		_bulb(k, Vector3(x, 1.98, 0.3))
+
+## Phở vỉa hè: stock pot on coals, beef in the glass case, bowls on low tables. +Z faces the road.
+static func _pho(k: MeshKit) -> void:
+	k.cyl(Vector3(-1.62, 0.2, 0.15), 0.3, 0.4, Color("7a5a48"), 9)
+	k.box(Vector3(-1.62, 0.16, 0.44), Vector3(0.2, 0.14, 0.04), Color("ff7a2a"), Vector2(0, 1.2)) # coals
+	k.cyl(Vector3(-1.62, 0.66, 0.15), 0.34, 0.54, Color("c3c8cd"), 10)
+	k.cyl(Vector3(-1.62, 0.94, 0.15), 0.36, 0.04, Color("e6e9ec"), 10)
+	k.cyl(Vector3(-1.62, 0.96, 0.15), 0.29, 0.02, Color("a8743a"), 10) # broth
+	_bar(k, Vector3(-1.55, 0.9, 0.1), Vector3(-1.38, 1.3, -0.08), 0.04, Color("8d9298")) # ladle
+	k.box(Vector3(-0.78, 0.38, 0.1), Vector3(0.95, 0.76, 0.5), Color("dfe3e6"))
+	k.box(Vector3(-0.78, 0.78, 0.1), Vector3(1.0, 0.05, 0.56), Color("b7bcc1"))
+	k.box(Vector3(-0.78, 1.06, -0.02), Vector3(0.9, 0.5, 0.26), Color("bcd6dc"))
+	k.box(Vector3(-0.78, 1.33, 0.03), Vector3(0.96, 0.04, 0.4), Color("c0392b"))
+	for i in 4: # brisket, flank and a poached chicken on hooks
+		k.box(Vector3(-1.1 + i * 0.2, 1.15, 0.14), Vector3(0.12, 0.26, 0.06), [Color("8f3a2c"), Color("a8523c"), Color("e3b55a"), Color("7d2f25")][i])
+	k.blob(Vector3(-1.05, 0.86, 0.26), Vector3(0.16, 0.08, 0.1), Color("f7f4ea"), 7, 3) # noodles
+	k.blob(Vector3(-0.72, 0.85, 0.26), Vector3(0.12, 0.07, 0.09), Color("5fa03a"), 7, 3) # spring onion
+	for i in 4: # bowls waiting
+		k.cyl(Vector3(-0.44, 0.83 + i * 0.05, 0.25), 0.08, 0.045, Color("f4f6f8") if i % 2 else Color("6f93c4"), 8, 0.11)
+	_stander(k, Vector3(-1.15, 0, -0.52), PI)
+	_low_table(k, Vector3(0.95, 0, 0), 1.7, 0.42, Color("b9bfc5"))
+	for i in 5:
+		var at := Vector3(0.32 + i * 0.33, 0.48, -0.1 if i % 2 == 0 else 0.1)
+		if i == 2: # chilli, lime, vinegar and chopsticks in the middle
+			k.cyl(Vector3(0.93, 0.54, 0), 0.04, 0.2, Color("d8392f"), 6)
+			k.cyl(Vector3(1.03, 0.52, 0.05), 0.045, 0.16, Color("c9a24a"), 6)
+			k.cyl(Vector3(0.98, 0.46, -0.13), 0.09, 0.03, Color("7dbb45"), 7)
+			k.box(Vector3(1.05, 0.58, -0.08), Vector3(0.07, 0.28, 0.07), Color("a06a3a"))
+			continue
+		k.cyl(at, 0.07, 0.08, Color("f4f6f8"), 8, 0.12)
+		k.cyl(at + Vector3(0, 0.045, 0), 0.1, 0.01, Color("c08a4a"), 8)
+		k.box(at + Vector3(0.02, 0.055, 0.01), Vector3(0.08, 0.02, 0.06), Color("5fa03a"))
+	var red := Color("d8392f")
+	var blue := Color("3f78c2")
+	_sitter(k, Vector3(0.32, 0, -0.56), PI, false, Color("e8e6df"), MeshKit.PLAIN, blue)
+	_sitter(k, Vector3(0.98, 0, -0.56), PI, false, Color.WHITE, MeshKit.CLOTH, red)
+	_sitter(k, Vector3(1.64, 0, -0.56), PI, true, Color("8a4a6a"), MeshKit.PLAIN, blue)
+	_sitter(k, Vector3(0.65, 0, 0.58), 0.0, false, Color("4f7a5a"), MeshKit.PLAIN, red)
+	_sitter(k, Vector3(1.31, 0, 0.58), 0.0, false, Color("3d4a6a"), MeshKit.PLAIN, blue)
+	_stool(k, Vector3(1.88, 0, 0.5), red)
+	_awning(k, 2.04, 1)
+	_bulb(k, Vector3(-0.8, 1.95, 0.25))
+	_bulb(k, Vector3(1.0, 1.95, 0.1))
+
+## A family's boat: a flat hull with a hooped bamboo cabin. Bow is -Z, waterline y = 0.
+static func _sampan(k: MeshKit) -> void:
+	var wood := Color("5f4630")
+	k.box(Vector3(0, 0.1, 0), Vector3(1.5, 0.5, 4.2), wood)
+	k.box(Vector3(0, 0.25, -2.5), Vector3(1.1, 0.4, 1.0), wood.lightened(0.05), MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.25))
+	k.box(Vector3(0, 0.25, 2.5), Vector3(1.2, 0.4, 0.9), wood.lightened(0.05), MeshKit.PLAIN, Basis(Vector3.RIGHT, -0.25))
+	k.box(Vector3(0, 0.37, 0), Vector3(1.3, 0.05, 4.0), Color("8a6a42"))
+	var mat := Color("a48a5a")
+	for f in [-1.0, 1.0]:
+		k.box(Vector3(0.64 * f, 0.75, 0.3), Vector3(0.06, 0.75, 2.2), mat)
+		k.box(Vector3(0.38 * f, 1.25, 0.3), Vector3(0.68, 0.06, 2.3), mat.darkened(0.08), MeshKit.PLAIN, Basis(Vector3.BACK, -0.5 * f))
+	k.box(Vector3(0.2, 0.55, -1.5), Vector3(0.5, 0.3, 0.4), Color("3f78c2"))
+	k.box(Vector3(-0.5, 0.95, 2.3), Vector3(0.06, 0.06, 2.8), Color("a68f58"), MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.4))
+
+## A banana clump, the first thing anyone plants on river silt.
+static func _banana(k: MeshKit) -> void:
+	for i in 3:
+		var a := TAU * i / 3.0
+		var at := Vector3(cos(a), 0, sin(a)) * 0.3
+		var tall := 1.6 + 0.35 * i
+		k.cyl(at + Vector3(0, tall * 0.5, 0), 0.12, tall, Color("8a9a55"), 6, 0.08)
+		for j in 5:
+			var turn := Basis(Vector3.UP, a + TAU * j / 5.0)
+			var bend := turn * Basis(Vector3.RIGHT, 0.45 if j % 2 else 0.05)
+			k.box(at + Vector3(0, tall, 0) + bend * Vector3(0, 0.05, 0.75), Vector3(0.4, 0.04, 1.5), [Color("5f9a3a"), Color("4f8a34"), Color("79ab48")][(i + j) % 3], MeshKit.PLAIN, bend)
+
+## A moulded plastic chair with a back, facing `yaw` (0 = -Z).
+static func _chair(k: MeshKit, at: Vector3, yaw: float, col: Color) -> void:
+	var was := k.xf
+	k.xf = was * Transform3D(Basis(Vector3.UP, yaw), at)
+	k.box(Vector3(0, 0.36, 0), Vector3(0.36, 0.05, 0.36), col)
+	k.box(Vector3(0, 0.6, 0.17), Vector3(0.36, 0.44, 0.04), col)
+	for x in [-0.15, 0.15]:
+		for z in [-0.15, 0.15]:
+			k.box(Vector3(x, 0.18, z), Vector3(0.04, 0.36, 0.04), col.darkened(0.15))
+	k.xf = was
+
+static func _glasses(k: MeshKit, at: Vector3, cols: Array) -> void:
+	for i in cols.size():
+		k.cyl(at + Vector3(i * 0.13 - 0.065 * (cols.size() - 1), 0.06, 0.05 * (i % 2)), 0.042, 0.12, cols[i], 6)
+
+# The alley versions are under 0.75 m deep, so a lane stays open. +Z faces the road.
+
+## Alley café: a wall of stools with coffee between them.
+static func _alley_cafe(k: MeshKit) -> void:
+	var red := Color("d8392f")
+	var blue := Color("3f78c2")
+	_sitter(k, Vector3(-1.42, 0, -0.14), PI + 0.1, false, Color.WHITE, MeshKit.CLOTH, blue)
+	_low_table(k, Vector3(-0.95, 0, 0.05), 0.4, 0.4, Color("8a5a34"))
+	_glasses(k, Vector3(-0.95, 0.445, 0.05), [Color("4a2817"), Color("c9a27a")])
+	_sitter(k, Vector3(-0.48, 0, -0.14), PI - 0.15, false, Color("d98a9c"), MeshKit.PLAIN, red)
+	_sitter(k, Vector3(0.12, 0, -0.14), PI + 0.1, true, Color("5d7f9a"), MeshKit.PLAIN, blue)
+	_low_table(k, Vector3(0.6, 0, 0.05), 0.4, 0.4, Color("8a5a34"))
+	_glasses(k, Vector3(0.6, 0.445, 0.05), [Color("f2cf63"), Color("4a2817")])
+	_stool(k, Vector3(1.02, 0, -0.14), red)
+	# the coffee maker's cupboard at the end
+	k.box(Vector3(1.5, 0.45, -0.08), Vector3(0.5, 0.9, 0.44), Color("6e4a2e"))
+	for i in 3:
+		k.cyl(Vector3(1.36 + i * 0.14, 1.0, -0.02), 0.045, 0.2, [Color("4a2a18"), Color("c9ccd0"), Color("c8322d")][i], 6)
+	k.box(Vector3(1.5, 1.62, -0.31), Vector3(0.6, 0.45, 0.05), Color("2f3b33")) # chalkboard menu
+	_bulb(k, Vector3(-0.2, 2.1, -0.2))
+	_bulb(k, Vector3(1.4, 2.1, -0.2))
+
+## Bún chả: pork over charcoal, a cook with her back to the wall, two at the table.
+static func _alley_food(k: MeshKit) -> void:
+	k.box(Vector3(-1.45, 0.28, 0.08), Vector3(0.52, 0.18, 0.34), Color("4b4d52"))
+	k.box(Vector3(-1.45, 0.1, 0.08), Vector3(0.4, 0.2, 0.26), Color("7a5a48"))
+	k.box(Vector3(-1.45, 0.38, 0.08), Vector3(0.46, 0.02, 0.28), Color("ff7a2a"), Vector2(0, 1.0))
+	for i in 5:
+		k.box(Vector3(-1.62 + i * 0.085, 0.41, 0.08), Vector3(0.06, 0.03, 0.22), Color("8f4a2c") if i % 2 else Color("b5653a"))
+	k.box(Vector3(-0.85, 0.36, 0.1), Vector3(0.6, 0.72, 0.4), Color("dfe3e6"))
+	k.blob(Vector3(-1.0, 0.78, 0.1), Vector3(0.14, 0.09, 0.12), Color("f7f4ea"), 7, 3)
+	k.blob(Vector3(-0.72, 0.78, 0.1), Vector3(0.12, 0.1, 0.12), Color("5fa03a"), 7, 3)
+	_sitter(k, Vector3(-1.4, 0, -0.2), PI, true, Color("8a4a6a"), MeshKit.PLAIN, Color("3f78c2"))
+	var tilt := Basis(Vector3.RIGHT, 0.2)
+	k.box(Vector3(-1.12, 2.28, 0.0), Vector3(1.3, 0.04, 0.74), Color("2c6bb0"), MeshKit.PAINT, tilt)
+	_low_table(k, Vector3(0.75, 0, 0), 0.6, 0.5, Color("b9bfc5"))
+	for x in [0.6, 0.9]:
+		k.cyl(Vector3(x, 0.48, 0.06), 0.07, 0.08, Color("f4f6f8"), 8, 0.1)
+		k.box(Vector3(x, 0.53, 0.06), Vector3(0.09, 0.02, 0.07), Color("b5653a"))
+	k.cyl(Vector3(0.75, 0.47, -0.14), 0.1, 0.05, Color("5fa03a"), 7)
+	_sitter(k, Vector3(0.1, 0, 0), -PI / 2, false, Color.WHITE, MeshKit.CLOTH, Color("d8392f"))
+	_sitter(k, Vector3(1.4, 0, 0), PI / 2, false, Color("4f7a5a"), MeshKit.PLAIN, Color("d8392f"))
+	_bulb(k, Vector3(-1.0, 2.05, 0.05))
+
+## A bánh mì case on a trolley you could park in a doorway.
+static func _alley_banh_mi(k: MeshKit) -> void:
+	k.box(Vector3(-0.2, 0.45, 0), Vector3(0.95, 0.9, 0.46), Color("d8b13f"))
+	k.box(Vector3(-0.2, 1.12, 0), Vector3(0.9, 0.42, 0.42), Color("b9d3da"))
+	k.box(Vector3(-0.2, 1.35, 0), Vector3(0.98, 0.04, 0.5), Color("c0392b"))
+	for i in 7:
+		k.blob(Vector3(-0.5 + (i % 4) * 0.2 + (0.1 if i > 3 else 0.0), 1.43 + (0.11 if i > 3 else 0.0), 0), Vector3(0.085, 0.075, 0.2), Color("d08a3c"), 6, 4)
+	_stander(k, Vector3(0.6, 0, 0), PI)
+	_bulb(k, Vector3(0.1, 1.95, 0))
+
+## A spare table and plastic chairs, somebody halfway through a beer.
+static func _alley_table(k: MeshKit) -> void:
+	k.box(Vector3(0, 0.62, 0), Vector3(0.66, 0.05, 0.6), Color("3f78c2"))
+	for x in [-0.27, 0.27]:
+		for z in [-0.24, 0.24]:
+			k.box(Vector3(x, 0.3, z), Vector3(0.05, 0.6, 0.05), Color("32619f"))
+	_glasses(k, Vector3(0, 0.65, 0.05), [Color("e0a83a"), Color("e0a83a"), Color("d9e2d0")])
+	k.cyl(Vector3(0.05, 0.68, -0.15), 0.1, 0.04, Color("c98f4a"), 7)
+	_chair(k, Vector3(-0.62, 0, 0), -PI / 2, Color("d8392f"))
+	_chair(k, Vector3(0.62, 0, 0), PI / 2, Color("e9e6df"))
+	# the customer in the red chair
+	k.box(Vector3(-0.62, 0.68, 0), Vector3(0.26, 0.56, 0.4), Color.WHITE, MeshKit.CLOTH)
+	for z in [-0.11, 0.11]:
+		k.box(Vector3(-0.42, 0.45, z), Vector3(0.42, 0.14, 0.14), TROUSERS)
+		k.box(Vector3(-0.24, 0.22, z), Vector3(0.13, 0.44, 0.13), TROUSERS)
+	k.box(Vector3(-0.62, 1.1, 0), Vector3(0.23, 0.25, 0.22), SKIN)
+	k.box(Vector3(-0.64, 1.24, 0), Vector3(0.27, 0.12, 0.26), Color("201c1c"))
+
+## Two crossed upright cards for the steam shader.
+static func steam() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for d in [Vector3(0.45, 0, 0), Vector3(0, 0, 0.45)]:
+		for c in [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]:
+			st.set_uv(Vector2(c[0] * 0.5 + 0.5, 1.0 - c[1]))
+			st.add_vertex(d * c[0] + Vector3(0, c[1] * 1.3, 0))
+	return st.commit()
+
+static func _fruit_cart(k: MeshKit) -> void:
+	_cart(k, Color("4f8a68"))
+	var fruit := [Color("ef8d2c"), Color("d8392f"), Color("7dbb45"), Color("f0cf46"), Color("a8336a"), Color("e9a24a")]
+	for i in 6:
+		var at := Vector3(-0.5 + (i % 3) * 0.5, 0.95, -0.18 if i < 3 else 0.2)
+		k.box(at, Vector3(0.44, 0.08, 0.34), Color("b08d5c"))
+		for j in 5:
+			k.blob(at + Vector3([-0.12, 0.12, -0.12, 0.12, 0.0][j], 0.1 if j < 4 else 0.2, [-0.08, -0.08, 0.08, 0.08, 0.0][j]), Vector3.ONE * 0.09, fruit[i], 5, 3)
+	k.box(Vector3(0.62, 1.1, -0.2), Vector3(0.2, 0.22, 0.16), Color("d9dde0")) # scales
+	_parasol(k, Vector3(0, 0, -0.36), 1.25, 2.35)
+	_bulb(k, Vector3(0, 1.8, -0.1))
+	_stander(k, Vector3(-0.3, 0, -0.72), PI)
+
+## A pavement mechanic: a scooter in bits, tyres, a toolbox and an air compressor.
+static func _sua_xe(k: MeshKit) -> void:
+	_parasol(k, Vector3(-0.75, 0, -0.45), 1.2, 2.35)
+	var was := k.xf
+	k.xf = was * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0.35, 0.06, 0.12)) # up on its stand, front wheel off
+	_scooter(k, Color("3f78c2"), MeshKit.PLAIN, false)
+	_wheel(k, Vector3(0, 0.26, 0.58))
+	k.xf = was
+	_sitter(k, Vector3(-0.72, 0, 0.12), -PI / 2, false, Color("35506e"), MeshKit.PLAIN, Color("d8392f"))
+	var flat := Color("1c1c20")
+	for i in 4: # a stack of tyres
+		k.cyl(Vector3(1.2, 0.08 + i * 0.15, -0.5), 0.3, 0.13, flat.lightened(0.06 * (i % 2)), 10)
+	k.cyl(Vector3(0.55, 0.36, -0.55), 0.2, 0.66, Color("d8432e"), 8, -1.0, MeshKit.PLAIN, Basis(Vector3.BACK, PI / 2)) # compressor
+	k.box(Vector3(0.55, 0.64, -0.55), Vector3(0.3, 0.2, 0.22), Color("3a3d44"))
+	_bar(k, Vector3(0.3, 0.6, -0.5), Vector3(-0.25, 0.05, 0.1), 0.04, Color("e0a43a")) # its hose
+	k.box(Vector3(-0.2, 0.11, 0.56), Vector3(0.44, 0.2, 0.24), Color("c8322d")) # toolbox
+	k.box(Vector3(-0.2, 0.23, 0.56), Vector3(0.3, 0.04, 0.05), Color("d9dde0"))
+	for i in 3:
+		k.box(Vector3(0.2 + i * 0.13, 0.02, 0.62), Vector3(0.04, 0.03, 0.2), Color("b9bcc2"))
+	_wheel(k, Vector3(-1.2, 0.3, 0.45)) # the wheel he is patching, and a basin to find the leak
+	k.cyl(Vector3(-1.1, 0.08, 0.0), 0.24, 0.16, Color("4a8fd8"), 9, 0.28)
+	_bar(k, Vector3(1.35, 0, 0.3), Vector3(1.35, 1.75, 0.3), 0.05, Color("9aa0a6")) # sign post
+	_bulb(k, Vector3(-0.6, 1.85, -0.3))
+
+## Squatting beside flat baskets of herbs, limes and lotus pods.
+static func _baskets(k: MeshKit) -> void:
+	_sitter(k, Vector3(0, 0, -0.35), PI, true)
+	for i in 3:
+		var at := Vector3((i - 1) * 0.68, 0.1, 0.32 - absf(i - 1) * 0.16)
+		k.cyl(at, 0.3, 0.14, Color("b89055"), 9, 0.36)
+		k.blob(at + Vector3(0, 0.08, 0), Vector3(0.3, 0.16, 0.3), [Color("6fae3f"), Color("e0503c"), Color("e7d9a8")][i], 7, 4)
+		k.box(at + Vector3(0.08, 0.2, 0.05), Vector3(0.16, 0.08, 0.12), [Color("3f7d34"), Color("f0b840"), Color("8fbf5a")][i])
+
+static func _flower_bike(k: MeshKit) -> void:
+	var was := k.xf
+	k.xf = was * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0, 0, 0.1))
+	_bicycle_frame(k)
+	k.box(Vector3(0, 0.84, 0.62), Vector3(1.0, 0.08, 0.7), Color("8a6a42"))
+	for p in [Vector3(0.28, 1.0, 0.45), Vector3(-0.28, 1.0, 0.45), Vector3(0.28, 1.0, 0.85), Vector3(-0.28, 1.0, 0.85), Vector3(0, 1.22, 0.65)]:
+		_flowers(k, p, 0.36)
+	_flowers(k, Vector3(0, 1.0, -0.6), 0.26)
+	k.xf = was
+	_stander(k, Vector3(-0.35, 0, -0.55), PI)
+
+static func _balloons(k: MeshKit) -> void:
+	_stander(k, Vector3.ZERO, PI, false)
+	var cols := [Color("e8486f"), Color("4a9be0"), Color("f6d13c"), Color("5fbf6a"), Color("d86ad0"), Color("ef7f34")]
+	for i in 12:
+		var a := i * 2.4
+		var d := 0.2 + 0.055 * i
+		var p := Vector3(cos(a) * d, 2.75 - 0.045 * i + 0.25 * (i % 2), sin(a) * d)
+		_bar(k, Vector3(0.25, 1.1, 0), p - Vector3(0, 0.2, 0), 0.015, Color("e9e9e9"))
+		k.blob(p, Vector3(0.2, 0.25, 0.2), cols[i % 6], 7, 5, Vector2(0, 0.15))
+
+static func _train(k: MeshKit) -> void:
+	k.box(Vector3(0, 1.0, 0), Vector3(2.2, 0.5, 12.4), Color("2f3138"))
+	k.box(Vector3(0, 2.2, 0), Vector3(2.5, 2.1, 12.4), Color("2b4f8f"))
+	k.box(Vector3(0, 1.45, 0), Vector3(2.54, 0.35, 12.42), Color("c93a30"))
+	k.box(Vector3(0, 3.35, 0), Vector3(2.3, 0.3, 12.2), Color("8f949c"))
+	for i in 7:
+		k.box(Vector3(0, 2.45, -5.1 + i * 1.7), Vector3(2.56, 0.7, 1.0), Color("ffe9ad"), Vector2(0, 0.7))
+
+static func _bogies(k: MeshKit) -> void:
+	var rot := Basis(Vector3.BACK, PI / 2)
+	for z in [-4.6, -3.2, 3.2, 4.6]:
+		for x in [-0.6, 0.6]:
+			k.cyl(Vector3(x, 0.42, z), 0.42, 0.14, Color("26272b"), 8, -1, MeshKit.PLAIN, rot)
+	k.box(Vector3(0, 0.95, 0), Vector3(1.9, 0.3, 12.6), Color("2f3138"))
+
+static func _railcar(k: MeshKit, cab: bool) -> void:
+	_bogies(k)
+	k.box(Vector3(0, 2.15, 0), Vector3(2.5, 2.1, 12.4), Color("ece4cc"))
+	k.box(Vector3(0, 1.35, 0), Vector3(2.54, 0.55, 12.42), Color("2f7d5b"))
+	k.box(Vector3(0, 3.32, 0), Vector3(2.2, 0.25, 12.2), Color("8f949c"))
+	for i in 6:
+		k.box(Vector3(0, 2.45, -3.6 + i * 1.65), Vector3(2.56, 0.75, 1.1), Color("ffe9ad"), Vector2(0, 0.7))
+	if cab:
+		k.box(Vector3(0, 2.5, -6.2), Vector3(2.1, 0.9, 0.12), Color("22303b"))
+		k.box(Vector3(0, 1.55, -6.25), Vector3(2.5, 0.5, 0.12), Color("e0a52e"))
+		for s in [-1.0, 1.0]:
+			k.box(Vector3(0.85 * s, 1.5, -6.33), Vector3(0.3, 0.24, 0.06), Color("fff6cf"), Vector2(0, 3.0))
+
+static func _wagon(k: MeshKit, kind: String) -> void:
+	_bogies(k)
+	match kind:
+		"box": # two containers on a flat car
+			k.box(Vector3(0, 2.3, -3.05), Vector3(2.4, 2.4, 5.9), Color("b5532f"))
+			k.box(Vector3(0, 2.3, 3.05), Vector3(2.4, 2.4, 5.9), Color("2f5f94"))
+			for i in 14:
+				k.box(Vector3(0, 2.3, -5.7 + i * 0.87), Vector3(2.46, 2.2, 0.14), Color("99452a") if i < 7 else Color("284f7c"))
+		"tank":
+			var rot := Basis(Vector3.RIGHT, PI / 2)
+			k.cyl(Vector3(0, 2.2, 0), 1.15, 11.4, Color("c9ccd0"), 12, -1, MeshKit.PLAIN, rot)
+			k.cyl(Vector3(0, 2.2, 0), 1.17, 1.4, Color("d8782f"), 12, -1, MeshKit.PLAIN, rot)
+			k.cyl(Vector3(0, 3.45, 0), 0.4, 0.4, Color("8f949c"), 8)
+		"hopper": # open wagon heaped with coal
+			k.box(Vector3(0, 1.95, 0), Vector3(2.4, 1.7, 12.0), Color("7a4a3a"))
+			for i in 8:
+				k.box(Vector3(0, 1.95, -5.6 + i * 1.6), Vector3(2.5, 1.7, 0.16), Color("633a2d"))
+			for i in 4:
+				k.blob(Vector3(0, 2.75, -4.4 + i * 2.95), Vector3(1.1, 0.65, 1.8), Color("2a2a2e"), 7, 4)
+
+static func _loco(k: MeshKit, body: Color, stripe: Color) -> void:
+	k.box(Vector3(0, 1.0, 0), Vector3(2.2, 0.6, 11.0), Color("2f3138"))
+	k.box(Vector3(0, 2.1, 0.6), Vector3(2.4, 1.9, 9.6), body)
+	k.box(Vector3(0, 2.4, -4.4), Vector3(2.5, 2.4, 2.2), body)
+	k.box(Vector3(0, 1.6, 0), Vector3(2.52, 0.35, 11.1), stripe)
+	k.box(Vector3(0, 2.9, -5.5), Vector3(2.0, 0.7, 0.08), Color("22303b"))
+	k.box(Vector3(0, 3.75, -5.3), Vector3(0.5, 0.35, 0.3), Color("fff6cf"), Vector2(0, 3.0))
+
+## The player's bike body and rider, without the wheels (animated separately).
+static func hero_body(paint: Color) -> ArrayMesh:
+	var k := MeshKit.new()
+	_scooter(k, paint, MeshKit.PLAIN, false)
+	return k.build()
+
+static func hero_rider() -> ArrayMesh:
+	var k := MeshKit.new()
+	var green := Color("17a04a")
+	_rider(k, green, MeshKit.PLAIN, green, MeshKit.PLAIN)
+	k.box(Vector3(0, 1.22, 0.35), Vector3(0.36, 0.1, 0.03), Color("eef7ee"), Vector2(0, 0.5))
+	k.box(Vector3(0, 1.72, 0.35), Vector3(0.2, 0.07, 0.02), Color("eef7ee"), Vector2(0, 0.5))
+	return k.build()
+
+## Rear rack that grows with the cargo upgrade; fill 0..1 stacks loose parcels.
+static func cargo(level: int, fill: float) -> ArrayMesh:
+	var k := MeshKit.new()
+	var w: float = [0.5, 0.62, 0.7, 0.78, 0.86, 0.92][level]
+	var tall: float = [0.42, 0.55, 0.66, 0.8, 0.95, 1.1][level]
+	var green := Color("128a3f")
+	k.box(Vector3(0, 0.88, 0.72), Vector3(w * 0.8, 0.05, 0.6), Color("3a3b42"))
+	k.box(Vector3(0, 0.92 + tall * 0.5, 0.78), Vector3(w, tall, 0.56), green)
+	k.box(Vector3(0, 0.92 + tall * 0.55, 1.07), Vector3(w * 0.7, tall * 0.3, 0.02), Color("eef7ee"), Vector2(0, 0.6))
+	k.box(Vector3(0, 0.94 + tall, 0.78), Vector3(w + 0.04, 0.05, 0.6), Color("0c6b2f"))
+	if level >= 2:
+		for s in [-1.0, 1.0]:
+			k.box(Vector3(s * 0.42, 0.66, 0.66), Vector3(0.26, 0.42, 0.6), Color("2c5f8a") if level < 4 else green)
+	if fill > 0.35:
+		k.box(Vector3(-0.05, 1.1 + tall, 0.76), Vector3(w * 0.75, 0.3, 0.44), Color("c1935c"))
+		k.box(Vector3(-0.05, 1.1 + tall, 0.76), Vector3(w * 0.77, 0.05, 0.46), Color("e8dfc8"))
+	if fill > 0.75:
+		k.box(Vector3(0.06, 1.38 + tall, 0.76), Vector3(w * 0.55, 0.26, 0.36), Color("a87846"))
+	return k.build()

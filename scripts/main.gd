@@ -1,0 +1,1025 @@
+extends Node
+## Wires the world, the riding state and the screens together.
+
+enum {TITLE, RIDE, SCREEN, PAUSE, SUMMARY, EDIT}
+
+static var start_at := Vector2.INF   ## where a test ride of an edited map begins
+static var _started := false          ## false until the first time the scene loads
+
+var graph := RoadGraph.new()
+var city: CityBuilder
+var traffic: Traffic
+var train: Train
+var metro := Metro.new()
+var leisure := Leisure.new()   ## joggers, sport and exercise by the lakes
+var trouble := Trouble.new()   ## police, and people with a grudge
+var player: PlayerBike
+var cam := Camera3D.new()
+var sun := DirectionalLight3D.new()
+var env := Environment.new()
+var sky := ProceduralSkyMaterial.new()
+var view := SubViewportContainer.new()
+var world := SubViewport.new()
+var hud := Hud.new()
+var planner := Planner.new()
+var shop := Shop.new()
+var menus := Menus.new()
+var editor := MapEditor.new()
+var rain := CPUParticles3D.new()
+
+var state := TITLE
+var path_points := PackedVector2Array()
+var path_edges: Array = []
+var _look := 0.0              ## countdown to checking which roads to keep in view
+var turn_hint := {}
+var _path_wait := 0.0
+var _hand := 0.0
+var _hand_id := -1
+var _shake := 0.0
+var _cam_pos := Vector3.ZERO
+var _cam_dir := Vector2.UP
+var _signal_wait := 0.0
+var _red_node := -1
+var _markers := {}            ## parcel id -> Node3D
+var _poi_rings: Array = []
+var _ribbon := MeshInstance3D.new()
+var _orbit := 0.0
+var _fuel_warned := false
+var buildings := 0           ## isometric view: 0 lower houses in the way, 1 only the see-through circle, 2 leave all whole
+var pixels := 1              ## 3D detail: 0 chunky (320x180), 1 fine (640x360), 2 sharp (window resolution)
+var iso := false              ## isometric view instead of the chase camera
+var zoom := [1.0, 1.0]        ## wheel zoom of the chase and isometric views, 1 = normal, more = further out
+var _zoom := [1.0, 1.0]       ## the same, eased
+var _iso_on := false          ## what the world is currently set up for
+var _iso_want := PI / 4       ## where Q, E and C have turned the isometric view
+var _iso_yaw := PI / 4         ## the same, eased
+var _swing := 0.0             ## how far Q and E have swung the chase camera round the bike
+var _swing_rest := 0.0        ## seconds since they were let go
+var _bubble_at := Vector2.INF ## the see-through circle, following the bike smoothly
+var _iso_focus := Vector2.INF
+var _rain_drop := BoxMesh.new()
+## Day and night light levels against the desktop renderer, matched to screenshots for browsers.
+var sun_gain := [0.22, 0.3] if Models.plain_colours() else [1.0, 1.0]
+var shade_gain := [0.98, 0.98] if Models.plain_colours() else [1.0, 1.0]
+var traffic_us := 0.0         ## smoothed cost of the traffic step, for the bot report
+var bot: Node = null
+
+func _ready() -> void:
+	_bind_keys()
+	if OS.get_cmdline_user_args().has("--bot"):
+		if not _started and not OS.get_cmdline_user_args().has("--my-map"):
+			CityData.use_base() # tests know the built-in map
+	else:
+		_load_settings()
+	_started = true
+	iso = iso or OS.get_cmdline_user_args().has("--iso")
+	menus.pixels = pixels
+	view.stretch = true
+	view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(view)
+	world.msaa_3d = Viewport.MSAA_DISABLED
+	world.positional_shadow_atlas_size = 512
+	view.add_child(world)
+	if OS.has_feature("web"): # browser windows come in any size: fill them
+		get_window().content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
+	get_window().size_changed.connect(_fit_view)
+	_fit_view()
+	graph.build()
+	city = CityBuilder.new()
+	world.add_child(city)
+	city.build(graph)
+	GS.attach(graph, city)
+	traffic = Traffic.new()
+	world.add_child(traffic)
+	traffic.setup(graph)
+	train = Train.new()
+	world.add_child(train)
+	train.setup(graph)
+	city.prepare_views(range(4).map(func(i): return Vector2(sin(PI / 4 + i * PI / 2), cos(PI / 4 + i * PI / 2))), tan(ISO_PITCH))
+	traffic.train = train
+	world.add_child(metro)
+	metro.setup(city.metro_line)
+	world.add_child(leisure)
+	leisure.setup(city)
+	player = PlayerBike.new()
+	player.solid = city.solid
+	player.traffic = traffic
+	player.graph = graph
+	player.train = train
+	world.add_child(player)
+	player.crashed.connect(func(f): _shake = minf(1.0, f * 0.09))
+	world.add_child(trouble)
+	trouble.setup(self)
+	_lights()
+	_make_markers()
+	hud.game = self
+	planner.game = self
+	editor.city = city
+	_built = hash(CityData.current())
+	for s in [hud, planner, shop, menus, editor]:
+		add_child(s)
+		s.hide()
+	planner.closed.connect(_planner_closed)
+	shop.closed.connect(_shop_closed)
+	menus.chosen.connect(_menu)
+	editor.leave.connect(_leave_editor)
+	GS.cargo_changed.connect(_cargo_changed)
+	GS.route_changed.connect(func(): _path_wait = 0.0)
+	GS.shift_over.connect(_shift_over)
+	_title()
+	if start_at != Vector2.INF:
+		_test_ride()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bot"):
+			bot = load("res://tests/edit_bot.gd" if OS.get_cmdline_user_args().has("--edit") else "res://tests/bot.gd").new()
+			bot.game = self
+			bot.args = OS.get_cmdline_user_args()
+			add_child(bot)
+			break
+
+## Sizes the 3D view in its own pixels, then scales it to cover the screen.
+func _fit_view() -> void:
+	var base := get_viewport().get_visible_rect().size
+	var win := Vector2(get_window().size)
+	var zoom := maxf(1.0, floorf(minf(win.x / 640.0, win.y / 360.0)))
+	var k: float = [0.5, 1.0, zoom][pixels]
+	view.size = (base * k).ceil()
+	view.scale = Vector2.ONE / k
+
+func _bind_keys() -> void:
+	var keys := {"throttle": [KEY_W, KEY_UP], "brake": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
+		"slide": [KEY_SPACE], "horn": [KEY_H], "use": [KEY_F, KEY_ENTER], "turn_left": [KEY_Q], "turn_right": [KEY_E], "plan": [KEY_TAB], "pause": [KEY_ESCAPE], "back_look": [KEY_C], "mute": [KEY_M], "radio": [KEY_R], "fullscreen": [KEY_F11], "view": [KEY_V]}
+	var pad := {"slide": JOY_BUTTON_B, "horn": JOY_BUTTON_LEFT_STICK, "radio": JOY_BUTTON_DPAD_UP, "use": JOY_BUTTON_A, "plan": JOY_BUTTON_Y, "pause": JOY_BUTTON_START, "back_look": JOY_BUTTON_RIGHT_SHOULDER, "view": JOY_BUTTON_LEFT_SHOULDER}
+	var axes := {"throttle": [JOY_AXIS_TRIGGER_RIGHT, 1.0], "brake": [JOY_AXIS_TRIGGER_LEFT, 1.0], "left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0],
+		"turn_left": [JOY_AXIS_RIGHT_X, -1.0], "turn_right": [JOY_AXIS_RIGHT_X, 1.0]}
+	for a in keys:
+		if InputMap.has_action(a): # the scene was reloaded after a change to the map
+			return
+		InputMap.add_action(a, 0.2)
+		for k in keys[a]:
+			var e := InputEventKey.new()
+			e.physical_keycode = k
+			InputMap.action_add_event(a, e)
+		if pad.has(a):
+			var b := InputEventJoypadButton.new()
+			b.button_index = pad[a]
+			InputMap.action_add_event(a, b)
+		if axes.has(a):
+			var m := InputEventJoypadMotion.new()
+			m.axis = axes[a][0]
+			m.axis_value = axes[a][1]
+			InputMap.action_add_event(a, m)
+
+func _lights() -> void:
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 95.0
+	sun.shadow_blur = 0.4
+	world.add_child(sun)
+	var s := Sky.new()
+	s.sky_material = sky
+	s.radiance_size = Sky.RADIANCE_SIZE_64
+	env.background_mode = Environment.BG_SKY
+	env.sky = s
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_sky_affect = 0.35
+	var we := WorldEnvironment.new()
+	we.environment = env
+	world.add_child(we)
+	cam.fov = 68.0
+	cam.size = ISO_SIZE
+	cam.near = 0.12
+	cam.far = 700.0
+	world.add_child(cam)
+	cam.make_current()
+	rain.amount = 420
+	rain.lifetime = 0.7
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(13, 0.5, 13)
+	rain.direction = Vector3(0.1, -1, 0)
+	rain.spread = 2.0
+	rain.gravity = Vector3.ZERO
+	rain.initial_velocity_min = 17.0
+	rain.initial_velocity_max = 20.0
+	var q := _rain_drop
+	q.size = Vector3(0.025, 0.7, 0.025)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.78, 0.85, 0.92, 0.5)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	q.material = m
+	rain.mesh = q
+	rain.emitting = false
+	world.add_child(rain)
+
+## Sky and light for the time of day.
+func _daylight(minute: float) -> void:
+	var h := minute / 60.0
+	var dawn := clampf(1.0 - absf(h - 6.6) / 1.8, 0.0, 1.0)
+	var dusk := clampf(1.0 - absf(h - 17.6) / 1.3, 0.0, 1.0)
+	var night := smoothstep(17.4, 18.9, h)
+	var grey := 0.8 * GS.weather.grey(minute)
+	var haze := GS.weather.fog(minute)
+	var hard := GS.weather.rain(minute)
+	var warm := maxf(dawn, dusk)
+	var top := Color("5f96b8").lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(Color("10162e"), night)
+	var low := Color("c4d0cc").lerp(Color("ffb877"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(Color("3d3350"), night)
+	sky.sky_top_color = top
+	sky.sky_horizon_color = low
+	sky.ground_horizon_color = low
+	sky.ground_bottom_color = low.darkened(0.3)
+	var arc := clampf((h - 5.5) / 13.0, 0.0, 1.0)
+	sun.rotation = Vector3(-lerpf(0.35, 1.0, sin(arc * PI)), lerpf(1.9, -1.6, arc) + 0.3, 0)
+	sun.light_color = Color("fff1d6").lerp(Color("ff9d5c"), warm * 0.75).lerp(Color("7f93d8"), night)
+	sun.light_energy = lerpf(lerpf(1.25, 0.95, warm) * (1.0 - 0.65 * grey), 0.16, night) * lerpf(sun_gain[0], sun_gain[1], night)
+	env.ambient_light_color = Color("b7c4cf").lerp(Color("d6a58c"), warm * 0.4).lerp(Color("5a5f92"), night)
+	env.ambient_light_energy = lerpf(0.62 * shade_gain[0], 0.5 * shade_gain[1], night)
+	env.fog_light_color = low
+	env.fog_density = (0.0042 + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0)
+	RenderingServer.global_shader_parameter_set("night", clampf(night + dusk * 0.25 + grey * 0.12, 0.0, 1.0))
+	RenderingServer.global_shader_parameter_set("wetness", GS.weather.wet(minute))
+	RenderingServer.global_shader_parameter_set("flood", GS.weather.water(minute))
+	RenderingServer.global_shader_parameter_set("rainfall", hard)
+	player.set_night(clampf(night + dusk * 0.4 + grey * 0.25 + haze * 0.3, 0.0, 1.0))
+	if _flash > 0.0:
+		env.ambient_light_energy += _flash
+		env.ambient_light_color = env.ambient_light_color.lerp(Color("cdd8ff"), minf(1.0, _flash))
+
+## Rain, lightning and word of what the sky is about to do.
+var _rain_level := -1
+var _bolt := 12.0
+var _thunder := -1.0
+var _flash := 0.0
+var _sky := ""
+var _flood_told := false
+
+func _set_rain(hard: float) -> void:
+	var level := 0 if hard < 0.03 else (1 if hard < 0.45 else (2 if hard < 0.85 else 3))
+	if level != _rain_level:
+		_rain_level = level
+		rain.amount = int((1500 if _iso_on else 420) * [0.3, 0.3, 0.9, 1.6][level])
+		rain.direction = Vector3([0.0, 0.05, 0.1, 0.32][level], -1, 0)
+		var lean := Basis(Vector3.BACK, atan(rain.direction.x))
+		rain.basis = lean # the streaks lean with the wind
+		rain.direction = Vector3.DOWN
+	rain.emitting = level > 0 and state != TITLE
+
+func _storm(dt: float) -> void:
+	_flash = move_toward(_flash, 0.0, dt * 1.6)
+	if state != RIDE:
+		return
+	if GS.weather.rain(GS.minute) > 0.85:
+		_bolt -= dt
+		if _bolt <= 0.0: # one soft flash at a time, never a flicker
+			_bolt = randf_range(9.0, 22.0)
+			_flash = 0.8
+			_thunder = randf_range(0.5, 2.2)
+	if _thunder > 0.0:
+		_thunder -= dt
+		if _thunder <= 0.0:
+			Sfx.play("thunder", -2.0, randf_range(0.85, 1.1))
+	var k := GS.weather.kind(GS.minute)
+	if k != _sky:
+		if _sky != "" and k in ["fog", "drizzle", "rain", "storm"]:
+			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "storm": "Storm! Low streets will flood"}[k], GS.INFO)
+		_sky = k
+	var water := GS.weather.water(GS.minute)
+	if water > 0.3 and not _flood_told:
+		_flood_told = true
+		GS.toast.emit("Low streets are flooding: blue on the map", GS.BAD)
+	elif water < 0.1:
+		_flood_told = false
+
+func _make_markers() -> void:
+	for p in city.pois:
+		var n := _marker(MapView.POI_COL[p.kind], 3.6, 9.0)
+		n.position = Vector3(p.stop.x, 0.07, p.stop.y)
+		world.add_child(n)
+		_poi_rings.append(n)
+	_ribbon.material_override = Models.marker_material(Color("35e07c"), 2)
+	_ribbon.mesh = ArrayMesh.new()
+	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ribbon.custom_aabb = AABB(Vector3(-1200, -5, -1200), Vector3(2400, 20, 2400))
+	world.add_child(_ribbon)
+
+func _marker(col: Color, r: float, tall: float) -> Node3D:
+	var n := Node3D.new()
+	for i in 2:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for k in 20:
+			var a := Vector2.from_angle(TAU * k / 20.0)
+			var b := Vector2.from_angle(TAU * (k + 1) / 20.0)
+			var q: Array
+			if i == 0:
+				q = [[a * r, 0.0, 0.0], [b * r, 0.0, 0.0], [b * r, tall, 1.0], [a * r, tall, 1.0]]
+			else:
+				q = [[a * r, 0.0, 0.0], [b * r, 0.0, 0.0], [b * (r - 0.45), 0.0, 1.0], [a * (r - 0.45), 0.0, 1.0]]
+			for j in [0, 1, 2, 0, 2, 3]:
+				st.set_uv(Vector2(0, q[j][2]))
+				st.add_vertex(Vector3(q[j][0].x, q[j][1], q[j][0].y))
+		var m := MeshInstance3D.new()
+		m.mesh = st.commit()
+		m.material_override = Models.marker_material(col, i)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(m)
+	return n
+
+# ------------------------------------------------------------- state changes
+func _show_only(s: Control) -> void:
+	for x in [planner, shop, menus, editor]:
+		x.visible = x == s
+	view.visible = s != editor
+	hud.visible = state == RIDE
+
+func _title() -> void:
+	state = TITLE
+	_apply_view()
+	GS.running = false
+	GS.minute = 1020.0
+	GS.weather.force("sunny")
+	GS.graph.roll_day(GS.rng)
+	player.visible = false
+	player.pos = Vector2(48, -100)
+	trouble.clear()
+	traffic.player_pos = player.pos
+	traffic.refill()
+	for id in _markers:
+		_markers[id].queue_free()
+	_markers.clear()
+	_path_clear()
+	_show_only(menus)
+	menus.open("title")
+
+var _built := 0               ## fingerprint of the map this city was built from
+
+func _edit() -> void:
+	if menus.testing: # back from a test ride: the real save counts again
+		menus.testing = false
+		GS.saving = bot == null
+	_title()
+	state = EDIT
+	_show_only(editor)
+	editor.open()
+
+func _leave_editor(what: String) -> void:
+	for i in 3: # let the notice appear before the screen freezes
+		await get_tree().process_frame
+	if what == "ride":
+		start_at = MapEditor.spot
+	elif _built == hash(CityData.current()):
+		_title()
+		return
+	get_tree().reload_current_scene()
+
+## A day on the edited map with some money, starting where the editor was looking.
+## The player's own game is neither read nor written.
+func _test_ride() -> void:
+	menus.testing = true
+	GS.saving = false
+	GS.reset()
+	GS.money = 1000
+	begin_day()
+	var at := graph.locate(start_at)
+	var e := graph.edges[at.edge]
+	var s := clampf(at.s, 3.0, maxf(3.0, e.length - 3.0))
+	start_at = Vector2.INF
+	player.place(e.at(s, e.half * 0.5), e.dir)
+	_cam_dir = e.dir
+	traffic.player_pos = player.pos
+	traffic.refill()
+
+func begin_day() -> void:
+	_stop_eating()
+	GS.start_day()
+	var home := GS.poi("ga")
+	if home.is_empty():
+		home = city.pois[0]
+	var e := graph.edges[home.edge]
+	var d: Vector2 = e.dir * home.side
+	player.place(home.stop - d * 16.0, d)
+	player.visible = true
+	player.refresh_look()
+	traffic.player_pos = player.pos
+	traffic.refill()
+	train.reset()
+	_cam_dir = d
+	_cam_pos = Vector3.INF
+	_iso_focus = Vector2.INF
+	trouble.new_day()
+	_fuel_warned = false
+	_ride()
+	_sky = ""
+	_flood_told = false
+	GS.toast.emit("Day %d: %s" % [GS.day, forecast()], GS.INFO)
+
+## The rest of the day in a few words.
+static func forecast() -> String:
+	var w := GS.weather
+	var out: String = Weather.KINDS[w.kind(GS.minute)].name.to_lower()
+	var n := w.next(GS.minute)
+	var steps := 0
+	while not n.is_empty() and steps < 2:
+		out += ", %s %s" % [Weather.KINDS[n[1]].name.to_lower(), GS.clock_text(n[0])]
+		n = w.next(n[0])
+		steps += 1
+	return out
+
+func _ride() -> void:
+	state = RIDE
+	_apply_view()
+	_show_only(null)
+
+func open_planner(wid := "") -> void:
+	state = SCREEN
+	_show_only(planner)
+	planner.open(wid)
+
+func open_shop() -> void:
+	state = SCREEN
+	_show_only(shop)
+	shop.open(true)
+
+func _planner_closed() -> void:
+	_ride()
+	if planner.loaded > 0:
+		GS.advance(2.0 * planner.loaded) # strapping parcels down takes time
+
+func _shop_closed() -> void:
+	player.refresh_look()
+	if shop.at_garage:
+		_ride()
+	else:
+		state = SUMMARY
+		_show_only(menus)
+		menus.open("summary")
+
+func _shift_over() -> void:
+	_stop_eating()
+	menus.log = GS.close_day()
+	state = SUMMARY
+	_show_only(menus)
+	menus.open("summary")
+	Sfx.play("rank")
+
+func _menu(what: String) -> void:
+	match what:
+		"continue":
+			if GS.load_game():
+				begin_day()
+		"new":
+			if GS.has_save():
+				menus.open("confirm")
+			else:
+				_menu("new_yes")
+		"new_yes":
+			GS.reset()
+			begin_day()
+		"title":
+			menus.open("title")
+		"resume":
+			_ride()
+		"pixels":
+			pixels = (pixels + 1) % 3
+			_fit_view()
+			_save_settings()
+		"buildings":
+			buildings = (buildings + 1) % 3
+			if _iso_on:
+				city.open_roads(_roads_in_use(), true)
+			_save_settings()
+		"view":
+			_switch_view()
+		"mute":
+			Sfx.toggle_mute()
+		"radio":
+			Sfx.play("click")
+			Sfx.radio.next_station()
+			_save_settings()
+		"radio_level":
+			Sfx.radio.set_level(Sfx.radio.level + 1)
+			_save_settings()
+		"leave":
+			_title()
+		"edit":
+			_edit()
+		"shop":
+			_show_only(shop)
+			shop.open(false)
+		"next":
+			begin_day()
+		"quit":
+			get_tree().quit()
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_echo():
+		return
+	if e.is_action_pressed("fullscreen"):
+		var w := get_window()
+		w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+	elif e is InputEventMouseButton and e.pressed and state == RIDE and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var k := 1 if _iso_on else 0
+		zoom[k] = clampf(zoom[k] * (1.12 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 1.0 / 1.12), ZOOM_MIN[k], ZOOM_MAX[k])
+		_zoom_dirty = 0.6
+	elif e.is_action_pressed("radio") and state in [RIDE, PAUSE]:
+		_menu("radio")
+	elif e.is_action_pressed("mute"):
+		Sfx.toggle_mute()
+	elif e.is_action_pressed("view") and state == RIDE:
+		_switch_view()
+	elif e.is_action_pressed("back_look") and state == RIDE and _iso_on:
+		_iso_want = snappedf(_iso_want - PI / 4, PI / 2) + PI * 0.75 # on to the next corner
+	elif e.is_action_pressed("pause"):
+		if state == RIDE:
+			state = PAUSE
+			_show_only(menus)
+			menus.open("pause")
+		elif state == PAUSE:
+			_ride()
+		elif planner.visible:
+			planner.close()
+		elif shop.visible:
+			shop.close()
+	elif e.is_action_pressed("plan"):
+		get_viewport().set_input_as_handled()
+		if state == RIDE:
+			open_planner()
+		elif planner.visible:
+			planner.close()
+	elif e.is_action_pressed("use"):
+		if state == RIDE:
+			use()
+		elif planner.visible:
+			planner.close()
+		elif shop.visible:
+			shop.close()
+
+func _input(e: InputEvent) -> void:
+	# Tab must not wander off into GUI focus handling
+	if e.is_action_pressed("plan"):
+		_unhandled_input(e)
+
+func near_poi() -> Dictionary:
+	for p in city.pois:
+		if p.stop.distance_to(player.pos) < 4.6:
+			return p
+	return {}
+
+const MEAL_SECONDS := 1.8            ## real time a meal takes; the clock runs fast meanwhile
+var _meal := ""
+var _meal_t := 0.0
+
+func _order() -> void:
+	var s := city.stall_near(player.pos, player.loc.edge)
+	if s.is_empty():
+		return
+	if GS.no_sale(s[2]) != "":
+		Sfx.play("deny")
+		return
+	GS.pay_meal(s[2])
+	Sfx.play("load")
+	_meal = s[2]
+	_meal_t = 0.0
+	player.frozen = true
+
+func _eat(dt: float) -> void:
+	var m: Dictionary = GS.MENU[_meal]
+	_meal_t += dt
+	hud.prompt = ""
+	hud.progress = minf(1.0, _meal_t / MEAL_SECONDS)
+	hud.progress_text = "%s, %d min" % [m.name, m.takes]
+	GS.advance(m.takes * dt / MEAL_SECONDS)
+	if _meal_t >= MEAL_SECONDS and _meal != "":
+		GS.finish_meal(_meal)
+		Sfx.play("cash")
+		_stop_eating()
+
+func _stop_eating() -> void:
+	_meal = ""
+	player.frozen = false
+
+func use() -> void:
+	if player.vel.length() > 3.0 or player.down > 0.0 or _meal != "" or trouble.stopped > 0.0:
+		return
+	if trouble.hunted() != null:
+		GS.toast.emit("Not with the police after you!", GS.BAD)
+		Sfx.play("deny")
+		return
+	var p := near_poi()
+	if p.is_empty():
+		_order()
+		return
+	if GS.route.size() > 0 and GS.route[0] == {"poi": p.id}:
+		GS.toggle_poi(p.id)
+	match p.kind:
+		"warehouse":
+			open_planner(p.id)
+		"garage":
+			open_shop()
+		"fuel":
+			if GS.refuel():
+				_fuel_warned = false
+				Sfx.play("cash")
+			else:
+				Sfx.play("deny")
+
+func player_loc() -> Dictionary:
+	return {"edge": player.loc.edge, "s": player.loc.s}
+
+func _cargo_changed() -> void:
+	player.refresh_look()
+	var alive := {}
+	for p in GS.cargo:
+		alive[p.id] = true
+		if not _markers.has(p.id):
+			var n := _marker(Color("35e07c"), 2.4 if graph.edges[p.edge].type > 0 else 1.7, 11.0)
+			n.position = Vector3(p.stop.x, 0.07, p.stop.y)
+			var who := MeshInstance3D.new()
+			who.mesh = Models.get_mesh("person")
+			who.material_override = Models.prop_material()
+			who.position = Vector3(p.door.x - p.stop.x, 0, p.door.y - p.stop.y)
+			who.rotation.y = atan2(-p.out.x, -p.out.y)
+			n.add_child(who)
+			world.add_child(n)
+			_markers[p.id] = n
+	for id in _markers.keys():
+		if not alive.has(id):
+			_markers[id].queue_free()
+			_markers.erase(id)
+
+# ------------------------------------------------------------- frame loops
+func _physics_process(dt: float) -> void:
+	if state == RIDE:
+		if bot == null:
+			player.read_input()
+		player.step(dt)
+		traffic.player_pos = player.pos
+		traffic.player_vel = player.vel
+		traffic.player_dir = player.forward()
+		var t0 := Time.get_ticks_usec()
+		traffic.step(dt, GS.minute)
+		trouble.step(dt)
+		traffic_us = lerpf(traffic_us, Time.get_ticks_usec() - t0, 0.01)
+		train.step(dt, GS.minute, player.pos)
+		_handover(dt)
+		_red_lights()
+		GS.tick(dt)
+	elif state == TITLE or state == EDIT:
+		traffic.player_vel = Vector2.ZERO
+		traffic.step(dt, GS.minute)
+
+func _handover(dt: float) -> void:
+	hud.progress = -1.0
+	hud.prompt = ""
+	hud.prompt_icon = ""
+	var speed := player.vel.length()
+	if trouble.stopped > 0.0:
+		hud.progress = 1.0 - trouble.stopped / 2.6
+		hud.progress_text = "Police: %s for %s" % [GS.cash(trouble.fine_for(trouble._fined)), Trouble.WHY[trouble._fined.why]]
+		return
+	if _meal != "":
+		_eat(dt)
+		return
+	if player.down > 0.0:
+		return
+	for p in GS.cargo:
+		var reach := 3.4 if graph.edges[p.edge].type > 0 else 2.6
+		if p.stop.distance_to(player.pos) < reach:
+			if speed > 1.6:
+				hud.prompt = "Stop here for %s" % p.name
+				return
+			if _hand_id != p.id:
+				_hand_id = p.id
+				_hand = 0.0
+			_hand += dt
+			hud.progress = _hand / GS.handover_time()
+			hud.progress_text = "Handing over %s" % p.name
+			if _hand >= GS.handover_time():
+				_hand_id = -1
+				var res := GS.deliver(p)
+				Sfx.play("late" if res.late > 0.0 else "cash")
+			return
+	_hand_id = -1
+	var q := near_poi()
+	if not q.is_empty():
+		hud.prompt_icon = Glyphs.PLACE[q.kind]
+		match q.kind:
+			"warehouse":
+				hud.prompt = "[F] Load parcels at %s" % q.name
+			"garage":
+				hud.prompt = "[F] Repairs and upgrades"
+			"fuel":
+				hud.prompt = "[F] Fill up  %s" % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else "Tank is full"
+	elif speed < 3.0:
+		for c in train.crossings:
+			if c.closed and c.at.distance_to(player.pos) < 22.0:
+				hud.prompt = "Barriers down: train passing"
+		var s := city.stall_near(player.pos, player.loc.edge)
+		if not s.is_empty() and hud.prompt == "":
+			var m: Dictionary = GS.MENU[s[2]]
+			hud.prompt_icon = Glyphs.STALL[s[2]]
+			hud.prompt = GS.no_sale(s[2])
+			if hud.prompt == "":
+				hud.prompt = "[F] %s  %s, %d min: %s" % [m.name, GS.cash(m.price), m.takes, GS.PERKS[m.gives]]
+
+func _red_lights() -> void:
+	var e := graph.edges[player.loc.edge]
+	var f := player.forward()
+	var fwd := f.dot(e.dir) > 0.0
+	var n := e.b if fwd else e.a
+	if graph.signals.has(n) and e.type > 0:
+		var left: float = (e.length - player.loc.s if fwd else player.loc.s) - graph.node_trim[n]
+		if left > 1.0 and left < 9.0:
+			_red_node = n if graph.signal_state(n, e, traffic.clock) == 2 else -1
+	if _red_node >= 0:
+		var d := graph.nodes[_red_node].distance_to(player.pos)
+		if d < graph.node_trim[_red_node] * 0.6 and player.vel.length() > 2.0:
+			trouble.offence("red")
+			_red_node = -1
+		elif d > 40.0:
+			_red_node = -1
+
+func _process(dt: float) -> void:
+	_daylight(GS.minute)
+	traffic.draw_all()
+	if _zoom_dirty > 0.0:
+		_zoom_dirty -= dt
+		if _zoom_dirty <= 0.0:
+			_save_settings()
+	traffic.sight = maxf(60.0, cam.size * 1.3) if _iso_on else 60.0
+	if state != PAUSE:
+		metro.step(dt)
+		leisure.player_pos = player.pos
+		leisure.step(dt)
+	_signal_wait -= dt
+	if _signal_wait <= 0.0:
+		_signal_wait = 0.25
+		city.update_signals(traffic.clock)
+	if state == TITLE or state == EDIT:
+		_orbit += dt * 0.05
+		var c := Vector3(48, 0, -124)
+		var r := Vector3(sin(_orbit) * 3.0, 9.0 + sin(_orbit * 0.7) * 2.0, 44)
+		cam.position = c + r
+		cam.look_at(c + Vector3(sin(_orbit * 1.3) * 6.0, 5, -14))
+	elif _iso_on:
+		_iso_camera(dt)
+		_look -= dt
+		if _look <= 0.0:
+			_look = 0.2
+			city.open_roads(_roads_in_use())
+		city.ease_cut(dt)
+	else:
+		_camera(dt)
+	_set_rain(GS.weather.rain(GS.minute))
+	_storm(dt)
+	rain.position = Vector3(player.pos.x, 13, player.pos.y) if _iso_on else cam.position + Vector3(0, 6, 0) - cam.global_basis.z * 5.0
+	Sfx.radio.on_air = state != TITLE and state != EDIT
+	Sfx.ride(player.vel.length(), player.in_throttle, traffic.crowd, GS.weather.rain(GS.minute) if state != TITLE else 0.0, state == RIDE)
+	if state == RIDE:
+		_path_wait -= dt
+		if _path_wait <= 0.0:
+			_path_wait = 0.4
+			_navigate()
+		var e := graph.edges[player.loc.edge]
+		hud.street = e.name if player.loc.dist < 12.0 else ""
+		if GS.fuel < 0.18 and not _fuel_warned:
+			_fuel_warned = true
+			GS.toast.emit("Fuel is low: look for an F on the map", GS.BAD)
+
+const ISO_PITCH := 0.6155       ## true isometric: atan(1 / sqrt 2)
+const ISO_SIZE := 34.0          ## metres from the bottom to the top of the screen
+const ISO_FAR := 140.0
+const BUBBLE := [8.0, 0.3]      ## see-through circle round the bike: least radius, and share of the view height
+const VIEW_REACH := 60.0        ## metres around the rider where the route is kept in view
+const ZOOM_MIN := [0.65, 0.45]
+const ZOOM_MAX := [2.6, 1.65]
+var _zoom_dirty := 0.0          ## counts down to saving a new zoom
+
+func _switch_view() -> void:
+	iso = not iso
+	_apply_view()
+	_save_settings()
+
+## Sets the camera, shadows, rain and houses up for the chosen view.
+func _apply_view() -> void:
+	menus.iso = iso
+	menus.queue_redraw()
+	var on := iso and state != TITLE
+	if on == _iso_on:
+		return
+	_cam_pos = Vector3.INF
+	_iso_focus = Vector2.INF
+	_iso_yaw = _iso_want
+	_swing = 0.0
+	_iso_on = on
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL if on else Camera3D.PROJECTION_PERSPECTIVE
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if on else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 195.0 if on else 95.0
+	rain.emission_box_extents = Vector3(36, 0.5, 36) if on else Vector3(13, 0.5, 13)
+	_rain_level = -1
+	_rain_drop.size = Vector3(0.07, 0.9, 0.07) if on else Vector3(0.025, 0.7, 0.025)
+	RenderingServer.global_shader_parameter_set("iso", 1.0 if on else 0.0)
+	city.cut_for_view(_cut_dir() if on else Vector2.ZERO, tan(ISO_PITCH))
+	if on:
+		city.open_roads(_roads_in_use(), true)
+
+## Roads the isometric view must not hide: the one being ridden, those off the
+## junction coming up, and nearby stretches of the route, stops and depots.
+func _roads_in_use() -> PackedInt32Array:
+	if buildings > 0:
+		return PackedInt32Array()
+	var use := {}
+	var here := graph.edges[player.loc.edge if not player.loc.is_empty() else graph.locate(player.pos).edge]
+	use[here.id] = true
+	for n in [here.a, here.b]:
+		if graph.nodes[n].distance_to(player.pos) < 34.0:
+			for ei in graph.node_edges[n]:
+				use[ei] = true
+	for ei in path_edges:
+		use[ei] = true
+	for p in GS.cargo + city.pois:
+		if p.stop.distance_to(player.pos) < VIEW_REACH:
+			use[p.edge] = true
+	var out := PackedInt32Array()
+	for ei in use:
+		var e := graph.edges[ei]
+		if Geometry2D.get_closest_point_to_segment(player.pos, e.pa, e.pb).distance_to(player.pos) < VIEW_REACH:
+			out.append(ei)
+	out.sort()
+	return out
+
+const TURN := 1.7               ## radians a second while Q or E is held
+
+## Houses are cut for the nearest of sixteen directions.
+func _cut_dir() -> Vector2:
+	var yaw := snappedf(_iso_yaw, PI / 8)
+	return Vector2(sin(yaw), cos(yaw))
+
+func _iso_camera(dt: float) -> void:
+	_iso_want += Input.get_axis("turn_left", "turn_right") * TURN * dt
+	_iso_yaw = lerpf(_iso_yaw, _iso_want, 1.0 - exp(-9.0 * dt))
+	city.turn_view(_cut_dir(), tan(ISO_PITCH))
+	var toward := Vector3(sin(_iso_yaw) * cos(ISO_PITCH), sin(ISO_PITCH), cos(_iso_yaw) * cos(ISO_PITCH))
+	# lean the view ahead so there is time to read the traffic
+	var want := player.pos + player.vel * 0.75
+	if not _iso_focus.is_finite() or _iso_focus.distance_to(want) > 40.0:
+		_iso_focus = want
+	_iso_focus = _iso_focus.lerp(want, 1.0 - exp(-4.0 * dt))
+	_shake = maxf(0.0, _shake - dt * 1.8)
+	var p := Vector3(_iso_focus.x, 0, _iso_focus.y) + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake
+	cam.basis = Basis.looking_at(-toward, Vector3.UP)
+	# move in whole pixels, otherwise the low resolution picture crawls
+	_zoom[1] = lerpf(_zoom[1], zoom[1], 1.0 - exp(-12.0 * dt))
+	cam.size = ISO_SIZE * _zoom[1]
+	var px := cam.size / maxf(1.0, world.size.y)
+	var b := cam.basis
+	p += b.x * (snappedf(p.dot(b.x), px) - p.dot(b.x)) + b.y * (snappedf(p.dot(b.y), px) - p.dot(b.y))
+	cam.position = p + toward * ISO_FAR
+	RenderingServer.global_shader_parameter_set("iso_dir", toward)
+	if not _bubble_at.is_finite() or _bubble_at.distance_to(player.pos) > 12.0:
+		_bubble_at = player.pos
+	_bubble_at = _bubble_at.lerp(player.pos, 1.0 - exp(-10.0 * dt))
+	RenderingServer.global_shader_parameter_set("iso_focus", Vector3(_bubble_at.x, 0, _bubble_at.y))
+	RenderingServer.global_shader_parameter_set("iso_scroll", Vector2(posmod(roundi(p.dot(b.x) / px), 4), posmod(-roundi(p.dot(b.y) / px), 4)))
+	RenderingServer.global_shader_parameter_set("iso_bubble", 0.0 if buildings == 2 else maxf(BUBBLE[0], cam.size * BUBBLE[1]))
+
+## Where a spot in the world shows on screen, 0..1, or INF when out of view.
+func on_screen(p: Vector2, y: float) -> Vector2:
+	var at := Vector3(p.x, y, p.y)
+	if cam.is_position_behind(at):
+		return Vector2.INF
+	var q := cam.unproject_position(at) / Vector2(world.size)
+	return q if Rect2(0, 0, 1, 1).has_point(q) else Vector2.INF
+
+## Where the rider is on screen when whole buildings may hide them, 0..1, or INF.
+func rider_mark() -> Vector2:
+	if not _iso_on or buildings != 2:
+		return Vector2.INF
+	return cam.unproject_position(player.position + Vector3(0, 2.6, 0)) / Vector2(world.size)
+
+const SETTINGS := "user://settings.cfg"
+
+func _load_settings() -> void:
+	var f := ConfigFile.new()
+	if f.load(SETTINGS) == OK:
+		pixels = clampi(int(f.get_value("view", "pixels", pixels)), 0, 2)
+		iso = bool(f.get_value("view", "isometric", iso))
+		buildings = clampi(int(f.get_value("view", "buildings", buildings)), 0, 2)
+		menus.buildings = buildings
+		Sfx.radio.tune_to(int(f.get_value("radio", "station", 0)))
+		Sfx.radio.set_level(int(f.get_value("radio", "level", 1)))
+		for k in 2:
+			zoom[k] = clampf(float(f.get_value("view", ["zoom_chase", "zoom_iso"][k], 1.0)), ZOOM_MIN[k], ZOOM_MAX[k])
+		_zoom = zoom.duplicate()
+
+func _save_settings() -> void:
+	menus.pixels = pixels
+	menus.buildings = buildings
+	menus.queue_redraw()
+	if GS.saving:
+		var f := ConfigFile.new()
+		f.set_value("view", "pixels", pixels)
+		f.set_value("view", "isometric", iso)
+		f.set_value("view", "buildings", buildings)
+		f.set_value("view", "zoom_chase", zoom[0])
+		f.set_value("view", "zoom_iso", zoom[1])
+		f.set_value("radio", "station", Sfx.radio.station)
+		f.set_value("radio", "level", Sfx.radio.level)
+		f.save(SETTINGS)
+
+func _camera(dt: float) -> void:
+	var f := player.forward()
+	var back := Input.is_action_pressed("back_look")
+	_cam_dir = _cam_dir.slerp(f, 1.0 - exp(-5.5 * dt)) if _cam_dir.dot(f) > -0.95 else f
+	var turn := Input.get_axis("turn_left", "turn_right")
+	_swing = wrapf(_swing + turn * TURN * dt, -PI, PI)
+	_swing_rest = 0.0 if turn != 0.0 else _swing_rest + dt
+	if _swing_rest > 1.5 and player.vel.length() > 4.0: # riding on: settle behind the bike again
+		_swing *= exp(-1.8 * dt)
+	var d := -f if back else _cam_dir.normalized().rotated(-_swing)
+	var v := player.vel.length()
+	_zoom[0] = lerpf(_zoom[0], zoom[0], 1.0 - exp(-12.0 * dt))
+	var dist: float = (4.6 + v * 0.07) * _zoom[0]
+	var free := city.solid.ray(player.pos, player.pos - d * (dist + 0.5), 1.9 if _zoom[0] < 1.05 else 2.1) # from further out, look past poles and trunks
+	var asked := dist
+	dist = maxf(1.5, free * (dist + 0.5) - 0.5)
+	# a wall behind the bike: climb instead of backing off
+	var climb := minf((asked - dist) * 0.6, 5.0) * clampf(_zoom[0] - 1.0, 0.0, 1.0)
+	var up := lerpf(2.9, 2.45, clampf(dist / 5.0, 0.0, 1.0)) + maxf(0.0, dist - 6.0) * 0.4 + climb
+	var want := Vector3(player.pos.x - d.x * dist, up, player.pos.y - d.y * dist)
+	if not _cam_pos.is_finite() or back or _cam_pos.distance_to(want) > 14.0:
+		_cam_pos = want
+	_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-14.0 * dt))
+	_shake = maxf(0.0, _shake - dt * 1.8)
+	var j := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.5
+	cam.position = _cam_pos + j
+	cam.look_at(Vector3(player.pos.x + d.x * 3.5, 1.35, player.pos.y + d.y * 3.5) + j)
+	cam.fov = lerpf(cam.fov, 66.0 + v * 0.8, 1.0 - exp(-4.0 * dt))
+
+func _path_clear() -> void:
+	path_points = PackedVector2Array()
+	path_edges = []
+	turn_hint = {}
+	(_ribbon.mesh as ArrayMesh).clear_surfaces()
+
+func _navigate() -> void:
+	if GS.route.is_empty():
+		_path_clear()
+		return
+	var to := GS.stop_loc(GS.route[0])
+	var x := graph.explore(player_loc(), GS.minute, GS.pace(), GS.live_traffic())
+	var path := graph.path_to(x, to)
+	path_points = path.points
+	path_edges = Array(path.edges)
+	_hint(path)
+	_draw_ribbon(to.stop)
+
+func _hint(path: Dictionary) -> void:
+	var pts: PackedVector2Array = path.points
+	var dest: String = GS.stop_loc(GS.route[0]).get("label", GS.stop_loc(GS.route[0]).get("name", ""))
+	var run := 0.0
+	for i in range(1, pts.size() - 1):
+		run += pts[i].distance_to(pts[i - 1])
+		var a := pts[i] - pts[i - 1]
+		var b := pts[i + 1] - pts[i]
+		if a.length() < 0.5:
+			a = player.forward()
+		var turn := a.angle_to(b)
+		if absf(turn) > 0.5 and run > 3.0:
+			turn_hint = {"angle": turn, "dist": "%d m" % (roundi(run / 5.0) * 5), "text": graph.edges[path.edges[mini(i, path.edges.size() - 1)]].name}
+			return
+	var goal := pts[-1] - pts[0]
+	if goal.length() > 6.0 and player.forward().dot(pts[1] - pts[0]) < -0.3 * pts[0].distance_to(pts[1]):
+		turn_hint = {"angle": PI, "dist": "Turn around", "text": dest}
+	else:
+		turn_hint = {"angle": 10.0, "dist": "%d m" % (roundi(path.dist / 5.0) * 5), "text": dest}
+
+const RIBBON := 0.2             ## half width of the route arrows on the road, metres
+
+func _draw_ribbon(stop: Vector2) -> void:
+	var mesh := _ribbon.mesh as ArrayMesh
+	mesh.clear_surfaces()
+	var pts := path_points.duplicate()
+	pts.append(stop)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var run := 0.0
+	for i in pts.size() - 1:
+		var a := pts[i]
+		var b := pts[i + 1]
+		var l := a.distance_to(b)
+		if l < 0.2:
+			continue
+		var side := (b - a).orthogonal().normalized() * RIBBON
+		var q := [[a - side, 0.0, run], [a + side, 1.0, run], [b + side, 1.0, run + l], [b - side, 0.0, run + l]]
+		for j in [0, 1, 2, 0, 2, 3]:
+			st.set_uv(Vector2(q[j][1], q[j][2]))
+			st.add_vertex(Vector3(q[j][0].x, 0.09, q[j][0].y))
+		run += l
+		if run > 320.0:
+			break
+	if run > 0.0:
+		st.commit(mesh)

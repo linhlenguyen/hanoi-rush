@@ -1,0 +1,103 @@
+class_name Glyphs
+## Tiny pictograms for shops, weather and money, drawn as text so they need no
+## files. One letter per pixel, see PAL. Used on shop signs, maps and the HUD.
+
+const PAL := {"K": "23262e", "W": "f6f3ea", "w": "c3cad4", "g": "8a8f9c", "R": "d8432e", "r": "8f2a22", "O": "f08a3c", "Y": "ffd35c", "y": "c08a24",
+	"G": "3fb062", "d": "23703f", "B": "4a8fd8", "b": "274f8a", "C": "8fd8ee", "N": "8a5a34", "n": "cf9d62", "P": "f08ab0", "V": "9a6fc0"}
+
+const ART := {
+	# food and drink
+	"bowl": ["..w..w...", "...w..w..", "..w..w...", ".........", "YnYRYGYnY", "RRRRRRRRR", ".RWRWRWR.", "..RRRRR..", "...RRR..."],
+	"cup": ["..g.g....", "...g.g...", ".........", "BBBBBBB..", "BNNNNNBBB", "BBBBBBB.B", "BBBBBBBBB", ".BBBBB...", "bbbbbbbbb"],
+	"glass": ["BBBBBBBB.", "BnCnnCnB.", "BnnCnnnB.", "BnCnnCnB.", ".BnnnnB..", ".BnCnnB..", ".BnnnnB..", ".BBBBBB..", "........."],
+	"milktea": ["......R..", ".....R...", ".VVVVVVV.", "..nnnnn..", "..nnnnn..", "..nnnnn..", "..KnKnK..", "..nKnKn..", "..nnnnn.."],
+	"beer": [".wwwww...", "wwwwwww..", "yYYwYYww.", "yYYYYYy.y", "yYyYyYy.y", "yYyYyYy.y", "yYyYyYyy.", "yYYYYYy..", "yyyyyyy.."],
+	"bread": [".........", ".....yyy.", "...yyYyyN", "..yyYyyyN", ".yGRGyyN.", "yGRGyyN..", "yyyyyN...", ".NNNN....", "........."],
+	"grill": [".........", "gNNrNNrNg", ".........", "grNNrNNrg", ".........", ".R.O.R.O.", "KKKKKKKKK", ".K.....K.", ".K.....K."],
+	"steamer": ["..g..g...", "...g..g..", "nnnnnnnnn", "NnNnNnNnN", "nnnnnnnnn", "NnNnNnNnN", "nnnnnnnnn", "ggggggggg", ".ggggggg."],
+	"fish": [".........", ".........", "..BBB...B", ".BBBBB.BB", "BKBbBBBB.", "BBBbBBBB.", ".BBBBB.BB", "..BBB...B", "........."],
+	"shrimp": ["..OOOO...", ".OKOOOO..", ".OO..OOO.", "......OO.", ".....OOO.", "..OOOOO..", ".OO.OO...", "O.O......", "........."],
+	"snail": [".........", "..VVVV...", ".VPPPPV..", "VPPVVPPV.", "VPVPPVPVn", "VPVVPPPVn", ".VPPPPVnn", "nnnnnnnn.", "........."],
+	"icecream": ["...PPP...", "..PPWPP..", ".PPPPPPP.", ".PPPPPPP.", "..nNnNn..", "..NnNnN..", "...nNn...", "...NnN...", "....n...."],
+	"wine": ["...dd....", "...dd....", "...dd....", "..dddd...", "..dYYd...", "..dYYd...", "..dddd...", "..dddd...", "..dddd..."],
+	"fruit": ["....NGG..", "....NG...", ".OOOOOO..", "OOYOOOOO.", "OYOOOOOO.", "OOOOOOOO.", "OOOOOOOO.", ".OOOOOO..", "........."],
+	# other trades
+	"basket": ["..NNNNN..", ".N.....N.", ".N.....N.", "RRRRRRRRR", "RYRYRYRYR", "RYRYRYRYR", ".RYRYRYR.", ".RRRRRRR.", "........."],
+	"wrench": ["......gg.", ".....gg..", ".....gg.g", ".....gggg", "....gggg.", "...ggg...", "..ggg....", "gggg.....", ".gg......"],
+	"patch": ["......OO.", ".....OO..", ".....OO.O", ".....OOOO", "....OOOO.", "...OOO...", "..OOO....", "OOOO.....", ".OO......"],
+	"scissors": ["g.......g", ".g.....g.", "..g...g..", "...g.g...", "....g....", "..RR.RR..", ".R..R..R.", ".R..R..R.", "..RR.RR.."],
+	"cross": ["...GGG...", "...GGG...", "...GGG...", "GGGGGGGGG", "GGGGGGGGG", "GGGGGGGGG", "...GGG...", "...GGG...", "...GGG..."],
+	"leaf": [".....GGG.", "...GGGGG.", "..GGGdGG.", ".GGGdGGG.", ".GGdGGG..", ".GdGGG...", ".dGG.....", "d........", "........."],
+	"tooth": [".ww...ww.", "wwwwwwwww", "wwwwwwwww", "wwwwwwwww", ".wwwwwww.", ".www.www.", ".ww...ww.", ".ww...ww.", "..w...w.."],
+	"bed": [".........", "N........", "Nww......", "NwwBBBBBN", "NBBBBBBBN", "NBBBBBBBN", "NNNNNNNNN", "N.......N", "........."],
+	"shirt": [".BB...BB.", "BBBBBBBBB", "BBBBBBBBB", "B.BBBBB.B", "..BBBBB..", "..BBBBB..", "..BBBBB..", "..BBBBB..", "........."],
+	"shoe": [".........", ".........", "NN.......", "NNNN.....", "NNNwN....", "NNNNwNN..", "NNNNNNNNN", "ggggggggg", "........."],
+	"ring": ["...CBC...", "...BCB...", "....B....", "..YYYYY..", ".YY...YY.", ".Y.....Y.", ".YY...YY.", "..YYYYY..", "........."],
+	"phone": ["..KKKKK..", "..KBBBK..", "..KBCBK..", "..KBBBK..", "..KCBBK..", "..KBBBK..", "..KKKKK..", "..KKwKK..", "..KKKKK.."],
+	"laptop": [".........", ".KKKKKKK.", ".KCCCCCK.", ".KCBBBCK.", ".KCCCCCK.", ".KKKKKKK.", "ggggggggg", "ggggggggg", "........."],
+	"flower": ["..PP.PP..", "..PPYPP..", "...YYY...", "..PPYPP..", "..PP.PP..", "....G....", ".GG.G....", "..GGG.GG.", "....GGG.."],
+	"book": [".........", "bWWWbWWWb", "bWgWbWgWb", "bWWWbWWWb", "bWgWbWgWb", "bWWWbWWWb", "bWWWbWWWb", "bbbbbbbbb", "........."],
+	"mic": ["...ggg...", "..gwgwg..", "..ggwgg..", "..gwgwg..", "...ggg...", "...KKK...", "...KKK...", "....K....", "....K...."],
+	"printer": ["..wwwww..", "..wwwww..", "KKKKKKKKK", "KgKKKKGRK", "KKKKKKKKK", "K.wwwww.K", "..wgggw..", "..wwwww..", "........."],
+	"chair": [".N.......", ".N.......", ".N.......", ".N.......", ".NNNNNN..", ".NNNNNN..", ".N....N..", ".N....N..", ".N....N.."],
+	"thread": ["NNNNNNN..", ".RRRRR...", ".PRPRP...", ".RRRRR..g", ".PRPRP..g", ".RRRRR..g", "NNNNNNN.g", "........g", "........."],
+	"bicycle": [".........", "RR...gg..", ".R....g..", ".RRRRRR..", ".gRR.Rgg.", "g.RgRg..g", "g..g.g..g", ".gg...gg.", "........."],
+	"vase": ["..BBBBB..", "...www...", "..wBwBw..", ".wBwBwBw.", ".BwBwBwB.", ".wBwBwBw.", "..wwwww..", "...www...", "..BBBBB.."],
+	"picture": ["yyyyyyyyy", "yCCCCCYCy", "yCCCCCCCy", "yCCGCCCCy", "yCGGGCGCy", "yGGGGGGGy", "yyyyyyyyy", ".........", "........."],
+	"box": ["nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "NNNNyNNNN", "nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "NNNNyNNNN"],
+	"pump": [".RRRRR.K.", ".RwwwR..K", ".RwwwR..K", ".RRRRR.KK", ".RRRRRKK.", ".RRRRR.K.", ".RRRRR.K.", ".RRRRRKK.", "KKKKKKK.."],
+	"radio": ["......g..", ".....g...", "....g....", "NNNNNNNNN", "NKKKNYYYN", "NKgKNNNNN", "NKKKNRNRN", "NNNNNNNNN", "........."],
+	# money, rating, clock
+	"coin": ["..yyyyy..", ".yYYYYYy.", "yYYYYYYYy", "yYYyyyYYy", "yYYy.yYYy", "yYYyyyYYy", "yYYYYYYYy", ".yYYYYYy.", "..yyyyy.."],
+	"star": ["....Y....", "....Y....", "...YYY...", "YYYYYYYYY", ".YYYYYYY.", "..YYYYY..", "..YYYYY..", ".YY...YY.", ".Y.....Y."],
+	# weather, 13 wide
+	"sunny": ["......Y......", "..Y...Y...Y..", "...Y.....Y...", ".....YYY.....", "....YYYYY....", "...YYYYYYY...", "YY.YYYYYYY.YY", "...YYYYYYY...", "....YYYYY....", ".....YYY.....", "...Y.....Y...", "..Y...Y...Y..", "......Y......"],
+	"moon": [".....YYYY....", "...YYYY......", "..YYYY.......", "..YYY........", ".YYYY........", ".YYYY........", ".YYYY........", ".YYYYY.......", "..YYYYY....Y.", "..YYYYYYYYYY.", "...YYYYYYYY..", ".....YYYY....", "............."],
+	"cloudy": [".............", ".......YYY...", "......YYYYY..", "....WWWWYYY..", "...WWWWWWYY..", ".WWWWWWWWWW..", "WWWWWWWWWWWW.", "WWWWWWWWWWWWW", ".wwwwwwwwwww.", ".............", ".............", ".............", "............."],
+	"fog": [".............", "....WWWW.....", "..WWWWWWWW...", ".............", "WWWWWWWWWWW..", ".............", "..wwwwwwwwwww", ".............", "wwwwwwwwwww..", ".............", "...wwwwwww...", ".............", "............."],
+	"drizzle": ["....WWWW.....", "...WWWWWW....", ".WWWWWWWWWW..", "WWWWWWWWWWWW.", "WWWWWWWWWWWWW", ".wwwwwwwwwww.", ".............", "...B.....B...", "...B.....B...", ".............", "......B......", "......B......", "............."],
+	"rain": ["....wwww.....", "...wwwwww....", ".wwwwwwwwww..", "wwwwwwwwwwww.", "wwwwwwwwwwwww", ".ggggggggggg.", ".............", "..B..B..B..B.", ".B..B..B..B..", ".............", "...B..B..B...", "..B..B..B....", "............."],
+	"storm": ["....gggg.....", "...gggggg....", ".gggggggggg..", "gggggggggggg.", "ggggggggggggg", ".ggggYYggggg.", ".....YY......", ".B..YYYY..B..", ".B....YY..B..", ".....YY......", "..B..Y...B...", "..B......B...", "............."],
+}
+
+## What a sign says -> what is sold there. The first match wins.
+const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "grill"], ["BÚN", "bowl"], ["CƠM", "bowl"], ["CHÁO", "bowl"], ["CÀ PHÊ", "cup"], ["NÂU ĐÁ", "cup"], ["BIA", "beer"], ["RƯỢU", "wine"],
+	["TRÀ SỮA", "milktea"], ["NƯỚC MÍA", "milktea"], ["TRÀ", "glass"], ["BÁNH MÌ", "bread"], ["BÁNH CUỐN", "steamer"], ["XÔI", "steamer"], ["CHÈ", "icecream"], ["KEM", "icecream"],
+	["CHẢ CÁ", "fish"], ["BÁNH TÔM", "shrimp"], ["ỐC", "snail"], ["LẨU", "grill"], ["NEM", "grill"], ["TẠP HÓA", "basket"], ["SỬA XE", "wrench"], ["VÁ XĂM", "wrench"], ["BƠM VÁ", "wrench"], ["CẮT TÓC", "scissors"],
+	["NHÀ THUỐC", "cross"], ["THUỐC NAM", "leaf"], ["NHA KHOA", "tooth"], ["KHÁCH SẠN", "bed"], ["QUẦN ÁO", "shirt"], ["GIẶT", "shirt"], ["GIÀY", "shoe"], ["VÀNG", "ring"],
+	["ĐIỆN THOẠI", "phone"], ["LAPTOP", "laptop"], ["NET", "laptop"], ["VĂN PHÒNG", "book"], ["SÁCH", "book"], ["HOA", "flower"], ["KARAOKE", "mic"], ["PHOTOCOPY", "printer"],
+	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["GA ", ""]]
+## Sellers you can order from, and the places that keep a rider going.
+const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "grill", "tra_da": "glass", "sua_xe": "patch"}
+const PLACE := {"warehouse": "box", "garage": "wrench", "fuel": "pump"}
+
+static var _made := {}
+
+static func tex(id: String) -> ImageTexture:
+	if not _made.has(id):
+		var rows: Array = ART[id]
+		var img := Image.create_empty(rows[0].length(), rows.size(), false, Image.FORMAT_RGBA8)
+		for y in rows.size():
+			for x in rows[y].length():
+				var c: String = rows[y][x]
+				if c != ".":
+					img.set_pixel(x, y, Color(PAL[c]))
+		_made[id] = ImageTexture.create_from_image(img)
+	return _made[id]
+
+static func trade(sign_text: String) -> String:
+	var t := sign_text.to_upper()
+	if t.begins_with("#") or t.begins_with("!"):
+		return ""
+	for p in TRADES:
+		if t.trim_prefix("@").begins_with(p[0]):
+			return p[1]
+	return ""
+
+static func sky(kind: String, minute: float) -> String:
+	return "moon" if kind == "sunny" and (minute > 1110.0 or minute < 330.0) else kind
+
+## Draws one at a whole number of times its size.
+static func put(ci: CanvasItem, id: String, p: Vector2, times := 1) -> void:
+	var t := tex(id)
+	ci.draw_texture_rect(t, Rect2(p.floor(), t.get_size() * times), false)
