@@ -458,12 +458,13 @@ func _drive(a: Agent, dt: float) -> void:
 		a.speed = 0.0
 	if a.speed < 0.35 and a.back <= 0.0:
 		a.stuck += dt
-		if a.stuck > (0.9 if a.turning else 3.0) + a.bold * 1.2 and a.ghost <= 0.0:
+		var patience := 15.0 if a.held else (0.9 if a.turning else 3.0) # behind the rider: until someone fetches the police
+		if a.stuck > patience + a.bold * 1.2 and a.ghost <= 0.0:
 			a.ghost = 1.8
 			a.stuck += 1.0
 			if a.turning and rng.randf() < 0.75:
 				_swerve(a)
-			if a.stuck > 4.0 and rng.randf() < 0.4: # a knot: back out a little and let someone else go
+			if a.stuck > 4.0 and not a.held and rng.randf() < 0.4: # a knot: back out a little and let someone else go
 				a.back = rng.randf_range(0.7, 1.6)
 				a.ghost = 0.0
 	else:

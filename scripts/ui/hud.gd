@@ -378,7 +378,7 @@ func _street_talk() -> void:
 		var at: Vector2 = game.on_screen(s[0].pos, 2.3)
 		if not at.is_finite():
 			continue
-		at = (at * size).floor() - Vector2(0, 62 if s[0] in game.trouble.cops else 16) # over an officer's sign
+		at = (at * size).floor() - Vector2(0, 62 if s[0] is Trouble.Hunter and s[0] in game.trouble.cops else 16) # over an officer's sign
 		at.y = maxf(at.y, 72.0)
 		var w := width(s[1]) + 8
 		at.x = clampf(at.x, w * 0.5 + 2, size.x - w * 0.5 - 2)
