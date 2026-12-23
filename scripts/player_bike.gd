@@ -205,10 +205,14 @@ func step(dt: float) -> void:
 		pos += c[1] * minf(c[2], 0.25)
 		traffic.nudge(a, -c[1] * minf(c[2], 0.08))
 		if closing > 0.0:
-			if vel.dot(-c[1]) > 1.4:
-				bumped.emit(a, closing)
-			_impact(c[1], closing, 0.75 if Traffic.LIGHT[a.kind] else 1.0)
-			a.speed *= 0.3
+			if hard_hit(rel, -c[1]):
+				if vel.dot(-c[1]) > 3.0: # you rode into them, not they into you
+					bumped.emit(a, closing)
+				_impact(c[1], closing, 0.75 if Traffic.LIGHT[a.kind] else 1.0)
+				a.speed *= 0.3
+			else: # rub along and ride on: no damage, no fall, no hard feelings
+				vel += c[1] * closing * 1.02
+				a.speed *= 0.8
 		if in_throttle + in_brake > 0.0 and vel.length() < 1.5:
 			_wedge += dt
 			if _wedge > 0.6:
@@ -243,6 +247,13 @@ func step(dt: float) -> void:
 	_lean = lerpf(_lean, clampf(_steer * v * 0.055, -0.62, 0.62), 1.0 - exp(-9.0 * dt))
 	_spin += v * dt / 0.3
 	_sync(dt)
+
+const HARD_HIT := 7.0              ## m/s (25 km/h): riding into someone more gently than this is just a nudge
+const SQUARE_ON := 0.75            ## and so is a glancing blow: 1 is dead centre, 0 a brush along the side
+
+## Whether running into someone counts. `rel` is the speed between the two, `toward` points at them.
+static func hard_hit(rel: Vector2, toward: Vector2) -> bool:
+	return rel.dot(toward) >= HARD_HIT and rel.normalized().dot(toward) >= SQUARE_ON
 
 const DEEP := 0.22                 ## deeper than this, riding fast floods the engine
 const DEEP_SPEED := 3.6            ## m/s that is still safe in deep water

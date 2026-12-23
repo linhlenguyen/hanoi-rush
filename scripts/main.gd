@@ -777,7 +777,11 @@ func _process(dt: float) -> void:
 	_storm(dt)
 	rain.position = Vector3(player.pos.x, 13, player.pos.y) if _iso_on else cam.position + Vector3(0, 6, 0) - cam.global_basis.z * 5.0
 	Sfx.radio.on_air = state != TITLE and state != EDIT
-	Sfx.ride(player.vel.length(), player.in_throttle, traffic.crowd, GS.weather.rain(GS.minute) if state != TITLE else 0.0, state == RIDE)
+	var out_there := state != TITLE and state != EDIT
+	Sfx.ride(player.vel.length() if state == RIDE else 0.0, player.in_throttle if state == RIDE else 0.0, GS.weather.rain(GS.minute) if state != TITLE else 0.0, state == RIDE, out_there and state != SUMMARY)
+	if Sfx.street != null:
+		var ear := cam.global_basis.x
+		Sfx.street.step(dt, traffic, player.pos, Vector2(ear.x, ear.z).normalized(), state != EDIT, state == RIDE)
 	if state == RIDE:
 		_path_wait -= dt
 		if _path_wait <= 0.0:

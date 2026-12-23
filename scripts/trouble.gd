@@ -404,14 +404,14 @@ func _call_police() -> void:
 	GS.toast.emit("Someone called the police about the jam", GS.INFO)
 
 # ---------------------------------------------------------------- people you hit
-func _bumped(a: Traffic.Agent, force: float) -> void:
-	if force < 1.8 or _bump > 0.0 or a.hunted:
+func _bumped(a: Traffic.Agent, _force: float) -> void:
+	if _bump > 0.0 or a.hunted:
 		return
 	_bump = 1.2
 	if rng.randf() < 0.8:
 		shout(a, _say(YELLS))
 		Sfx.play("yell", -4.0, rng.randf_range(0.8, 1.25))
-	if force > 2.6 and a.kind <= Traffic.BIKE_LOAD and angry.size() < 2 and rng.randf() < 0.35:
+	if a.kind <= Traffic.BIKE_LOAD and angry.size() < 2 and rng.randf() < 0.35:
 		enrage(a)
 	offence("hit")
 
@@ -423,6 +423,9 @@ func _walkers() -> void:
 		if w.fallen > 0.0 or w.hunted or w.pos.distance_squared_to(player.pos) > 0.72:
 			continue
 		var away := (w.pos - player.pos).normalized()
+		if not PlayerBike.hard_hit(player.vel, away): # brushed past: they step aside and get on with their day
+			traffic._dodge(w, player.pos)
+			continue
 		w.hop = (player.vel.normalized() + away).normalized() * minf(2.4, 0.8 + v * 0.15)
 		w.fallen = 2.2
 		player.vel *= 0.6

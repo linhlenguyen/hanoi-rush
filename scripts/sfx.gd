@@ -5,10 +5,10 @@ const RATE := 22050
 var _bank := {}
 var _pool: Array[AudioStreamPlayer] = []
 var _engine: AudioStreamPlayer
-var _street: AudioStreamPlayer
 var _rain: AudioStreamPlayer
 var muted := false
 var radio := Radio.new()
+var street: StreetNoise
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -17,6 +17,8 @@ func _ready() -> void:
 		radio.silent = true
 		add_child(radio)
 		return
+	street = StreetNoise.new()
+	add_child(street)
 	add_child(radio)
 	_bank.horn = _make(0.28, func(t): return (_sq(t * 440.0) + _sq(t * 554.0)) * 0.22 * minf(1.0, (0.28 - t) * 30.0))
 	_bank.horn2 = _make(0.2, func(t): return (_sq(t * 620.0) + _sq(t * 740.0)) * 0.13 * minf(1.0, (0.2 - t) * 30.0))
@@ -37,13 +39,13 @@ func _ready() -> void:
 	_bank.train = _make(1.4, func(t): return (_sq(t * 311.0) + _sq(t * 370.0) + _sq(t * 466.0)) * 0.12 * minf(1.0, (1.4 - t) * 6.0) * minf(1.0, t * 12.0))
 	_bank.thunder = _make(2.2, func(t): return (sin(TAU * t * (46.0 - 8.0 * t)) * 0.5 + (randf() - 0.5) * 0.35 * exp(-t * 3.0)) * minf(1.0, t * 14.0) * exp(-t * 1.7) * (0.75 + 0.25 * sin(t * 23.0)))
 	_bank.rank = _make(0.8, func(t): return sin(TAU * t * [523.0, 659.0, 784.0, 1047.0][mini(3, int(t * 7.0))]) * 0.35 * minf(1.0, (0.8 - t) * 4.0))
-	for i in 10:
+	for i in 20:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_pool.append(p)
 	# Loops: whole numbers of cycles so they join up cleanly.
 	_engine = _loop(_make(0.5, func(t): return (_saw(t * 56.0) * 0.5 + _sq(t * 112.0) * 0.18 + sin(TAU * t * 28.0) * 0.4) * 0.5, true))
-	_street = _loop(_noise_loop(3.0, 0.05))
+	_engine.bus = "City"
 	_rain = _loop(_noise_loop(2.0, 0.55))
 
 func _sq(p: float) -> float:
@@ -96,7 +98,7 @@ func _loop(s: AudioStreamWAV) -> AudioStreamPlayer:
 	p.play()
 	return p
 
-func play(id: String, vol := 0.0, pitch := 1.0) -> void:
+func play(id: String, vol := 0.0, pitch := 1.0, bus := "Master") -> void:
 	if muted or not _bank.has(id):
 		return
 	for p in _pool:
@@ -104,15 +106,15 @@ func play(id: String, vol := 0.0, pitch := 1.0) -> void:
 			p.stream = _bank[id]
 			p.volume_db = vol - 6.0
 			p.pitch_scale = pitch
+			p.bus = bus
 			p.play()
 			return
 
-func ride(speed: float, throttle: float, crowd: float, rain: float, active: bool) -> void:
+func ride(speed: float, throttle: float, rain: float, active: bool, idling := false) -> void:
 	if muted:
 		return
 	_engine.pitch_scale = 0.75 + speed * 0.075 + throttle * 0.2
-	_engine.volume_db = lerpf(-26.0, -17.0, throttle) if active else -80.0
-	_street.volume_db = lerpf(-26.0, -13.0, clampf(crowd, 0.0, 1.0)) if active else -34.0
+	_engine.volume_db = lerpf(-19.0, -11.0, throttle) if active else (-27.0 if idling else -80.0)
 	_rain.volume_db = lerpf(-30.0, -13.0, rain) if rain > 0.02 else -80.0
 
 func toggle_mute() -> bool:

@@ -674,19 +674,64 @@ func _ui() -> void:
 	law.clear()
 	# hit someone on foot, then have them, and a rider, come after you
 	var ped: Traffic.Walker = game.traffic.walkers[0]
-	pl.place(ped.pos - Vector2(0, 3), Vector2.DOWN)
 	ped.alert = false
-	pl.grace = 0.0
-	for i in 60:
-		pl.vel = (ped.pos - pl.pos).normalized() * 5.0
-		await _ticks(1)
-		if ped.fallen > 0.0:
-			break
+	var bruised: float = GS.condition
+	for pace in [5.0, 10.0]: # out on the open road, gently first
+		ped.edge = av
+		ped.s = av.length * 0.5
+		ped.lat = 4.0
+		ped.cross = 0.0
+		ped.hop = Vector2.ZERO
+		ped.pos = av.at(ped.s, ped.lat)
+		pl.place(ped.pos - av.dir * 5.0, av.dir)
+		pl.grace = 0.0
+		for i in 90:
+			game.traffic.agents.clear()
+			pl.vel = av.dir * pace
+			await _ticks(1)
+			if ped.fallen > 0.0:
+				break
+		if pace == 5.0:
+			_expect(ped.fallen <= 0.0 and law.shouts.is_empty() and GS.condition == bruised, "nudging a pedestrian does no harm")
 	_expect(ped.fallen > 0.0 and law.shouts.size() > 0, "a pedestrian you hit goes down and yells")
 	await _ticks(12)
 	game._cam_pos = Vector3.INF
 	await _frames(4)
 	await _snap("pedestrian")
+	law.clear()
+	# the same with a car: a nudge and a brush are nothing, riding straight into it is
+	var hurts := []
+	for way in [[5.0, 0.0], [11.0, 1.15], [11.0, 0.0]]: # speed, how far off centre
+		GS.condition = 1.0
+		pl.place(av.at(av.length * 0.5, 4.0), av.dir)
+		pl.down = 0.0
+		pl.grace = 0.0
+		game.traffic.player_pos = pl.pos
+		game.traffic.refill()
+		await _ticks(2)
+		var car: Traffic.Agent = null
+		for a in game.traffic.agents:
+			if a.kind == Traffic.CAR:
+				car = a
+				break
+		if car == null:
+			continue
+		game.traffic.agents.assign([car])
+		for i in 90:
+			car.ghost = 0.0
+			car.speed = 0.0
+			car.dir = av.dir
+			car.pos = av.at(av.length * 0.5 + 9.0, 4.0)
+			if i == 0:
+				pl.place(av.at(av.length * 0.5, 4.0 + way[1]), av.dir)
+				pl.grace = 0.0
+			if pl.down <= 0.0 and i < 60:
+				pl.vel = av.dir * way[0]
+			await _ticks(1)
+		hurts.append(1.0 - GS.condition)
+	print("car hits: ", hurts)
+	_expect(hurts.size() == 3 and hurts[0] == 0.0 and hurts[1] == 0.0 and hurts[2] > 0.1, "only riding hard and straight into a car hurts")
+	GS.condition = 1.0
 	law.clear()
 	for sort in ["rider", "pedestrian"]:
 		pl.place(av.at(av.length * 0.5, 4.0), av.dir)

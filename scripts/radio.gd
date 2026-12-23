@@ -3,7 +3,7 @@ class_name Radio extends Node
 ## thread, so a station never runs out. Lives inside Sfx as Sfx.radio.
 
 signal tuned(station: String, tune: String)
-const LEVELS := [-15.0, -8.0, -2.0]   ## quiet, normal, loud, in dB
+const LEVELS := [-20.0, -13.0, -6.0]   ## quiet, normal, loud, in dB
 var station := 0                      ## -1 is off
 var level := 1
 var on_air := false                   ## set by the game: silent on the title screen and in the editor
