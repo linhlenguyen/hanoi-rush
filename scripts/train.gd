@@ -15,7 +15,7 @@ const TIMETABLE := [
 	[440, true, "express", "SE2"], [500, true, "commuter", "HP1"], [620, false, "freight", "HH3"],
 	[690, false, "commuter", "HP2"], [810, true, "freight", "HH4"], [880, true, "express", "SE4"],
 	[985, false, "express", "SE1"], [1040, false, "commuter", "HP4"], [1160, true, "express", "SE6"],
-	[1230, true, "freight", "HH6"],
+	[1230, true, "freight", "HH6"], [1385, false, "express", "SE3"], [1495, true, "freight", "HH8"], [1650, false, "freight", "HH5"],
 ]
 const WARN := 8.0                 ## seconds the barriers close ahead of a train
 

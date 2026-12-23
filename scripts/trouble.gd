@@ -3,10 +3,10 @@ class_name Trouble extends Node3D
 ## people who have just been hit. All of them hunt the same way: straight at
 ## the rider when nothing stands between, otherwise along the rider's own trail.
 
-const FINES := {"red": 120, "wrong": 100, "pavement": 100, "block": 80, "hit": 160}   ## thousand dong
-const WHY := {"red": "running a red light", "wrong": "riding on the wrong side", "pavement": "riding on the pavement", "block": "blocking the road", "hit": "hitting someone"}
-const WARN := {"wrong": "WRONG SIDE", "pavement": "ON THE PAVEMENT", "block": "BLOCKING THE ROAD"}
-const PATIENCE := {"wrong": 1.6, "pavement": 0.9}   ## seconds of it before an officer acts
+const FINES := {"red": 120, "wrong": 100, "pavement": 50, "block": 80, "hit": 160, "walk": 80}   ## thousand dong
+const WHY := {"red": "running a red light", "wrong": "riding on the wrong side", "pavement": "riding on the pavement", "block": "blocking the road", "hit": "hitting someone", "walk": "riding on a walking street"}
+const WARN := {"wrong": "WRONG SIDE", "pavement": "ON THE PAVEMENT", "block": "BLOCKING THE ROAD", "walk": "WALKING STREET"}
+const PATIENCE := {"wrong": 1.6, "pavement": 0.9, "walk": 3.0}   ## seconds of it before an officer acts
 const RUNAWAY := 1.5             ## the fine is multiplied by this if you made them chase you
 const SEE := 42.0                ## how far an officer notices things, metres
 const COP_SPEED := 12.6          ## m/s; a sound, unloaded scooter does 14
@@ -43,6 +43,8 @@ class Hunter:
 	var lost := 0.0
 	var close := 0.0
 	var wait := 0.0
+	var asked := false            ## friends have thought of telling you about this one
+	var tipped := false           ## and did
 
 var game: Node
 var city: CityBuilder
@@ -58,7 +60,7 @@ var _fined: Hunter = null
 var _calm := 0.0                  ## no new offences for a moment after a fine
 var _trail := PackedVector2Array()
 var _trail_from := 0              ## index of the first point still kept
-var _wrong := {"wrong": 0.0, "pavement": 0.0}
+var _wrong := {"wrong": 0.0, "pavement": 0.0, "walk": 0.0}
 var _tick := 0
 var _held := 0                    ## vehicles waiting behind the rider
 var _block := 0.0
@@ -96,14 +98,17 @@ func clear() -> void:
 ## Puts the day's officers out: at the marked junctions, and here and there along the roads.
 func new_day() -> void:
 	clear()
-	rng.seed = hash("police%d" % GS.day)
+	rng.seed = hash("police%d%s" % [GS.day, GS.night])
+	var few := GS.night             # fewer of them on the late shift
 	for n in graph.police:
+		if few and rng.randf() < 0.5:
+			continue
 		var e := graph.edges[graph.node_edges[n][0]]
 		var out := e.dir if e.a == n else -e.dir
 		var side := Vector2(-out.y, out.x)
 		_post(graph.nodes[n] + (out + side).normalized() * (graph.node_trim[n] * 1.25), -(out + side).normalized())
 	var tries := 300
-	var left := POSTS_ON_ROADS
+	var left := POSTS_ON_ROADS / 2 if few else POSTS_ON_ROADS
 	while left > 0 and tries > 0:
 		tries -= 1
 		var e := graph.edges[rng.randi() % graph.edges.size()]
@@ -197,7 +202,7 @@ func hunted() -> Hunter: ## the nearest officer who is after you
 func spotted() -> Array[Hunter]:
 	var out: Array[Hunter] = []
 	for h in cops:
-		if h.state == HUNT or h.pos.distance_to(player.pos) < GS.spot_range():
+		if h.state == HUNT or h.tipped or h.pos.distance_to(player.pos) < GS.spot_range():
 			out.append(h)
 	return out
 
@@ -227,13 +232,14 @@ func _watch(dt: float) -> void:
 		return
 	var e := graph.edges[player.loc.edge]
 	var v := player.vel.length()
-	var doing := {"wrong": false, "pavement": false}
+	var doing := {"wrong": false, "pavement": false, "walk": false}
 	if e.type != CityData.ALLEY:
 		var s: float = player.loc.s
 		var inside := s > graph.node_trim[e.a] + 3.0 and s < e.length - graph.node_trim[e.b] - 3.0
 		var along := player.vel.dot(e.dir)
 		var lat: float = player.loc.lat * signf(along)
-		doing.wrong = inside and absf(along) > 3.0 and lat < -0.9 and lat > -e.half - 0.2
+		doing.walk = inside and e.shut and v > 2.6 and player.loc.dist < e.half
+		doing.wrong = not e.shut and inside and absf(along) > 3.0 and lat < -0.9 and lat > -e.half - 0.2
 		if v > 2.6 and player.loc.dist > e.half + 0.45:
 			doing.pavement = true
 			for ei in graph.near(player.pos): # a corner of another road, or an alley mouth, is fine
@@ -329,7 +335,7 @@ func _at_roadside(dt: float) -> void:
 	_place(_fined)
 	if stopped <= 0.0:
 		stopped = 0.0
-		player.frozen = game._meal != ""
+		player.frozen = game.busy()
 		GS.fine(fine_for(_fined), WHY[_fined.why] + (", and running from the police" if fine_for(_fined) > FINES[_fined.why] else ""), true)
 		GS.advance(6.0) # the paperwork
 		_go_home(_fined)

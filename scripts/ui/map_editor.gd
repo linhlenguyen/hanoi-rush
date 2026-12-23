@@ -306,7 +306,7 @@ func _join(p: Vector2, skip := -1) -> Vector2:
 	return p.round()
 
 static func inside(p: Vector2) -> bool:
-	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS))
+	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS)) or p.x > 505.0 and Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.FAR))
 
 # ---------------------------------------------------------------- buildings
 func _new_ghost() -> void:
@@ -742,6 +742,7 @@ func _draw_map() -> void:
 	for i in range(bank.size() - 1, -1, -1):
 		river.append(Vector2(maxf(bank[i].x, 278.0), bank[i].y))
 	map._area(self, river, Color("5a4238"))
+	map._area(self, CityBuilder.points(CityData.FAR), Color("2c382c"))
 	for i in CityData.LAKES.size():
 		var l: Array = CityData.LAKES[i]
 		draw_colored_polygon(_oval(Vector2(l[0], l[1]), Vector2(l[2], l[3])), RED.darkened(0.3) if _bad("lakes", i) else Color("2f5f73"))

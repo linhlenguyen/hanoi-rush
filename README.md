@@ -24,7 +24,8 @@ Open `project.godot` in Godot 4.6 or 4.7 and press F5.
 | Mouse wheel | Zoom in and out (each camera remembers its own zoom) |
 | Q, E | Turn the camera gradually (hold) |
 | C | Look back; in the isometric view, turn it a quarter |
-| R | Radio: next station, then off (d-pad up on a gamepad). Volume is in the pause menu |
+| R | Radio: next station, then off (d-pad up on a gamepad). Volume is in the settings |
+| P, Page Up/Down, or the arrow on the phone | Fold the phone away or bring it back (d-pad down on a gamepad) |
 | M, F11, Esc | Mute, fullscreen, pause |
 
 Gamepads work for riding; the menus need a mouse.
@@ -50,8 +51,8 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 
 ## How the logistics work
 
-- **Five warehouses (W)** stock different goods. Each parcel has an address, size, weight, fee and a due time.
-- **Planner:** click parcels to load, drag stops to reorder, click a depot (box), garage (spanner) or petrol pump on the map to add a stop. ETAs include traffic and signals. Colours show the district.
+- **Ten warehouses (W)** stock different goods. Each parcel has an address, size, weight, fee and a due time.
+- **Planner:** click parcels to load, drag stops to reorder, point at a parcel's dot on the map to pick it out in the lists, click a depot (box), garage (spanner) or petrol pump on the map to add a stop. ETAs include traffic and signals. Colours show the district.
 - **Roads:** avenues are fast but jam at 08:00 and 17:30 and have traffic lights. Alleys are slow, empty and too narrow for cars.
 - **Streaks:** each on-time drop in a row adds a 5% tip, up to 40%. One late drop resets it.
 - **Cargo:** heavy loads blunt speed and steering. A fall costs roughly a third of the bike and damages every parcel, fragile ones most. A battered bike is slow (`FALL_*` in `scripts/game_state.gd`).
@@ -60,20 +61,26 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Blocking the road:** stand in a lane with traffic waiting behind you and people honk, then someone calls the police. Red lights, barriers, jams and the kerb do not count.
 - **Tempers:** people you hit may yell, and some come after you to hit back.
 - **Battered bike:** below 55% it smokes, shakes, pulls to one side and misses beats, worse as it gets lower.
-- **Weather:** each day has its own forecast, shown in the planner and next to the clock: sun, cloud, fog, drizzle, rain or storm. Rain cuts grip and raises fees. Storms fill the low streets (`BASE_BASINS` in `scripts/city_data.gd`); flooded roads turn blue on the maps, slow everyone down, and damage the engine if you ride fast through deep water. ETAs and routes allow for it. Tune it in `scripts/weather.gd`.
+- **Weather:** each day has its own forecast, shown in the planner and next to the clock: sun, cloud, fog, drizzle, rain, storm or typhoon. Storms and typhoons blow in gusts that push the bike sideways, most on the bridges and least in alleys (`WIND` in `scripts/player_bike.gd`, `wind` per kind in `scripts/weather.gd`). Rain cuts grip and raises fees. Storms fill the low streets (`BASE_BASINS` in `scripts/city_data.gd`); flooded roads turn blue on the maps, slow everyone down, and damage the engine if you ride fast through deep water. ETAs and routes allow for it. Tune it in `scripts/weather.gd`.
 - **Food:** stop beside a stall and press F. Phở and bánh mì make you full (you fall less easily, +10% tips); coffee and trà đá keep you awake (+10% speed, and planner ETAs allow for it). Each costs money and minutes. Prices and effects are in `MENU` in `scripts/game_state.gd`; sellers show on the maps as a bowl, loaf, cup or glass.
 - **Repairs:** pavement mechanics (Sửa xe, an orange spanner on the maps) put back 20% of the bike for 25k and 10 minutes, but never above 60%. A garage does a full repair for less per point. `PATCH`, `PATCH_UP_TO` and the price in `MENU` are in `scripts/game_state.gd`; `FIXER_GAP` in `scripts/city_builder.gd` sets how far apart they stand.
 - **Money:** police fines are owed even if you cannot pay, so your money can go below zero. Rent and other penalties never add to a debt. In debt you cannot buy, repair or eat, but a petrol station gives a little fuel on credit when you are nearly empty.
 - **Radio:** five lo-fi stations. The game writes and records every tune itself while you ride, on a separate thread, so there are no music files. Stations, chords and tune names are in `STATIONS` in `scripts/lofi.gd`; volume steps are `LEVELS` in `scripts/radio.gd`.
 - **Petrol stations:** bikes and cars turn in from the traffic, get filled up by an attendant and ride off again. How many stop and for how long is at the top of `scripts/forecourt.gd`.
+- **Passengers:** people with a raised hand (blue icons) want a ride. Pull up, press F, and they sit behind you without using cargo slots. Each has a temper: nervous, in a hurry, after a thrill, or sightseeing. The green bar is their comfort, the gold one the tip they have in mind. Ride badly enough and they get off without paying. Tempers are in `Fares.TEMPERS`.
+- **Special jobs:** now and then a depot gets a wedding cake (gentle bends), live fish (brake softly), a peach tree (under 36 km/h) or a fridge (very wide and heavy). Gold stars on the maps show where. They are in `GS.KINDS` and `GS.JOBS`.
+- **Calendar:** each month has 30 days, see `calendar.gd`. The roads beside Hoàn Kiếm close to traffic on two days a week, matches empty the streets and then fill them with fans, Mid-Autumn brings lanterns and mooncakes (days 15-16), and the Tết rush (24-29) pays 30% more in heavier traffic.
+- **Night shift:** offered after each day, 21:00 to 02:00. Fees are 50% higher and the roads nearly empty, but you get sleepy, racers come past, and the next day starts at 09:00.
+- **Friends:** riders with a broken bike (orange icons) need a hand. Whoever you help owes you one: they text you about police ahead, and most likely come when you run out of fuel or your bike is below 20%.
 - **Street noise:** the seven nearest engines each have their own sound, horns come from real vehicles around you and get thicker with the traffic, and a recorded roar sits underneath. It all goes on, quieter, in the planner and menus. Numbers are at the top of `scripts/street_noise.gd`.
 - **Icons:** shop signs, map places, weather and money are drawn from `ART` in `scripts/ui/glyphs.gd`, one letter per pixel. `TRADES` there decides which icon a shop sign gets.
 - **Loads:** heavy parcels lie across the rack and make the bike up to 1.84 m wide, so they catch on walls, posts and stalls (`girth` in `scripts/game_state.gd`). A heavy load tips the bike in a sharp, fast bend; the weight on screen turns orange when that can happen and red as it starts (`TIPS_AT` in `scripts/player_bike.gd`).
 - **Phone:** level 1 colours the maps by today's jams and uses them in arrival times, level 2 marks the junctions with police, level 3 adds the planner's Auto-route button.
 - **Courts:** tennis and pickleball stand beside the big parks and can be moved in the map editor. Badminton is played on avenue pavements, spaced by `PAVEMENT_GAP` in `scripts/city_builder.gd`.
-- **Empty tank:** you get off and push the bike at walking pace until you reach a petrol station.
+- **Empty tank:** you get off and push the bike at walking pace until you reach a petrol station or a street seller (Xăng lẻ, a red can on the maps), who pours in 30% of a tank for more than the pump price. `BOTTLE` and `BOTTLE_DEAR` are in `scripts/game_state.gd`, `GAS_GAP` in `scripts/city_builder.gd`. Electric bikes need a station.
+- **Light:** clear and bright in the morning, blue at noon, yellow and then orange in the afternoon, muted by cloud (`_daylight` in `scripts/main.gd`).
 - **Bikes:** six to buy at a garage, each with its own numbers, look and three parts (`BIKES` in `scripts/game_state.gd`). You keep every bike you buy; each has its own fuel and wear. You can only change to one your parcels fit on. Rider and phone upgrades (`UPGRADES`) apply whatever you ride.
-- **Heights:** the riverside roads run along a raised dyke (`scripts/terrain.gd`). Three flyovers cross busy junctions (`FLYOVERS` in `scripts/city_data.gd`); trucks, buses and bicycles stay below. Neither can be changed in the map editor.
+- **Heights:** the riverside roads run along a raised dyke (`scripts/terrain.gd`). Two bridges cross the Red River (`BRIDGES` in `scripts/city_data.gd`), and three flyovers cross busy junctions (`FLYOVERS` in `scripts/city_data.gd`); trucks, buses and bicycles stay below. Neither can be changed in the map editor.
 - **Costs:** fuel (F), repairs and upgrades (G), daily rent, and 40% of the fee for parcels still on the bike at the end of the shift.
 
 The game saves at the end of each shift and after each upgrade.
@@ -93,16 +100,21 @@ The game saves at the end of each shift and after each upgrade.
 | `scripts/terrain.gd`, `flyover.gd` | Ground height and bridges |
 | `scripts/traffic.gd`, `player_bike.gd`, `train.gd` | Simulation |
 | `scripts/trouble.gd` | Police, chases, fines, angry people |
+| `scripts/fares.gd` | Passengers, and how delicate loads take your riding |
+| `scripts/mates.gd` | Riders to help, friends who help back, street racers |
+| `scripts/calendar.gd`, `scripts/festive.gd` | What happens on which day, and how the streets are dressed |
 | `assets/icons/`, `tools/make_icons.py` | Garage icons and the script that draws them |
 | `scripts/ui/` | Planner, HUD, garage, menus |
 
-Pixel size: the interface is laid out on a 640x360 grid and scaled up by whole numbers. The 3D view renders at 640x360 by default; Pause > Pixels cycles fine (640x360), sharp (full window resolution) and chunky (320x180). The pixel size and camera are remembered in `user://settings.cfg`.
+Interface: styled as the rider's phone. `scripts/ui/pixel_ui.gd` has the colours and shared shapes, `hud.gd` the phone and dashboard while riding, `menus.gd` the home screen, settings and controls.
 
-Isometric view: houses that would hide a road are cut down to size (`cut_for_view` in `scripts/city_builder.gd`), and anything between the camera and the rider turns see-through in a circle (`BUBBLE` in `scripts/main.gd`). Pause > Buildings switches this: lowered (both), see-through (circle only) or whole (neither; an arrow marks the bike). Zoom is `ISO_SIZE` in `scripts/main.gd`.
+Pixel size: the interface is laid out on a 640x360 grid and scaled up by whole numbers. The 3D view renders at 640x360 by default; Settings > Pixels cycles fine (640x360), sharp (full window resolution) and chunky (320x180). The pixel size and camera are remembered in `user://settings.cfg`.
+
+Isometric view: houses that would hide a road are cut down to size (`cut_for_view` in `scripts/city_builder.gd`), and when something really hides the rider, only that turns see-through, in a circle (`rider_hidden` and `BUBBLE` in `scripts/main.gd`, `shaders/bubble.gdshaderinc`). Settings > Buildings switches this: lowered (both), see-through (circle only) or whole (neither; an arrow marks the bike). Settings > Hiding makes this gradual or instant. Zoom is `ISO_SIZE` in `scripts/main.gd`.
 
 ## The city
 
-About 1040 x 1160 m, eight districts: Old Quarter, French Quarter, Đống Đa, Ba Đình, Tây Hồ, Cầu Giấy, Hai Bà Trưng and Phúc Tân, the shanty quarter on the river bank behind the dyke wall (`scripts/riverside.gd`, shore line `BANK` in `scripts/city_data.gd`). `MIX` in `scripts/city_builder.gd` sets which house styles each district gets. A new kind of building needs an entry in `KINDS` and a line in `raise()` in `scripts/landmarks.gd`; it then shows up in the map editor. What surrounds the lakes is set by `LAKE_FUN` and `LAKE_TRADE` in `scripts/city_builder.gd`.
+About 1470 x 1160 m, nine districts: Old Quarter, French Quarter, Đống Đa, Ba Đình, Tây Hồ, Cầu Giấy, Hai Bà Trưng, Long Biên (villages and rice fields across the river, `scripts/far_bank.gd`) and Phúc Tân, the shanty quarter on the river bank behind the dyke wall (`scripts/riverside.gd`, shore line `BANK` in `scripts/city_data.gd`). `MIX` in `scripts/city_builder.gd` sets which house styles each district gets. A new kind of building needs an entry in `KINDS` and a line in `raise()` in `scripts/landmarks.gd`; it then shows up in the map editor. What surrounds the lakes is set by `LAKE_FUN` and `LAKE_TRADE` in `scripts/city_builder.gd`.
 
 Bicycles, flower sellers on bicycles and xích lô ride in traffic; `PEDAL` in `scripts/traffic.gd` sets their share per district. Pavement cafés, phở kitchens with a steaming stock pot, bánh mì stands, trà đá stalls, bánh mì and fruit carts, basket and flower sellers and balloon men stand on the pavement; Alleys are lined with shallower cafés, bún chả grills, tables and chairs (`ALLEY_TRADE`, `ALLEY_BUSY`). `trade` in `_furniture` and `_pick_stall` (`scripts/city_builder.gd`) set how many and which.
 
@@ -117,10 +129,12 @@ Customers live within `reach()` metres of a depot (`scripts/game_state.gd`): sho
 ```
 godot --headless --path . res://tests/logic_test.tscn
 godot --path . -- --bot --ui
+godot --path . -- --bot --people
+godot --path . -- --bot --sights
 godot --path . -- --bot --edit
 godot --headless --path . --fixed-fps 60 -- --bot --from=420 --until=640
 ```
 
-The first checks the map and economy, the second drives every screen with real key presses, the third does the same for the map editor, and the last is a self-driving courier.
+The first checks the map and economy, the second drives every screen with real key presses, the third tries passengers, friends, events and the night shift, the fourth covers the map editor, and the last is a self-driving courier.
 
 Font: VT323 by Peter Hull, SIL Open Font License 1.1.

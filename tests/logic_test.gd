@@ -47,6 +47,7 @@ func _ready() -> void:
 		ok(false, "%s at %s" % [p[2], p[3].round()])
 	ok(g.islands.is_empty() and city.left_out.buildings.is_empty(), "nothing is left off the built-in map")
 	_heights(g, city)
+	_far_bank(g, city)
 	_ba_dinh(g, city)
 	_editing()
 	_lakes(g, city)
@@ -301,7 +302,7 @@ func _ready() -> void:
 			for p in GS.offers[w]:
 				kinds[p.kind] = true
 				ok(p.fee > 0 and p.due > GS.minute + p.direct, "parcel is feasible: %s" % p.name)
-	ok(kinds.size() == GS.KINDS.size(), "every kind shows up: %s" % [kinds.keys()])
+	ok(kinds.size() == GS.KINDS.values().filter(func(k): return not k.has("special")).size(), "every kind shows up: %s" % [kinds.keys()])
 	# loading, planning, optimising
 	var home := GS.poi("ga")
 	var from := {"edge": home.edge, "s": home.s}
@@ -373,6 +374,8 @@ func _ready() -> void:
 	ok(GS.money == -150 and not GS.repair() and not GS.refuel() and not GS.buy("hands") and not GS.buy_bike("gio155") and not GS.buy_part("co50", 0), "in debt nothing else is taken or sold")
 	for t in CityData.SHOP_SIGNS:
 		ok(Glyphs.trade(t) != "", "an icon for " + t)
+	_calendar()
+	_bottles_and_wind()
 	for k in GS.MENU:
 		ok(Glyphs.ART.has(Glyphs.STALL.get(k, "")), "an icon for " + k)
 	for k in Weather.KINDS:
@@ -472,7 +475,7 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 	for l in CityData.LAKES:
 		for i in 24:
 			ok(Terrain.h(Vector2(l[0], l[1]) + Vector2.from_angle(TAU * i / 24) * Vector2(l[2], l[3])) == 0.0, "lakes lie level")
-	ok(g.decks.size() == CityData.FLYOVERS.size() and g.feet.size() == g.decks.size() * 2, "%d flyovers" % g.decks.size())
+	ok(g.decks.size() == CityData.FLYOVERS.size() + CityData.BRIDGES.size() and g.feet.size() == g.decks.size() * 2, "%d flyovers and bridges" % g.decks.size())
 	for e in g.decks:
 		print("flyover %s: %d m" % [e.name, e.length])
 		var climb := 0.0
@@ -486,7 +489,7 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 				crossed = true
 				for side in [-1.0, 1.0]:
 					ok(e.lift((x + o.dir * side - e.pa).dot(e.dir)) - Flyover.THICK > 3.2, "a bus fits under " + e.name)
-		ok(crossed or g.signals.keys().any(func(n): return g.nodes[n].distance_to((e.pa + e.pb) * 0.5) < 6.0), e.name + " crosses something")
+		ok(e.bridge or crossed or g.signals.keys().any(func(n): return g.nodes[n].distance_to((e.pa + e.pb) * 0.5) < 6.0), e.name + " crosses something")
 		var deck := -1 # ride over it
 		var top := 0.0
 		for i in int(e.length * 2.0) + 8:
@@ -509,6 +512,55 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 					ends.append({"edge": ei, "s": g.edges[ei].length * 0.5})
 		over += int(g.path_to(g.explore(ends[0], 600.0), ends[1]).edges.has(e.id))
 	ok(over == g.decks.size(), "routes use the flyovers: %d" % over)
+
+## Everything beyond the river can be reached, over either bridge.
+func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
+	var homes := city.addresses.filter(func(a): return a.district == FarBank.DISTRICT)
+	ok(homes.size() > 90, "%d homes across the river" % homes.size())
+	var depot: Dictionary = GS.poi("battrang")
+	ok(not depot.is_empty() and depot.stop.x > FarBank.EDGE, "a depot over there")
+	var x := g.explore({"edge": GS.poi("longbien").edge, "s": GS.poi("longbien").s}, 600.0)
+	var used := {}
+	for a in homes:
+		var path := g.path_to(x, a)
+		for ei in path.edges:
+			if g.edges[ei].bridge:
+				used[ei] = true
+		ok(g.time_to(x, a) < 400.0 and a.stop.x > FarBank.shore(a.stop.y) + 3.0, "%s can be reached" % a.label)
+	ok(used.size() >= 1, "over a bridge")
+	for e in g.decks:
+		if e.bridge:
+			ok(absf(e.lift(0.0) - Terrain.h(e.pa)) < 0.06 and e.lift(e.length) < 0.01, "%s meets the road at both ends" % e.name)
+			for ei in g.node_edges[e.a]:
+				if ei != e.id:
+					var by := g.edges[ei]
+					ok(city.solid.ray(by.at(0.5), by.at(by.length - 0.5), 0.0) >= 1.0, "the way onto %s is open" % e.name)
+	var gas := city.stall_spots.filter(func(s): return s[2] == "xang_le")
+	ok(gas.size() > 15, "%d petrol sellers" % gas.size())
+	print("across the river: %d homes; petrol sellers: %d" % [homes.size(), gas.size()])
+
+## Petrol by the bottle, and a gale.
+func _bottles_and_wind() -> void:
+	var was := [GS.money, GS.fuel, GS.bike]
+	GS.money = 200
+	GS.fuel = 0.0
+	ok(GS.no_sale("xang_le") == "", "a dry tank can be topped up at the kerb")
+	var price := GS.price_of("xang_le")
+	ok(price > ceili(GS.stat("fill") * GS.BOTTLE), "dearer than at the pump: %d" % price)
+	GS.pay_meal("xang_le")
+	GS.finish_meal("xang_le")
+	ok(is_equal_approx(GS.fuel, GS.BOTTLE) and GS.money == 200 - price, "some petrol for some money")
+	GS.fuel = 0.95
+	ok(GS.no_sale("xang_le") != "", "no room in a full tank")
+	GS.money = was[0]
+	GS.fuel = was[1]
+	var w := Weather.new()
+	w.force("typhoon")
+	var most := 0.0
+	for i in 200:
+		most = maxf(most, w.gust(720.0, i * 0.3).length())
+	w.force("sunny")
+	ok(most > 0.8 and w.gust(720.0, 3.0).length() < 0.1, "a typhoon blows, a sunny day does not: %.2f" % most)
 
 ## A map survives being written and read, and one bad edit does not spoil the rest.
 func _editing() -> void:
@@ -587,6 +639,91 @@ func _lakes(g: RoadGraph, city: CityBuilder) -> void:
 			shut += 1
 	ok(shut == 0, "%d lakeside sellers cannot be reached" % shut)
 
+## Events, the late shift, special jobs, passengers and friends.
+func _calendar() -> void:
+	var g := GS.graph
+	for e in Calendar.EVENTS:
+		ok(Glyphs.ART.has(Calendar.EVENTS[e].icon), "an icon for " + e)
+	var seen := {}
+	for d in range(1, 31):
+		for e in Calendar.on(d):
+			seen[e] = true
+		ok(not Calendar.next(d).is_empty(), "something to look forward to on day %d" % d)
+	ok(seen.size() == Calendar.EVENTS.size(), "every event happens")
+	ok(Calendar.on(1).is_empty() and Calendar.on(36) == Calendar.on(6), "a quiet first day, and the months repeat")
+	GS.reset()
+	GS.start_day()
+	var plain: float = g.congestion(g.edges[g.locate(Vector2(-225, 320)).edge], 720.0, false)
+	GS.day = 6 # walking streets
+	GS.start_day()
+	var closed := g.edges.filter(func(e): return e.shut)
+	ok(closed.size() >= 2, "%d stretches closed to traffic" % closed.size())
+	for w in GS.offers:
+		for p in GS.offers[w]:
+			ok(not g.edges[p.edge].shut, "no parcel to a closed street")
+	var cut := 0
+	for w in CityData.WAREHOUSES: # everywhere can still be reached, round the closed roads
+		var reach := g.explore(g.locate(GS.poi(w.id).stop), 600.0, 0.95, false)
+		for a in GS.city.addresses.filter(func(q): return not g.edges[q.edge].shut and q.no % 17 == 0):
+			if not is_finite(g.path_to(reach, a).time):
+				cut += 1
+	ok(cut == 0, "%d addresses cut off by the walking streets" % cut)
+	var fees := []
+	for d in [1, 25]:
+		GS.day = d
+		GS.start_day()
+		fees.append(GS.fee_factor())
+		if d == 25:
+			ok(GS.offers.values()[0].size() == 6 + GS.level() + 3, "more to deliver before Tết")
+			ok(g.congestion(g.edges[g.locate(Vector2(-225, 320)).edge], 720.0, false) > plain, "and more traffic")
+			ok(GS.special_job().kind == "peach", "peach trees above all")
+	GS.day = 4
+	GS.start_day()
+	var road: RoadGraph.Edge = g.edges.filter(func(e): return e.party and e.type == CityData.AVENUE)[0]
+	ok(g.congestion(road, 1040.0, false) < g.congestion(road, 1140.0, false) - 0.3, "empty during the match, packed after it")
+	# special jobs and a passenger
+	for k in GS.JOBS:
+		var p := GS.special_job(k)
+		ok(p.kind == k and p.fee > 80 and p.due > GS.minute + p.direct and GS.has_job(p.from), "a %s to move for %d" % [k, p.fee])
+	GS.reset()
+	GS.start_day()
+	var a: Dictionary = GS.city.addresses[40]
+	GS.take_passenger("Lan", "careful", 0, a, 30, 5.0, 1.9)
+	var fare: Dictionary = GS.passenger()
+	ok(GS.used() == 0 and GS.route.size() == 1 and not GS.can_load(fare), "a passenger takes the seat, not the box")
+	fare.fun = 1.0
+	var money := GS.money
+	GS.deliver(fare)
+	var good := GS.money - money
+	GS.take_passenger("Lan", "careful", 0, a, 30, 5.0, 1.9)
+	GS.passenger().cond = 0.3
+	money = GS.money
+	GS.deliver(GS.passenger())
+	ok(good > 40 and GS.money - money < good, "a happy passenger tips (%d, shaken %d)" % [good, GS.money - money])
+	# the late shift
+	GS.befriend("Tuấn")
+	GS.close_day()
+	var day := GS.day
+	money = GS.money
+	GS.start_day(true)
+	ok(GS.minute == GS.NIGHT_START and GS.fee_factor() >= GS.NIGHT_PAY and GS.date() == day - 1, "the night shift pays more and belongs to the day before")
+	for w in GS.offers:
+		for p in GS.offers[w]:
+			ok(p.due > GS.minute + p.direct, "feasible at night: %s" % p.name)
+	GS.minute = 1530.0
+	var weary := GS.tired()
+	GS.perks.awake = GS.minute + 60.0
+	ok(weary > 0.5 and GS.tired() < 0.2, "coffee keeps you awake (%.2f, %.2f)" % [weary, GS.tired()])
+	GS.perks.awake = 0.0
+	GS.close_day()
+	ok(GS.day == day and GS.money == money, "no rent and no new day after it")
+	GS.reset()
+	ok(GS.load_game() and GS.slept_late and GS.friends.get("Tuấn", false), "friends and the short night are saved")
+	GS.start_day()
+	ok(GS.minute == GS.LATE_START and not GS.night, "and the next day starts late")
+	GS.reset()
+	GS.start_day()
+
 func _railway(g: RoadGraph, city: CityBuilder) -> void:
 	var rail := Train.new()
 	add_child(rail)
@@ -608,7 +745,7 @@ func _railway(g: RoadGraph, city: CityBuilder) -> void:
 	var clash := 0
 	var open := 0
 	var m := 420.0
-	while m < 1400.0:
+	while m < 1720.0:
 		rail.step(0.25, m, Vector2(900, 900))
 		var spans := []
 		for r in rail.runs:

@@ -6,6 +6,7 @@ var _bank := {}
 var _pool: Array[AudioStreamPlayer] = []
 var _engine: AudioStreamPlayer
 var _rain: AudioStreamPlayer
+var _wind: AudioStreamPlayer
 var muted := false
 var radio := Radio.new()
 var street: StreetNoise
@@ -36,6 +37,7 @@ func _ready() -> void:
 	_bank.siren = _make(0.62, func(t): return sin(TAU * t * (760.0 if t < 0.31 else 980.0)) * 0.24 * minf(1.0, (0.62 - t) * 14.0) * minf(1.0, t * 30.0))
 	_bank.yell = _make(0.42, func(t): return _saw(t * (230.0 - 130.0 * t) + sin(t * 40.0) * 0.12) * (0.55 + 0.45 * sin(TAU * t * 760.0)) * 0.34 * minf(1.0, t * 25.0) * minf(1.0, (0.42 - t) * 9.0) * (0.35 if t > 0.17 and t < 0.21 else 1.0))
 	_bank.cough = _make(0.2, func(t): return ((randf() - 0.5) * 0.6 + _saw(t * 48.0) * 0.4) * exp(-t * 16.0))
+	_bank.rev = _make(1.1, func(t): return (_saw(t * (120.0 + 170.0 * sin(PI * t / 1.1))) * 0.4 + _sq(t * (60.0 + 85.0 * sin(PI * t / 1.1))) * 0.25 + (randf() - 0.5) * 0.15) * 0.6 * sin(PI * t / 1.1))
 	_bank.train = _make(1.4, func(t): return (_sq(t * 311.0) + _sq(t * 370.0) + _sq(t * 466.0)) * 0.12 * minf(1.0, (1.4 - t) * 6.0) * minf(1.0, t * 12.0))
 	_bank.thunder = _make(2.2, func(t): return (sin(TAU * t * (46.0 - 8.0 * t)) * 0.5 + (randf() - 0.5) * 0.35 * exp(-t * 3.0)) * minf(1.0, t * 14.0) * exp(-t * 1.7) * (0.75 + 0.25 * sin(t * 23.0)))
 	_bank.rank = _make(0.8, func(t): return sin(TAU * t * [523.0, 659.0, 784.0, 1047.0][mini(3, int(t * 7.0))]) * 0.35 * minf(1.0, (0.8 - t) * 4.0))
@@ -47,6 +49,7 @@ func _ready() -> void:
 	_engine = _loop(_make(0.5, func(t): return (_saw(t * 56.0) * 0.5 + _sq(t * 112.0) * 0.18 + sin(TAU * t * 28.0) * 0.4) * 0.5, true))
 	_engine.bus = "City"
 	_rain = _loop(_noise_loop(2.0, 0.55))
+	_wind = _loop(_noise_loop(3.0, 0.06))
 
 func _sq(p: float) -> float:
 	return 1.0 if fposmod(p, 1.0) < 0.5 else -1.0
@@ -119,6 +122,12 @@ func ride(speed: float, throttle: float, rain: float, active: bool, idling := fa
 		_engine.pitch_scale = 1.5 + speed * 0.12
 		_engine.volume_db = lerpf(-34.0, -20.0, clampf(speed / 8.0, 0.0, 1.0)) if active else -80.0
 	_rain.volume_db = lerpf(-30.0, -13.0, rain) if rain > 0.02 else -80.0
+
+## Howls with every gust.
+func blow(strength: float) -> void:
+	if not muted:
+		_wind.pitch_scale = 0.7 + strength * 0.5
+		_wind.volume_db = lerpf(-26.0, -4.0, minf(1.0, strength)) if strength > 0.12 else -80.0
 
 func toggle_mute() -> bool:
 	AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))

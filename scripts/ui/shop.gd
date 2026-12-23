@@ -96,9 +96,8 @@ func _ride() -> void:
 
 func _draw() -> void:
 	fresh()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.06, 0.07, 0.1, 0.95))
-	text(Vector2(10, 4), "Garage", GOLD)
-	text_right(Vector2(size.x - 10, 4), "You have " + GS.cash(GS.money), GOLD if GS.money >= 0 else RED)
+	app_bar("Garage" if at_garage else "Garage and upgrades")
+	text_right(Vector2(size.x - 10, 3), "You have " + GS.cash(GS.money), GOLD if GS.money >= 0 else RED)
 	_list(Rect2(10, 22, 168, 186))
 	_card(Rect2(184, 22, size.x - 194, 186))
 	text(Vector2(10, 210), "YOU AND YOUR PHONE", DIM)

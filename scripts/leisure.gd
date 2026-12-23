@@ -37,6 +37,7 @@ var groups: Array[Group] = []
 var runners: Array[Runner] = []
 var player_pos := Vector2.INF
 var shown := 0
+var asleep := false              ## late at night only the pump staff are up
 var _mm: Array[MultiMesh] = []
 var _n: Array[int] = []
 var _time := 0.0
@@ -149,6 +150,8 @@ func step(dt: float) -> void:
 	_n.fill(0)
 	shown = 0
 	for w in runners:
+		if asleep:
+			break
 		var ring := w.r + Vector2.ONE * w.lane
 		w.a += w.speed * dt / maxf(4.0, (Vector2(-sin(w.a), cos(w.a)) * ring).length())
 		var u := Vector2(cos(w.a), sin(w.a))
@@ -159,7 +162,7 @@ func step(dt: float) -> void:
 		var bob := absf(sin(_time * absf(w.speed) * 3.2 + w.cloth * 9.0)) * (0.0 if w.look == 5 else 0.05 if w.look > 0 else 0.13)
 		_draw(w.look, _aside(p), bob, Basis(Vector3.UP, atan2(-d.x, -d.y)), w.paint if w.look == 5 else Color(0, 0, 0, w.cloth))
 	for g in groups:
-		if g.at.distance_squared_to(player_pos) > SIGHT * SIGHT:
+		if asleep and g.kind != "pumps" or g.at.distance_squared_to(player_pos) > SIGHT * SIGHT:
 			continue
 		var turn := atan2(g.out.x, g.out.y)
 		var side := Vector2(g.out.y, -g.out.x)

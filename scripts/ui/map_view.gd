@@ -101,8 +101,12 @@ func base(ui: PixelUI) -> void:
 	for i in range(bank.size() - 1, -1, -1):
 		river.append(Vector2(maxf(bank[i].x, 278.0), bank[i].y))
 	_area(ui, river, Color("5a4238"))
+	_area(ui, CityBuilder.points(CityData.FAR), Color("222c22"))
 	var g := GS.graph
 	var live := GS.live_traffic()
+	for e in g.streets: # walking streets
+		if e.shut:
+			seg(ui, e.pa, e.pb, Color("ff9ec4"), 5.0)
 	for t in 3:
 		for e in g.streets:
 			if e.type != t:
@@ -128,10 +132,21 @@ func base(ui: PixelUI) -> void:
 		for n in g.police:
 			if not shows(g.nodes[n]):
 				continue
-			var p := to_map(g.nodes[n]).floor()
-			ui.draw_rect(Rect2(p - Vector2(3, 3), Vector2(7, 7)), PixelUI.INK)
-			ui.draw_rect(Rect2(p - Vector2(2, 2), Vector2(5, 5)), Color("f3d34a"))
-			ui.draw_rect(Rect2(p - Vector2(0, 1), Vector2(1, 3)), PixelUI.INK)
+			ui.police_sign(to_map(g.nodes[n]))
+
+## People who want a ride and riders in trouble, as far as word of them reaches.
+func calls(ui: PixelUI, game: Node) -> void:
+	for w in game.fares.people:
+		if shows(w.spot.stop):
+			_pin(ui, w.spot.stop, "person")
+	for s in game.mates.stuck:
+		if shows(s.spot.stop):
+			_pin(ui, s.spot.stop, "help")
+
+func _pin(ui: PixelUI, p: Vector2, icon: String) -> void:
+	var c := to_map(p).floor()
+	ui.draw_rect(Rect2(c - Vector2(6, 6), Vector2(13, 13)), PixelUI.INK)
+	Glyphs.put(ui, icon, c - Vector2(4, 4))
 
 func path(ui: PixelUI, pts: PackedVector2Array, col: Color, w := 2.0) -> void:
 	for i in pts.size() - 1:
@@ -143,6 +158,8 @@ func poi(ui: PixelUI, p: Dictionary, bright := false) -> void:
 	if bright:
 		ui.draw_rect(Rect2(c - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
 	ui.place_badge(c, p.kind, col)
+	if p.kind == "warehouse" and GS.has_job(p.id):
+		Glyphs.put(ui, "star", c + Vector2(3, -11))
 
 ## Where to eat and drink, once the map is close enough to tell them apart.
 func sellers(ui: PixelUI) -> void:

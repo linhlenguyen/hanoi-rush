@@ -11,6 +11,7 @@ varying float base;
 varying vec3 ln;
 varying vec3 sz;
 varying flat vec4 cd;
+varying flat float cover;
 
 float h1(float n) { return fract(sin(n * 91.7) * 47453.5); }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
@@ -49,11 +50,12 @@ void vertex() {
 	ln = NORMAL;
 	sz = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 	cd = INSTANCE_CUSTOM;
+	cover = hides(MODEL_MATRIX);
 }
 
 void fragment() {
 	// the foot of the wall stays, so the plan of the block is still visible
-	if (w.y - base > 0.9 && in_bubble(w, FRAGCOORD.xy, 0.5)) discard;
+	if (w.y - base > 0.9 && in_bubble(w, FRAGCOORD.xy, 0.5, iso_bubble, cover)) discard;
 	float style = floor(cd.a);
 	float seed = fract(cd.a) * 97.0;
 	vec3 wall = lin(cd.rgb);

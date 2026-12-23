@@ -114,13 +114,16 @@ func build(g: RoadGraph) -> void:
 	_b.drum = Batch.new(Models.get_mesh("drum"), pm, 900.0)
 	_b.cone = Batch.new(Models.get_mesh("cone"), pm, 900.0)
 	_b.dome = Batch.new(Models.get_mesh("dome"), pm, 500.0)
-	_b.tree = Batch.new(Models.get_mesh("tree"), pm, 260.0)
-	_b.willow = Batch.new(Models.get_mesh("palm"), pm, 220.0)
+	_b.tree = Batch.new(Models.get_mesh("tree"), Models.leaf_material(), 260.0)
+	_b.willow = Batch.new(Models.get_mesh("palm"), Models.leaf_material(), 220.0)
 	_b.parked = Batch.new(Models.get_mesh("parked"), pm, 110.0)
 	for k in ["folk", "folk_hat", "guard", "bench", "angler", "net", "chess", "gym", "speaker"]:
 		_b[k] = Batch.new(Models.get_mesh({"folk": "person", "folk_hat": "hat"}.get(k, k)), pm, 130.0)
 	_b.signal = Batch.new(cube, Models.solid_material(), 230.0) # never see-through
 	_b.stools = Batch.new(Models.get_mesh("stools"), pm, 100.0)
+	for k in ["farmer", "buffalo", "hen", "egret"]:
+		_b[k] = Batch.new(Models.get_mesh(k), pm, 150.0, false)
+	_b.rice = Batch.new(Models.get_mesh("rice"), pm, 130.0, false)
 	_b.vendor = Batch.new(Models.get_mesh("vendor"), pm, 110.0)
 	for k in STALLS:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 120.0)
@@ -128,7 +131,7 @@ func build(g: RoadGraph) -> void:
 	vapour.shader = load("res://shaders/steam.gdshader")
 	_b.steam = Batch.new(Models.steam(), vapour, 90.0, false)
 	_b.sampan = Batch.new(Models.get_mesh("sampan"), pm, 320.0)
-	_b.banana = Batch.new(Models.get_mesh("banana"), pm, 200.0)
+	_b.banana = Batch.new(Models.get_mesh("banana"), Models.leaf_material(), 200.0)
 	_b.lantern = Batch.new(Models.get_mesh("lantern"), pm, 110.0, false)
 	var q := QuadMesh.new()
 	_b.sign = Batch.new(q, _sign_mat, 150.0, false)
@@ -151,6 +154,8 @@ func build(g: RoadGraph) -> void:
 	_infill()
 	_reseed("river")
 	Riverside.infill(self)
+	_reseed("far bank")
+	FarBank.infill(self)
 	for e in graph.streets:
 		_reseed("furniture", e.pa.round(), e.name)
 		_furniture(e)
@@ -158,7 +163,8 @@ func build(g: RoadGraph) -> void:
 	_street_signs()
 	_signals()
 	for e in graph.decks:
-		Flyover.build(self, e)
+		if not e.bridge:
+			Flyover.build(self, e)
 	for k in _b:
 		_b[k].commit(self)
 	_make_atlas()
@@ -297,6 +303,16 @@ func open_roads(ids: PackedInt32Array, at_once := false) -> void:
 	if at_once:
 		ease_cut(99.0)
 
+## How high the thing behind a collision box reaches as drawn right now.
+var _house_at := {}
+func top_of(id: int) -> float:
+	if _house_at.is_empty():
+		for i in _houses.size():
+			_house_at[Vector2i((_houses[i][0] * 10.0).round())] = i
+	var c := solid.c[id]
+	var i: int = _house_at.get(Vector2i((c * 10.0).round()), -1)
+	return height_shown(i) + _houses[i][5] if i >= 0 else solid.height[id] + Terrain.h(c)
+
 func height_shown(house: int) -> float:
 	return _shown.get(house, _houses[house][4])
 
@@ -311,7 +327,7 @@ func ease_cut(dt: float) -> void:
 
 const MAP_X := 690
 const MAP_Y := 600
-const MAP_W := 1050
+const MAP_W := 1490
 const MAP_H := 1190
 const LOWEST := 1.6
 
@@ -423,13 +439,13 @@ func _roads() -> void:
 	for t in 3:
 		for e in graph.streets:
 			if e.type == t:
-				_strip(k, e, -e.half, e.half, 0.0, e.length, 0.024 + 0.008 * t, dirt if Riverside.here(e) else tone[t])
+				_strip(k, e, -e.half, e.half, 0.0, e.length, 0.024 + 0.008 * t, dirt if Riverside.here(e) or FarBank.lane(e) else tone[t])
 		for n in graph.nodes.size():
 			var best := 0
 			for ei in graph.node_edges[n]:
 				best = maxi(best, graph.edges[ei].type)
 			if best == t:
-				_disc(k, n, 0.0, 0.024 + 0.008 * t, dirt if Riverside.here(graph.edges[graph.node_edges[n][0]]) else tone[t])
+				_disc(k, n, 0.0, 0.024 + 0.008 * t, dirt if Riverside.here(graph.edges[graph.node_edges[n][0]]) or best == 0 and graph.nodes[n].x > FarBank.EDGE else tone[t])
 	var paint := Color("d9d6c8")
 	for e in graph.streets:
 		var s0 := graph.node_trim[e.a] + 3.6
@@ -627,11 +643,15 @@ const MIX := [
 	[6, 0.30, 0, 0.26, 8, 0.20, 1, 0.08, 4, 0.08, 9, 0.08],
 	[0, 0.36, 6, 0.24, 8, 0.18, 7, 0.06, 4, 0.12, 9, 0.04],
 	[7, 1.0], # Phúc Tân builds its own shacks, see riverside.gd
+	[0, 1.0], # and so do the villages, see far_bank.gd
 ]
 
 func _frontage(e: RoadGraph.Edge, side: int) -> void:
 	if Riverside.here(e):
 		Riverside.frontage(self, e, side)
+		return
+	if FarBank.here(e):
+		FarBank.frontage(self, e, side)
 		return
 	var out := -e.right * side      # house front looks back at the road
 	var line: float = e.half + RoadGraph.WALK[e.type]
@@ -909,7 +929,7 @@ func _inside(p: Vector2) -> bool:
 ## Street trade: [half length, half depth, height] of each stall.
 const STALLS := {"tra_da": [1.25, 0.8, 1.2], "banh_mi": [0.85, 0.5, 1.4],
 	"banh_mi_stand": [1.35, 0.8, 1.4], "cafe": [2.3, 0.8, 1.2], "pho": [2.1, 0.8, 1.2], "fruit_cart": [0.85, 0.5, 1.3],
-	"sua_xe": [1.5, 0.8, 1.2], "baskets": [0.95, 0.4, 0.6], "flower_bike": [0.9, 0.5, 1.2], "balloons": [0.25, 0.25, 1.2],
+	"sua_xe": [1.5, 0.8, 1.2], "xang_le": [1.1, 0.7, 1.2], "baskets": [0.95, 0.4, 0.6], "flower_bike": [0.9, 0.5, 1.2], "balloons": [0.25, 0.25, 1.2],
 	"alley_cafe": [1.8, 0.36, 1.2], "alley_food": [1.8, 0.36, 1.2], "alley_banh_mi": [0.85, 0.3, 1.4], "alley_table": [0.85, 0.34, 1.2]}
 ## What lines the alleys, as [kind, share, ...]. All of it keeps within 0.75 m of the wall.
 const ALLEY_TRADE := ["alley_cafe", 0.32, "alley_food", 0.24, "alley_table", 0.2, "alley_banh_mi", 0.1, "baskets", 0.14]
@@ -919,7 +939,9 @@ const BOARDS := {"cafe": ["CÀ PHÊ", "CÀ PHÊ TRỨNG", "NÂU ĐÁ"], "pho": [
 	"alley_cafe": ["CÀ PHÊ", "CÀ PHÊ TRỨNG", "TRÀ CHANH"], "alley_food": ["BÚN CHẢ", "BÚN ĐẬU", "NEM RÁN"], "alley_banh_mi": ["BÁNH MÌ"],
 	"banh_mi_stand": ["BÁNH MÌ", "BÁNH MÌ PATÊ", "BÁNH MÌ TRỨNG"]}
 const FIXER_GAP := 105.0               ## metres between pavement mechanics
+const GAS_GAP := 150.0                 ## metres between petrol sellers
 var _fixers: Array = []
+var _gas: Array = []
 const PAVEMENT_GAP := 120.0            ## metres between badminton courts on the pavement
 var _pavement_courts: Array = []
 const TARPS := ["2c6bb0", "2c6bb0", "2f8a55", "d9622b"]
@@ -960,6 +982,9 @@ func _put_stall(p: Vector2, dir: Vector2, out: Vector2, kind: String, edge: int)
 			var line: String = ["SỬA XE", "SỬA XE", "VÁ XĂM", "BƠM VÁ"][rng.randi() % 4]
 			for f in [1.0, -1.0]:
 				_sign(line, p + facing_side(out) * 1.35 + out * 0.3 + dir * 0.05 * f, 1.55, 1.0, 0.42, dir * f)
+		"xang_le":
+			for f in [1.0, -1.0]:
+				_sign("XĂNG", p + dir * 0.03 * f - out * 0.3 + facing_side(out) * -0.35, 1.72, 0.9, 0.36, dir * f)
 		"banh_mi":
 			_sign("BÁNH MÌ", p + out * 0.42, 0.63, 1.35, 0.4, out)
 		"alley_cafe", "alley_food", "alley_banh_mi":
@@ -992,7 +1017,7 @@ var _marks: Array = []
 func seller_marks() -> Array:
 	if _marks.is_empty():
 		var taken := {}
-		for s in stall_spots.filter(func(q): return q[2] == "sua_xe") + stall_spots: # mechanics first
+		for s in stall_spots.filter(func(q): return q[2] in ["sua_xe", "xang_le"]) + stall_spots: # mechanics first
 			if not GS.MENU.has(s[2]) or graph.edges[s[3]].type == CityData.ALLEY:
 				continue
 			var c := Vector2i((s[0] / 26.0).floor())
@@ -1077,6 +1102,9 @@ func _stall_fits(e: RoadGraph.Edge, s: float, side: int, half: float, end: float
 const LAKESIDE := ["Thanh Niên", "Đinh Tiên Hoàng", "Lê Thái Tổ", "Lạc Long Quân", "Tạ Quang Bửu"]
 
 func _furniture(e: RoadGraph.Edge) -> void:
+	if FarBank.lane(e):
+		FarBank.furniture(self, e)
+		return
 	var district := CityData.district_of((e.pa + e.pb) * 0.5)
 	for side in [-1, 1]:
 		var out: Vector2 = -e.right * side
@@ -1125,6 +1153,11 @@ func _furniture(e: RoadGraph.Edge) -> void:
 				_stall(e, s + STALLS.sua_xe[0], side, "sua_xe")
 				_fixers.append(p)
 				s += STALLS.sua_xe[0] * 2.0 + rng.randf_range(1.6, 4.0)
+				continue
+			if _stall_fits(e, s, side, STALLS.xang_le[0], end) and _gas.all(func(q): return q.distance_to(p) > GAS_GAP) and pois.all(func(q): return q.kind != "fuel" or q.stop.distance_to(p) > GAS_GAP * 0.6):
+				_stall(e, s + STALLS.xang_le[0], side, "xang_le")
+				_gas.append(p)
+				s += STALLS.xang_le[0] * 2.0 + rng.randf_range(1.6, 4.0)
 				continue
 			if e.type == CityData.AVENUE and _pavement_courts.all(func(q): return q.distance_to(p) > PAVEMENT_GAP) and _stall_fits(e, s, side, 4.6, end):
 				var mid := e.at(s + 4.6, (e.half + 1.72) * side)
@@ -1647,6 +1680,7 @@ func _buildings() -> void:
 	_reseed("scenery")
 	Landmarks.scenery(self)
 	Riverside.build(self)
+	FarBank.build(self)
 	for i in CityData.BUILDINGS.size():
 		if not left_out.buildings.has(i):
 			var b: Dictionary = CityData.BUILDINGS[i]
@@ -1822,8 +1856,8 @@ func _river() -> void:
 		var side := 1 if e.right.dot((e.pa + e.pb) * 0.5 - Vector2(-150, 0)) > 0.0 else -1
 		var lat: float = e.half + RoadGraph.WALK[e.type] + 0.5
 		# the wall stops short of the gates into Phúc Tân
-		var s0 := 2.7 if Riverside.gate_road(graph, e.a) else -1.0
-		var s1 := e.length - (2.7 if Riverside.gate_road(graph, e.b) else -1.0)
+		var s0 := _wall_gap(e.a)
+		var s1 := e.length - _wall_gap(e.b)
 		var mid := e.at((s0 + s1) * 0.5, lat * side)
 		_reserved.add(mid, e.dir, Vector2((s1 - s0) * 0.5, 1.0 if e.name == "Trần Quang Khải" else 14.0))
 		solid.add(mid, e.dir, Vector2((s1 - s0) * 0.5, 0.5), 3.0)
@@ -1833,9 +1867,8 @@ func _river() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(420, 2400)
 	_water(pm, Vector3(488, -0.6, 0), Color("9c6446"))
-	landmark(Vector2(660, 0), 1.0, Vector3(20, 6, 2400), Vector2.DOWN, Color("5f7d4c"))
 	var steel := Color("6e5a4e")
-	for i in 11:
+	for i in 6:
 		var x := 285.0 + i * 38.0
 		landmark(Vector2(x, -232), 2.0, Vector3(3, 9, 7), Vector2.DOWN, Color("9b927f"))
 		landmark(Vector2(x + 19, -232), 6.6, Vector3(38, 0.7, 7), Vector2.DOWN, steel)
@@ -1851,6 +1884,13 @@ func _river() -> void:
 	for i in bank.size() - 1:
 		bend.quad(v3(bank[i]), v3(bank[i + 1]), v3(Vector2(bank[i + 1].x, -1100)), v3(Vector2(bank[i].x, -1100)), Vector3.UP, Color.WHITE)
 	_water(bend.build(), Vector3(0, 0.03, 0), Color("9c6446"))
+
+## How far from a junction the dyke wall starts: room for a gate, or for a bridge.
+func _wall_gap(n: int) -> float:
+	for ei in graph.node_edges[n]:
+		if graph.feet.has(graph.edges[ei].other(n)) and graph.edges[ei].type == CityData.STREET:
+			return 5.4
+	return 2.7 if Riverside.gate_road(graph, n) else -1.0
 
 func _gate() -> void:
 	# O Quan Chuong, the last old city gate, straddles Hang Chieu.

@@ -10,6 +10,10 @@ const MIN_PER_SEC := 1.0           ## game minutes per real second
 const SHIFT_START := 420.0         ## 07:00
 const SHIFT_END := 1140.0          ## 19:00
 const OVERTIME := 60.0
+const NIGHT_START := 1260.0        ## 21:00
+const NIGHT_END := 1560.0          ## 02:00
+const LATE_START := 540.0          ## 09:00, the morning after a night shift
+const NIGHT_PAY := 1.5
 const RENT := 60
 const GOAL := 6000                 ## thousand dong
 
@@ -28,7 +32,15 @@ const KINDS := {
 	"ceramic":     {"slots": [2, 3], "kg": [4, 9], "fee": 42, "k": 2.4, "slack": [100, 190], "frag": 1.0, "lvl": 1, "tag": "FRAGILE", "col": "7fb7e8", "names": ["Bát Tràng vase", "Tea set", "Altar bowls"]},
 	"electronics": {"slots": [2, 4], "kg": [2, 8], "fee": 62, "k": 2.0, "slack": [80, 150], "frag": 0.8, "lvl": 2, "tag": "FRAGILE", "col": "8f8cf0", "names": ["Laptop", "Game console", "Camera kit", "Monitor"]},
 	"gift":        {"slots": [1, 2], "kg": [1, 2], "fee": 85, "k": 1.45, "slack": [42, 75], "frag": 0.5, "lvl": 3, "tag": "VIP", "col": "ffd24a", "names": ["Gold ring", "Aged whisky", "Jade pendant"]},
+	# the odd ones: special jobs, a festival order, and a passenger. rule: what they cannot stand
+	"cake":        {"slots": [4, 4], "kg": [5, 8], "fee": 105, "k": 2.4, "slack": [170, 260], "frag": 1.2, "lvl": 0, "tag": "SPECIAL", "col": "ffc4dc", "names": ["Wedding cake"], "special": true, "rule": "gentle bends"},
+	"fish":        {"slots": [3, 3], "kg": [9, 14], "fee": 85, "k": 2.2, "slack": [150, 230], "frag": 0.7, "lvl": 0, "tag": "SPECIAL", "col": "6fd0e8", "names": ["Live carp", "Goldfish tank"], "special": true, "rule": "brake softly"},
+	"peach":       {"slots": [5, 5], "kg": [10, 15], "fee": 100, "k": 2.6, "slack": [170, 260], "frag": 0.6, "lvl": 0, "tag": "SPECIAL", "col": "ff8fb8", "names": ["Peach tree"], "special": true, "rule": "under 36 km/h", "wide": 0.72},
+	"fridge":      {"slots": [10, 10], "kg": [48, 60], "fee": 170, "k": 2.8, "slack": [180, 280], "frag": 0.3, "lvl": 1, "tag": "SPECIAL", "col": "e4ebee", "names": ["Family fridge"], "special": true, "rule": "slow in bends", "wide": 0.86},
+	"mooncake":    {"slots": [1, 2], "kg": [1, 3], "fee": 44, "k": 1.9, "slack": [80, 150], "frag": 0.4, "lvl": 0, "tag": "MOONCAKE", "col": "e8b04a", "names": ["Mooncake box", "Mooncake gift set"], "special": true},
+	"fare":        {"slots": [0, 0], "kg": [18, 28], "fee": 12, "k": 1.9, "slack": [0, 0], "frag": 0.7, "lvl": 0, "tag": "RIDER", "col": "56c8ff", "names": ["Passenger"], "special": true},
 }
+const JOBS := ["cake", "fish", "peach", "fridge"]   ## turn up at a depot now and then, one at a time
 
 const LEVELS := [[0, "Rookie"], [15, "Regular"], [45, "Pro"], [90, "Street Ace"], [160, "Hanoi Legend"]]
 
@@ -99,6 +111,7 @@ const MENU := {
 	"alley_banh_mi": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
 	"tra_da":        {"name": "Trà đá", "price": 4, "takes": 2.0, "gives": "awake", "lasts": 40.0},
 	"sua_xe":        {"name": "Sửa xe", "price": 25, "takes": 10.0, "gives": "fix", "lasts": 0.0}, # not food: patches the bike
+	"xang_le":       {"name": "Xăng lẻ", "price": 0, "takes": 3.0, "gives": "gas", "lasts": 0.0}, # petrol by the bottle, see price_of
 }
 const PATCH := 0.2             ## what a pavement mechanic puts back
 const PATCH_UP_TO := 0.6       ## and as good as they can get it; the rest takes a garage
@@ -120,6 +133,10 @@ var weather := Weather.new()
 var raining: bool:                 ## enough to raise fees
 	get: return weather.rain(minute) > 0.3
 var won := false
+var night := false                 ## on the late shift
+var slept_late := false            ## worked last night, so today starts later
+var events: Array = []             ## what is on today, see Calendar
+var friends := {}                  ## riders you have helped -> whether they still owe you
 
 var perks := {"full": 0.0, "awake": 0.0}  ## clock time each one wears off
 var cargo: Array = []              ## parcels on the bike
@@ -132,6 +149,7 @@ var city: CityBuilder
 var rng := RandomNumberGenerator.new()
 var _next_id := 1
 var _restock_at := 0.0
+var _jobs_at: Array = []             ## clock times the special jobs come in
 var running := false
 var saving := true                 ## tests switch this off
 
@@ -144,6 +162,10 @@ func reset() -> void:
 	rating = 4.5
 	delivered_total = 0
 	won = false
+	night = false
+	slept_late = false
+	events = []
+	friends = {}
 	fuel = 1.0
 	condition = 1.0
 	refund = 0
@@ -219,6 +241,7 @@ func girth() -> float:
 	for p in cargo:
 		if p.get("kind", "") == "bulky":
 			w = maxf(w, 0.32 + 0.1 * p.slots)
+		w = maxf(w, KINDS.get(p.get("kind", ""), {}).get("wide", 0.0))
 	return w
 
 func top_speed() -> float:
@@ -236,23 +259,37 @@ func balance() -> float:
 	return 7.2 + 1.7 * up.reflex + (2.0 if has_perk("full") else 0.0)
 
 ## Why a stall will not serve you, or "" when it will.
+const BOTTLE := 0.3                ## share of the tank a street seller pours in
+const BOTTLE_DEAR := 1.7           ## and how much more it costs than at the pump
+
+func price_of(kind: String) -> int:
+	return ceili(stat("fill") * BOTTLE * BOTTLE_DEAR) if MENU[kind].gives == "gas" else int(MENU[kind].price)
+
 func no_sale(kind: String) -> String:
 	var m: Dictionary = MENU[kind]
 	if m.gives == "fix":
 		if condition > PATCH_UP_TO - 0.02:
 			return "%s: %s" % [m.name, "your bike is fine" if condition > 0.85 else "too small a job, try a garage"]
+	elif m.gives == "gas":
+		if electric():
+			return "%s: no use, your bike is electric" % m.name
+		if fuel > 1.0 - BOTTLE:
+			return "%s: your tank is full enough" % m.name
 	elif perks[m.gives] - minute > m.lasts * 0.6: # it would add little, so save the money
 		return "%s: still %s until %s" % [m.name, m.gives, clock_text(perks[m.gives])]
-	if money < m.price:
-		return "%s costs %s" % [m.name, cash(m.price)]
+	if money < price_of(kind):
+		return "%s costs %s" % [m.name, cash(price_of(kind))]
 	return ""
 
 func pay_meal(kind: String) -> void:
-	money -= MENU[kind].price
+	var price := price_of(kind)
+	money -= price
 	if MENU[kind].gives == "fix":
-		day_log.repair += MENU[kind].price
+		day_log.repair += price
+	elif MENU[kind].gives == "gas":
+		day_log.fuel += price
 	else:
-		day_log.food += MENU[kind].price
+		day_log.food += price
 
 func finish_meal(kind: String) -> void:
 	var m: Dictionary = MENU[kind]
@@ -261,11 +298,27 @@ func finish_meal(kind: String) -> void:
 		condition = maxf(condition, minf(PATCH_UP_TO, condition + PATCH))
 		toast.emit("Patched up: bike +%d%%, now %d%%" % [roundi((condition - before) * 100.0), roundi(condition * 100.0)], GOOD)
 		return
+	if m.gives == "gas":
+		fuel = minf(1.0, fuel + BOTTLE)
+		toast.emit("A few bottles in the tank: %d%%" % roundi(fuel * 100.0), GOOD)
+		return
 	perks[m.gives] = maxf(perks[m.gives], minute + m.lasts)
 	toast.emit("%s: %s until %s" % [m.name, PERKS[m.gives], clock_text(perks[m.gives])], GOOD)
 
 func shift_end() -> float:
-	return SHIFT_END + up.stamina * 40.0
+	return NIGHT_END + up.stamina * 15.0 if night else SHIFT_END + up.stamina * 40.0
+
+## The day this shift belongs to: the summary has already moved on when the night begins.
+func date() -> int:
+	return day - 1 if night else day
+
+## 0 wide awake, 1 dropping off: only late on the night shift, and coffee keeps it away.
+func tired() -> float:
+	return smoothstep(1350.0, 1570.0, minute) * (0.15 if has_perk("awake") else 1.0) if night else 0.0
+
+## What the hour, the weather and the calendar add to every fee.
+func fee_factor() -> float:
+	return (1.0 + 0.4 * weather.rain(minute) if raining else 1.0) * (NIGHT_PAY if night else 1.0) * (1.3 if "rush" in events else 1.0)
 
 func live_traffic() -> bool:
 	return up.phone >= 1
@@ -302,23 +355,28 @@ static func cash(k: int) -> String:
 	return ("-" if k < 0 else "") + s + out + "k"
 
 # ------------------------------------------------------------- the day
-func start_day() -> void:
-	rng.seed = hash("hanoi%d" % day) + delivered_total
-	minute = SHIFT_START
+func start_day(late_shift := false) -> void:
+	night = late_shift
+	rng.seed = hash("hanoi%d" % date()) + delivered_total + (77 if night else 0)
+	minute = NIGHT_START if night else (LATE_START if slept_late else SHIFT_START)
+	slept_late = false
+	events = Calendar.on(date())
 	cargo.clear()
 	route.clear()
 	offers.clear()
 	streak = 0
 	for k in perks:
 		perks[k] = 0.0
-	weather.roll(day)
+	weather.roll(date())
 	graph.roll_day(rng)
+	graph.set_events(events)
 	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0}
 	for w in CityData.WAREHOUSES:
 		offers[w.id] = []
 		for i in _stock_size():
 			_restock_one(w)
 	_restock_at = minute + 8.0
+	_jobs_at = [minute + 25.0] if night else [minute + 25.0, minute + 210.0, minute + 400.0]
 	running = true
 	cargo_changed.emit()
 	route_changed.emit()
@@ -327,7 +385,7 @@ func start_day() -> void:
 		refund = 0
 
 func _stock_size() -> int:
-	return 6 + level()
+	return 6 + level() + (3 if "rush" in events else 0)
 
 func tick(delta: float) -> void:
 	if not running:
@@ -339,6 +397,9 @@ func advance(minutes: float) -> void:
 	if minute >= _restock_at:
 		_restock_at = minute + 8.0
 		_restock()
+	if _jobs_at.size() and minute >= _jobs_at[0]:
+		_jobs_at.pop_front()
+		special_job()
 	var end := shift_end()
 	if minute >= end + OVERTIME or (minute >= end and cargo.is_empty()):
 		running = false
@@ -362,7 +423,63 @@ func _restock_one(w: Dictionary) -> void:
 			pool.append(g)
 	if pool.is_empty():
 		pool = ["parcel"]
+	if "midautumn" in events and rng.randf() < 0.35:
+		pool = ["mooncake"]
+	elif night and rng.randf() < 0.45 or minute > Calendar.KICK_OFF and "football" in events and rng.randf() < 0.4: # hungry people
+		pool = ["food"]
 	offers[w.id].append(make_parcel(pool[rng.randi() % pool.size()], w))
+
+## An odd, well-paid thing to move turns up at one of the depots.
+func special_job(kind := "") -> Dictionary:
+	var pool := JOBS.filter(func(k): return KINDS[k].slots[1] <= capacity() and KINDS[k].lvl <= level() and (k != "peach" or "rush" in events or rng.randf() < 0.4))
+	if "rush" in events and "peach" in pool:
+		pool = ["peach"]
+	if kind == "":
+		kind = pool[rng.randi() % pool.size()] if pool.size() else ""
+	if kind == "":
+		return {}
+	var w: Dictionary = CityData.WAREHOUSES[rng.randi() % CityData.WAREHOUSES.size()]
+	var p := make_parcel(kind, w)
+	offers[w.id].append(p)
+	toast.emit("Special job at %s: %s, %s" % [w.name, p.name.to_lower(), cash(p.fee)], INFO)
+	return p
+
+func has_job(wid: String) -> bool:
+	return offers.get(wid, []).any(func(p): return p.kind in JOBS)
+
+## Whoever is on the back seat, or {}.
+func passenger() -> Dictionary:
+	for p in cargo:
+		if p.get("kind", "") == "fare":
+			return p
+	return {}
+
+func take_passenger(who: String, temper: String, look: int, to: Dictionary, fee: int, direct: float, rush: float) -> void:
+	_next_id += 1
+	var spare := direct * (rush - 1.0) + 9.0
+	var p := {"id": _next_id, "kind": "fare", "name": who, "slots": 0, "kg": rng.randf_range(KINDS.fare.kg[0], KINDS.fare.kg[1]), # they lean with you, so they count for less than they weigh
+		"fee": fee, "due": minute + direct + spare, "spare": spare, "direct": direct, "frag": KINDS.fare.frag, "cond": 1.0, "from": "", "edge": to.edge, "s": to.s, "stop": to.stop,
+		"door": to.door, "out": to.out, "label": to.label, "district": to.district, "temper": temper, "look": look, "fun": 0.0}
+	cargo.append(p)
+	route.push_front({"pkg": p.id}) # nobody likes a detour, but you may still move them down
+	cargo_changed.emit()
+	route_changed.emit()
+
+## They have had enough and walk.
+func lose_passenger(p: Dictionary) -> void:
+	cargo.erase(p)
+	_drop_stop({"pkg": p.id})
+	streak = 0
+	day_log.failed += 1
+	rating = lerpf(rating, 1.0, 0.06)
+	cargo_changed.emit()
+	toast.emit("%s got off and won't pay" % p.name, BAD)
+
+func befriend(who: String) -> void:
+	var known := friends.has(who)
+	friends[who] = true
+	rating = minf(5.0, rating + 0.03)
+	toast.emit("%s owes you one%s" % [who, " again" if known else ": a friend on the road"], GOOD)
 
 func poi(id: String) -> Dictionary:
 	for p in city.pois:
@@ -392,18 +509,24 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 	var fav: int = pool[hash([int(minute / 90.0), w.id, day]) % pool.size()].district
 	for i in 12:
 		addr = pool[rng.randi() % pool.size()]
+		if graph.edges[addr.edge].shut:
+			continue
 		if addr.district == fav or rng.randf() < 0.35:
 			break
+	while graph.edges[addr.edge].shut: # nobody can be reached on a walking street
+		addr = pool[rng.randi() % pool.size()]
 	if not _depot_times.has(w.id): # an average day without hotspots, so it never changes
 		graph.weather = null
+		graph.ordinary = true
 		_depot_times[w.id] = graph.explore({"edge": from.edge, "s": from.s}, 720.0, 0.9, false)
 		graph.weather = weather
+		graph.ordinary = false
 	var secs := graph.time_to(_depot_times[w.id], addr)
 	var direct := secs * MIN_PER_SEC
 	var metres := secs * 7.5
 	var slots := rng.randi_range(k.slots[0], k.slots[1])
 	var fee: float = k.fee + metres * 0.036 * (1.0 + k.fee / 60.0) + (slots - k.slots[0]) * 6
-	fee *= rng.randf_range(0.9, 1.15) * (1.0 + 0.4 * weather.rain(minute) if raining else 1.0)
+	fee *= rng.randf_range(0.9, 1.15) * fee_factor()
 	var due: float = minute + direct * k.k + rng.randf_range(k.slack[0], k.slack[1])
 	due += 20.0 * weather.water(minute + 30.0) # customers know the streets are under water
 	due = minf(due, maxf(shift_end() - 5.0, minute + direct * 1.4 + 10.0))
@@ -415,7 +538,7 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 
 # ------------------------------------------------------------- cargo + route
 func can_load(p: Dictionary) -> bool:
-	return used() + p.slots <= capacity()
+	return used() + p.slots <= capacity() and (p.kind != "fare" or passenger().is_empty())
 
 func load_parcel(wid: String, p: Dictionary) -> bool:
 	if not can_load(p):
@@ -575,6 +698,10 @@ func deliver(p: Dictionary) -> Dictionary:
 		day_log.late += 1
 	else:
 		tip = fee * (0.08 * up.service + (0.1 if has_perk("full") else 0.0) + minf(0.05 * (streak - 1), 0.4) + maxf(0.0, rating - 4.0) * 0.12)
+	if p.kind == "fare":
+		tip += p.fee * 0.45 * p.fun * p.cond
+	if "tet" in events: # lì xì
+		tip += 15.0
 	stars = maxf(1.0, stars - (1.0 - p.cond) * 3.0)
 	rating = lerpf(rating, stars, 0.09)
 	var before := level()
@@ -588,7 +715,9 @@ func deliver(p: Dictionary) -> Dictionary:
 	_drop_stop({"pkg": p.id})
 	cargo_changed.emit()
 	var gain := int(round(fee)) + int(round(tip))
-	if late > 0.0:
+	if p.kind == "fare":
+		toast.emit("+%s  %s %s" % [cash(gain), p.name, "loved the ride" if p.cond > 0.8 and p.fun > 0.7 else ("was late" if late > 0.0 else ("is fine" if p.cond > 0.6 else "is shaken"))], GOOD if late <= 0.0 and p.cond > 0.6 else BAD)
+	elif late > 0.0:
 		toast.emit("+%s  late by %d min" % [cash(gain), ceili(late)], BAD)
 	else:
 		toast.emit("+%s  on time%s" % [cash(gain), "  streak x%d" % streak if streak > 1 else ""], GOOD)
@@ -725,9 +854,14 @@ func close_day() -> Dictionary:
 		rating = lerpf(rating, 1.0, 0.09)
 	cargo.clear()
 	route.clear()
-	day_log.rent = RENT
-	_charge(RENT)
-	day += 1
+	day_log.night = night
+	if night: # the room is paid for; the price is a shorter morning
+		slept_late = true
+		day_log.rent = 0
+	else:
+		day_log.rent = RENT
+		_charge(RENT)
+		day += 1
 	fuel = maxf(fuel, 0.5)
 	condition = maxf(condition, 0.5)
 	save_game()
@@ -740,7 +874,8 @@ func save_game() -> void:
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"v": 2, "money": money, "day": day, "rating": rating, "total": delivered_total,
-			"up": up, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won}))
+			"up": up, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
+			"friends": friends, "slept_late": slept_late}))
 
 func has_save() -> bool:
 	return FileAccess.file_exists(save_path)
@@ -759,6 +894,9 @@ func load_game() -> bool:
 	fuel = float(d.fuel)
 	condition = float(d.condition)
 	won = bool(d.won)
+	slept_late = bool(d.get("slept_late", false))
+	for who in d.get("friends", {}):
+		friends[who] = bool(d.friends[who])
 	for k in d.up:
 		if up.has(k):
 			up[k] = clampi(int(d.up[k]), 0, UPGRADES[k].cost.size())

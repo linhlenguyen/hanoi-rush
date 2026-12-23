@@ -2,23 +2,25 @@ class_name Weather extends RefCounted
 ## One day of weather, worked out in advance: everything is a function of the
 ## clock, so the forecast and the route planner can look ahead.
 
-## How hard it rains, how grey the sky is and how thick the haze.
+## How hard it rains, how grey the sky is, how thick the haze and how strong the wind.
 const KINDS := {
-	"sunny":   {"name": "Sunny", "rain": 0.0, "grey": 0.0, "fog": 0.0},
-	"cloudy":  {"name": "Cloudy", "rain": 0.0, "grey": 0.55, "fog": 0.1},
-	"fog":     {"name": "Fog", "rain": 0.0, "grey": 0.6, "fog": 1.0},
-	"drizzle": {"name": "Drizzle", "rain": 0.25, "grey": 0.6, "fog": 0.35},
-	"rain":    {"name": "Rain", "rain": 0.65, "grey": 0.8, "fog": 0.2},
-	"storm":   {"name": "Storm", "rain": 1.0, "grey": 1.0, "fog": 0.3},
+	"sunny":   {"name": "Sunny", "rain": 0.0, "grey": 0.0, "fog": 0.0, "wind": 0.06},
+	"cloudy":  {"name": "Cloudy", "rain": 0.0, "grey": 0.55, "fog": 0.1, "wind": 0.14},
+	"fog":     {"name": "Fog", "rain": 0.0, "grey": 0.6, "fog": 1.0, "wind": 0.0},
+	"drizzle": {"name": "Drizzle", "rain": 0.25, "grey": 0.6, "fog": 0.35, "wind": 0.12},
+	"rain":    {"name": "Rain", "rain": 0.65, "grey": 0.8, "fog": 0.2, "wind": 0.28},
+	"storm":   {"name": "Storm", "rain": 1.0, "grey": 1.0, "fog": 0.3, "wind": 0.65},
+	"typhoon": {"name": "Typhoon", "rain": 1.0, "grey": 1.0, "fog": 0.45, "wind": 1.0},
 }
 const STEP := 5.0                  ## game minutes between table entries
 const FROM := 300.0
-const COUNT := 260
+const COUNT := 290
 const FILL := 0.0125               ## how fast streets fill in the hardest rain, per minute
 const DRAIN := 0.0035              ## how fast they empty once it eases
 const EASE := 12.0                 ## minutes one kind takes to turn into the next
 const DEPTH := 0.42                ## metres of water in the lowest spot when fully flooded
 
+var from := Vector2.RIGHT          ## where the wind blows to
 var plan: Array = []               ## [[start minute, kind], ...]
 var _water := PackedFloat32Array()
 var _wet := PackedFloat32Array()
@@ -29,6 +31,7 @@ func _init() -> void:
 func roll(day: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("sky%d" % day)
+	from = Vector2.from_angle(float(hash("wind%d" % day) % 628) * 0.01)
 	var r := rng.randf()
 	var t := snappedf(rng.randf_range(540.0, 860.0), 5.0)
 	if day == 1: # an easy first day: one light shower
@@ -43,7 +46,7 @@ func roll(day: int) -> void:
 		plan = [[0.0, "cloudy"], [t, "rain"], [t + rng.randi_range(9, 16) * 10.0, "drizzle"], [t + 220.0, "cloudy"]]
 	else:
 		var hard := rng.randi_range(7, 12) * 10.0
-		plan = [[0.0, "sunny"], [t - 60.0, "cloudy"], [t, "storm"], [t + hard, "rain"], [t + hard + 60.0, "drizzle"], [t + hard + 120.0, "cloudy"]]
+		plan = [[0.0, "sunny"], [t - 60.0, "cloudy"], [t, "typhoon" if r > 0.88 else "storm"], [t + hard, "rain"], [t + hard + 60.0, "drizzle"], [t + hard + 120.0, "cloudy"]]
 	_fill(0.0)
 
 ## Holds one kind all day, for the title screen and the tests.
@@ -94,6 +97,14 @@ func grey(minute: float) -> float:
 
 func fog(minute: float) -> float:
 	return _mix(minute, "fog")
+
+func wind(minute: float) -> float:
+	return _mix(minute, "wind")
+
+## The push of the wind this instant: it comes in gusts, and `clock` is real seconds.
+func gust(minute: float, clock: float) -> Vector2:
+	var beat := 0.6 + 0.3 * sin(clock * 0.8) + 0.25 * sin(clock * 2.1 + 1.0) * sin(clock * 0.37)
+	return from.rotated(0.35 * sin(clock * 0.21)) * wind(minute) * maxf(0.1, beat)
 
 ## 0 dry road, 1 soaked.
 func wet(minute: float) -> float:

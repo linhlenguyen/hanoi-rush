@@ -20,6 +20,29 @@ const BASE_ROADS := [
 	["Tràng Tiền", AVENUE, [20,125, 130,125, 246,120]],
 	["Phố Huế", AVENUE, [75,125, 78,322]],
 	["Trần Hưng Đạo", AVENUE, [-127,262, 70,270, 255,275]],
+	# --- across the river: two bridges, the village roads and the tracks between the paddies
+	["Cầu Chương Dương", STREET, [262,-290, 277,-290]],
+	["Cầu Vĩnh Tuy", STREET, [256,322, 271,322]],
+	["Cầu Chương Dương", STREET, [505,-290, 521,-290]],
+	["Cầu Vĩnh Tuy", STREET, [505,322, 521,322]],
+	["Ngọc Thụy", STREET, [521,-290, 531,-180, 523,-60, 531,60, 523,190, 521,322]],
+	["Bồ Đề", STREET, [525,-20, 620,-30, 700,-10, 785,-16]],
+	["Đường Cánh Đồng", ALLEY, [521,-290, 570,-304, 620,-300, 690,-286, 745,-240, 778,-150, 785,-16, 782,70, 766,170, 716,250, 650,300, 590,328, 521,322]],
+	["Đường Ra Đồng", ALLEY, [650,-158, 690,-150, 730,-162, 778,-150]],
+	["Đường Đê Quai", ALLEY, [660,60, 700,70, 740,58, 782,70]],
+	["Ngõ Đình", ALLEY, [530,-170, 552,-178, 574,-160, 598,-168, 622,-150, 650,-158]],
+	["Ngõ Giếng", ALLEY, [574,-160, 582,-132, 570,-108, 592,-88, 586,-66, 600,-28]],
+	["Ngõ Ao Làng", ALLEY, [622,-150, 614,-122, 634,-104, 628,-78, 592,-88]],
+	["Ngõ Cau", ALLEY, [598,-168, 590,-196, 606,-220, 590,-246, 612,-268, 620,-300]],
+	["Ngõ Tre", ALLEY, [650,-158, 668,-180, 656,-206, 632,-214, 606,-220]],
+	["Xóm Lò Gốm", ALLEY, [530,84, 556,92, 572,74, 600,84, 618,66, 646,78, 660,60]],
+	["Ngõ Bát Tràng", ALLEY, [572,74, 566,46, 584,24, 576,-25]],
+	["Ngõ Gốm Sứ", ALLEY, [600,84, 608,112, 592,134, 612,158, 600,184, 574,192, 524,178]],
+	["Ngõ Ao Sen", ALLEY, [618,66, 630,36, 616,10, 626,-29]],
+	["Ngõ Vườn Chuối", ALLEY, [612,158, 640,150, 656,124, 646,78]],
+	["Xóm Bãi", ALLEY, [600,184, 612,214, 594,240, 604,268, 582,292, 590,328]],
+	["Xóm Trại", ALLEY, [704,-11, 712,22, 698,46, 700,70]],
+	["Xóm Đầm", ALLEY, [690,-150, 682,-112, 698,-76, 690,-44, 702,-11]],
 	# --- Phúc Tân, outside the dyke: each lane from the dyke road goes through a gate in the wall
 	["Cửa Khẩu Phúc Tân", ALLEY, [246.5,-168, 271,-166, 298,-158, 318,-148]],
 	["Ngõ Vọng Hà", ALLEY, [239,-90, 262,-88, 292,-94, 320,-90]],
@@ -222,6 +245,7 @@ const BASE_WAREHOUSES := [
 	{"id": "caugiay", "name": "Kho Cầu Giấy", "at": [-560, -90], "goods": ["parcel", "electronics", "document", "parcel"], "blurb": "Online shops: phones and parcels"},
 	{"id": "langha", "name": "Kho Thái Hà", "at": [-440, 332], "goods": ["electronics", "parcel", "fabric", "gift"], "blurb": "Computer street: boxes, good pay"},
 	{"id": "bachmai", "name": "Kho Bạch Mai", "at": [95, 455], "goods": ["food", "parcel", "bulky", "food"], "blurb": "South market: groceries, heavy sacks"},
+	{"id": "battrang", "name": "Kho Bát Tràng", "at": [548, 40], "goods": ["ceramic", "ceramic", "food", "flower"], "blurb": "Pottery and garden produce, over the river"},
 ]
 const BASE_GARAGES := [
 	{"id": "g1", "name": "Sửa Xe Phùng Hưng", "at": [-45, -190]},
@@ -241,6 +265,7 @@ const BASE_FUELS := [
 	{"id": "f7", "name": "Xăng Giải Phóng", "at": [-150, 520]},
 	{"id": "f8", "name": "Xăng Đường Láng", "at": [-590, 210]},
 	{"id": "f9", "name": "Xăng Minh Khai", "at": [225, 485]},
+	{"id": "f10", "name": "Xăng Ngọc Thụy", "at": [545, -100]},
 ]
 
 ## Sights and hand-placed buildings: [kind, x, y, degrees clockwise, scale]. What each
@@ -291,7 +316,12 @@ const BASE_BASINS := [
 ## City side of the Red River.
 const RIVER := [276,-285, 262,-372, 163,-456, 5,-502, -130,-528, -255,-528, -335,-571, -430,-590, -560,-612, -760,-650]
 ## Everything the maps show, and the outline houses stay inside.
-const WORLD := Rect2(-672, -588, 1042, 1172)
+const WORLD := Rect2(-672, -588, 1476, 1172)
+## The road bridges over the Red River: [name, x, y of the foot by the city, x, y of the other one].
+const BRIDGES := [["Cầu Chương Dương", 277.0, -290.0, 505.0, -290.0], ["Cầu Vĩnh Tuy", 271.0, 322.0, 505.0, 322.0]]
+const FIELD_TRACKS := ["Đường Cánh Đồng", "Đường Ra Đồng", "Đường Đê Quai"]
+## The land across the river, for the maps.
+const FAR := [499,-600, 501,-150, 497,0, 501,150, 496,400, 499,600, 1000,600, 1000,-600]
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
 const BANK := [263,-216, 291,-210, 314,-192, 336,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 336,201, 324,250, 302,288, 268,304]
 ## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses].
@@ -321,6 +351,8 @@ static func dyke(z: float) -> float:
 	return DYKE[0]
 
 static func district_of(p: Vector2) -> int:
+	if p.x > 430.0:
+		return 8
 	if p.x > 246.0 and p.y > -216.0 and p.y < 304.0 and p.x > dyke(p.y) + 12.0:
 		return 7
 	if p.x > -528.0 and p.x < -120.0 and p.y > -234.0 and p.y < -84.0:
@@ -337,8 +369,8 @@ static func district_of(p: Vector2) -> int:
 		return 0
 	return 1
 
-const DISTRICTS := ["Old Quarter", "French Quarter", "Đống Đa", "Ba Đình", "Tây Hồ", "Cầu Giấy", "Hai Bà Trưng", "Phúc Tân"]
-const DISTRICT_COLORS := [Color("f2a83b"), Color("6fc3df"), Color("e0665c"), Color("8fce5a"), Color("4fc9a8"), Color("b48be8"), Color("e58fc0"), Color("c9a27a")]
+const DISTRICTS := ["Old Quarter", "French Quarter", "Đống Đa", "Ba Đình", "Tây Hồ", "Cầu Giấy", "Hai Bà Trưng", "Phúc Tân", "Long Biên"]
+const DISTRICT_COLORS := [Color("f2a83b"), Color("6fc3df"), Color("e0665c"), Color("8fce5a"), Color("4fc9a8"), Color("b48be8"), Color("e58fc0"), Color("c9a27a"), Color("b6cf4a")]
 
 
 # ---------------------------------------------------------------- the map in use

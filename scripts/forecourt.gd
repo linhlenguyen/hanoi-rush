@@ -267,7 +267,7 @@ func _in_the_way(a: Traffic.Agent, impatient: bool) -> bool:
 	if impatient:
 		return false
 	for b in _traffic.agents:
-		if b == a or b.visiting or b.ghost > 0.0 or b.hunted:
+		if b == a or b.visiting or b.hunted:
 			continue
 		r = b.pos - a.pos
 		if r.length_squared() < 60.0:

@@ -10,6 +10,7 @@ const CYCLE := 26.0
 const CELL := 40.0
 const DECK := 5.0                   ## how high a flyover rises
 const DECK_HALF := 3.2
+const OVER := 7.5                   ## how high the river bridges rise
 const CHECKPOINTS := 16             ## junctions with a traffic officer each day
 
 class Edge:
@@ -24,11 +25,16 @@ class Edge:
 	var right: Vector2
 	var length: float
 	var hot := 0.0
+	var shut := false      ## closed to traffic today: a walking street
+	var extra := 0.0       ## more traffic than usual because of an event
+	var party := false     ## where football fans go to celebrate
 	var half: float
 	var low := PackedFloat32Array([0.0, 0.0, 0.0])  ## how low the ground lies along it
 	var lowest := 0.0
 	var rail := false      ## the train runs along it, so no traffic
 	var deck := false      ## a flyover: a road of its own above another
+	var bridge := false    ## a deck over the river: as wide as a street, from the dyke down to the far bank
+	var foot_y := 0.0      ## how high its near end stands
 	var ramp := 1.0        ## metres each end of a flyover takes to climb
 	var inner := 0.0       ## traffic keeps this far from the middle, where a ramp stands
 	var high := false      ## some of it lies on the embankment
@@ -37,12 +43,17 @@ class Edge:
 	func lift(s: float) -> float:
 		if not deck:
 			return 0.0
+		if bridge:
+			return minf(lerpf(foot_y, OVER, _ease(s / 55.0)), OVER * _ease((length - s) / 80.0))
 		var t := clampf(minf(s, length - s) / ramp, 0.0, 1.0)
 		if t < 0.2:
 			return DECK * 1.25 * t * t / 0.4
 		if t > 0.8:
 			return DECK * (1.0 - 1.25 * (1.0 - t) * (1.0 - t) / 0.4)
 		return DECK * 1.25 * (t - 0.1)
+	static func _ease(t: float) -> float:
+		t = clampf(t, 0.0, 1.0)
+		return t * t * (3.0 - 2.0 * t)
 	func at(s: float, lat := 0.0) -> Vector2:
 		return pa + dir * s + right * lat
 	func other(n: int) -> int:
@@ -58,6 +69,10 @@ var feet := {}                  ## nodes where a flyover meets the ground
 var signals := {}         ## node -> axis Vector2 of phase group 0
 var weather: Weather      ## null = always dry
 var police := {}          ## node -> true, re-rolled daily
+var rush := 0.0           ## jam added everywhere, and the share of it all that is left
+var quiet := 1.0
+var kick_off := -1.0      ## when a match starts, or -1
+var ordinary := false     ## leaves the events out of the sums
 var _grid := {}
 var islands: Array = []   ## roads left out because nothing joins them to the rest: [index in ROADS, where]
 
@@ -96,12 +111,42 @@ func build() -> void:
 					taken[key] = true
 					_add_edge(prev, cur, CityData.ROADS[ri][1], CityData.ROADS[ri][0])
 				prev = cur
+	for r in CityData.BRIDGES:
+		var a := _foot(Vector2(r[1], r[2]))
+		var b := _foot(Vector2(r[3], r[4]))
+		if a >= 0 and b >= 0:
+			_add_edge(a, b, CityData.STREET, r[0])
 	_drop_islands()
+	for r in CityData.BRIDGES:
+		_span(_foot(Vector2(r[1], r[2])), _foot(Vector2(r[3], r[4])))
 	for f in CityData.FLYOVERS:
 		_flyover(f[0], Vector2(f[1], f[2]))
 	for e in edges:
 		(decks if e.deck else streets).append(e)
 	_finish()
+
+## The junction where a bridge begins, or -1 when the map has no road leading there.
+func _foot(p: Vector2) -> int:
+	for n in nodes.size():
+		if nodes[n].distance_to(p) < 1.0:
+			return n
+	return -1
+
+func _span(a: int, b: int) -> void:
+	if a < 0 or b < 0:
+		return
+	for ei in node_edges[a]:
+		var e := edges[ei]
+		if e.other(a) == b:
+			e.deck = true
+			e.bridge = true
+			e.foot_y = Terrain.h(e.pa)
+			e.low.fill(0.0)
+			e.lowest = 0.0
+			e.high = true
+			e.steep = true
+			feet[a] = true
+			feet[b] = true
 
 ## Carries the straightest avenue through a junction over the top of it. The
 ## avenue is cut at both feet of the bridge; nothing happens if there is no room.
@@ -205,6 +250,8 @@ func _snap_ends(roads: Array) -> void:
 	for ri in roads.size():
 		var pts: PackedVector2Array = roads[ri]
 		for e in [0, pts.size() - 1]:
+			if CityData.BRIDGES.any(func(r): return pts[e].distance_to(Vector2(r[1], r[2])) < 1.0 or pts[e].distance_to(Vector2(r[3], r[4])) < 1.0):
+				continue
 			var best := 14.0
 			var target := pts[e]
 			for rj in roads.size():
@@ -312,6 +359,16 @@ func roll_day(rng: RandomNumberGenerator) -> void:
 	while police.size() < mini(CHECKPOINTS, keys.size()):
 		police[keys[rng.randi() % keys.size()]] = true
 
+## What the calendar does to the roads.
+func set_events(events: Array) -> void:
+	rush = 0.18 if "rush" in events else 0.0
+	quiet = 0.25 if "tet" in events else 1.0
+	kick_off = Calendar.KICK_OFF if "football" in events else -1.0
+	for e in edges:
+		e.shut = "walking" in events and e.name in Calendar.LAKE_ROADS
+		e.extra = 0.45 if "midautumn" in events and e.name in Calendar.LANTERN_ROADS else 0.0
+		e.party = e.type > 0 and ((e.pa + e.pb) * 0.5).distance_to(Vector2(60, 30)) < 340.0
+
 func congestion(e: Edge, minute: float, live := true) -> float:
 	var peak := exp(-pow((minute - 485.0) / 65.0, 2.0)) + exp(-pow((minute - 1055.0) / 70.0, 2.0))
 	var c := 0.06 + 0.1 * peak
@@ -319,10 +376,23 @@ func congestion(e: Edge, minute: float, live := true) -> float:
 		c = 0.24 + 0.55 * peak
 	elif e.type == CityData.STREET:
 		c = 0.2 + 0.36 * peak
-	return clampf(c + (e.hot if live else 0.0), 0.0, 0.95)
+	if live:
+		c += e.hot
+	if minute > 1200.0: # the city goes to bed
+		c *= lerpf(1.0, 0.3, smoothstep(1200.0, 1290.0, minute))
+	if not ordinary and e.type > 0:
+		c = (c + rush + e.extra) * quiet
+		if kick_off > 0.0 and minute > kick_off - 10.0:
+			if minute < Calendar.FULL_TIME: # everyone is watching
+				c *= 0.35
+			elif e.party:
+				c += 0.5 * (1.0 - smoothstep(Calendar.PARTY_OVER - 50.0, Calendar.PARTY_OVER, minute))
+	return clampf(c, 0.0, 0.95)
 
 func drive_speed(e: Edge, minute: float, live := true) -> float:
 	var v: float = FLOW[e.type] * (1.0 - 0.62 * congestion(e, minute, live))
+	if e.shut and not ordinary: # so that routes go round
+		v *= 0.12
 	if weather:
 		v *= 1.0 - 0.1 * weather.rain(minute)
 		var water := weather.water(minute)

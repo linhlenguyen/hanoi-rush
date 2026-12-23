@@ -45,8 +45,24 @@ const ART := {
 	"vase": ["..BBBBB..", "...www...", "..wBwBw..", ".wBwBwBw.", ".BwBwBwB.", ".wBwBwBw.", "..wwwww..", "...www...", "..BBBBB.."],
 	"picture": ["yyyyyyyyy", "yCCCCCYCy", "yCCCCCCCy", "yCCGCCCCy", "yCGGGCGCy", "yGGGGGGGy", "yyyyyyyyy", ".........", "........."],
 	"box": ["nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "NNNNyNNNN", "nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "NNNNyNNNN"],
+	"jerry": ["..KKK..R.", "..K.K.RR.", ".RRRRRR..", "RRRRRRRR.", "RYRRRYRR.", "RRYRYRRR.", "RRRYRRRR.", "RRYRYRRR.", "RRRRRRRR."],
+	"typhoon": ["....wwwww....", "..wwwwwwwww..", ".www.....www.", ".ww..www..ww.", ".....wwww.ww.", "..w.wwKww.ww.", ".ww.wwwww.w..", ".ww..www.....", ".ww.......ww.", ".www.....www.", "..wwwwwwwww..", "B...wwwww..B.", "..B...B...B.."],
 	"pump": [".RRRRR.K.", ".RwwwR..K", ".RwwwR..K", ".RRRRR.KK", ".RRRRRKK.", ".RRRRR.K.", ".RRRRR.K.", ".RRRRRKK.", "KKKKKKK.."],
+	"police": ["BBBBBBBBB", "BWWWWWWWB", "BWBBYBBWB", "BWYYYYYWB", "BWBYYYBWB", "BWBYBYBWB", ".BWBBBWB.", "..BWWWB..", "...BBB..."],
+	"police_hot": ["RRRRRRRRR", "RWWWWWWWR", "RWRRYRRWR", "RWYYYYYWR", "RWRYYYRWR", "RWRYRYRWR", ".RWRRRWR.", "..RWWWR..", "...RRR..."],
+	"gear": ["...www...", ".w.www.w.", "..wwwww..", "www...www", "www...www", "www...www", "..wwwww..", ".w.www.w.", "...www..."],
+	"keys": [".........", "wwwwwwwww", "wKwKwKwKw", "wwwwwwwww", "wwKwKwKww", "wwwwwwwww", "wwKKKKKww", "wwwwwwwww", "........."],
+	"speaker": ["....W....", "...WW..C.", "WWWWW.C.C", "WWWWW..CC", "WWWWW..CC", "WWWWW..CC", "WWWWW.C.C", "...WW..C.", "....W...."],
+	"silent": ["....w....", "...ww....", "wwwww.R.R", "wwwww.R.R", "wwwww..R.", "wwwww.R.R", "wwwww.R.R", "...ww....", "....w...."],
+	"door": ["NNNNNN...", "NnnnnN...", "NnnnnN.Y.", "NnnnnN.YY", "NnnYnYYYY", "NnnnnN.YY", "NnnnnN.Y.", "NnnnnN...", "NNNNNN..."],
 	"radio": ["......g..", ".....g...", "....g....", "NNNNNNNNN", "NKKKNYYYN", "NKgKNNNNN", "NKKKNRNRN", "NNNNNNNNN", "........."],
+	# people on the road, and days to remember
+	"person": ["...KKK...", "..KnnnK..", "...nnn...", "..CCCCC..", ".CCCCCCC.", ".CCCCCCC.", ".n.CCC.n.", "...K.K...", "...K.K..."],
+	"help": [".........", "....R....", "...RRR...", "...RWR...", "..RRWRR..", "..RRWRR..", ".RRRRRRR.", ".RRRWRRR.", "RRRRRRRRR"],
+	"mate": [".........", ".RR...RR.", "RRRR.RRRR", "RRRRRRRRR", "RRRRRRRRR", ".RRRRRRR.", "..RRRRR..", "...RRR...", "....R...."],
+	"ball": ["..WWWWW..", ".WWKKKWW.", "WWWKKKWWW", "KWWWKWWWK", "KKWWWWWKK", "KWWWWWWWK", "WWKKWKKWW", ".WKKWKKW.", "..WWWWW.."],
+	"lantern": ["....K....", "..YYYYY..", ".RRRRRRR.", "RRYRYRYRR", "RRYRYRYRR", "RRYRYRYRR", ".RRRRRRR.", "..YYYYY..", "....Y...."],
+	"peach": ["..PP.PP..", ".PPPPPPP.", ".PPYPPYP.", "PPPNPNPPP", ".P.NNN.P.", "....N....", "....N....", "..rrrrr..", "...rrr..."],
 	# money, rating, clock
 	"coin": ["..yyyyy..", ".yYYYYYy.", "yYYYYYYYy", "yYYyyyYYy", "yYYy.yYYy", "yYYyyyYYy", "yYYYYYYYy", ".yYYYYYy.", "..yyyyy.."],
 	"star": ["....Y....", "....Y....", "...YYY...", "YYYYYYYYY", ".YYYYYYY.", "..YYYYY..", "..YYYYY..", ".YY...YY.", ".Y.....Y."],
@@ -68,7 +84,7 @@ const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "grill"], ["BÚN", "bowl"], [
 	["ĐIỆN THOẠI", "phone"], ["LAPTOP", "laptop"], ["NET", "laptop"], ["VĂN PHÒNG", "book"], ["SÁCH", "book"], ["HOA", "flower"], ["KARAOKE", "mic"], ["PHOTOCOPY", "printer"],
 	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["GA ", ""]]
 ## Sellers you can order from, and the places that keep a rider going.
-const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "grill", "tra_da": "glass", "sua_xe": "patch"}
+const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "grill", "tra_da": "glass", "sua_xe": "patch", "xang_le": "jerry"}
 const PLACE := {"warehouse": "box", "garage": "wrench", "fuel": "pump"}
 
 static var _made := {}

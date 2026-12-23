@@ -7,11 +7,32 @@ var log := {}
 var pixels := 1
 var iso := false
 var buildings := 0
+var instant := false
 var testing := false         ## riding a map from the editor
+
+var page := ""               ## "" the home screen, or an app: "settings", "controls"
+var _saved := {}             ## what the title screen shows of the saved game
 
 func open(m: String) -> void:
 	mode = m
+	page = ""
+	_saved = {}
+	if m == "title" and GS.has_save():
+		var d = JSON.parse_string(FileAccess.get_file_as_string(GS.save_path))
+		if d is Dictionary and d.has("money"):
+			_saved = d
 	show()
+	queue_redraw()
+
+## Out of an app, to the phone's home screen. False when already there.
+func back() -> bool:
+	if page == "":
+		return false
+	turn_to("")
+	return true
+
+func turn_to(p: String) -> void:
+	page = p
 	queue_redraw()
 
 func _pick(what: String) -> void:
@@ -20,53 +41,135 @@ func _pick(what: String) -> void:
 func _draw() -> void:
 	fresh()
 	var cx := floorf(size.x * 0.5)
-	match mode:
-		"title":
-			draw_rect(Rect2(0, 0, size.x, size.y), Color(0.05, 0.06, 0.1, 0.35))
-			draw_rect(Rect2(0, 62, size.x, 74), Color(0.05, 0.06, 0.1, 0.8))
-			text_mid(Vector2(cx, 62), "HANOI RUSH", GOLD, 64)
-			text_mid(Vector2(cx, 116), "Plan the route. Beat the traffic. Mind the train.", TEXT)
-			var y := 160
-			if GS.has_save():
-				button(Rect2(cx - 70, y, 140, 20), "Continue", _pick.bind("continue"))
-				y += 25
-			button(Rect2(cx - 70, y, 140, 20), "New game", _pick.bind("new"), true, Color("4a8fd8"))
-			button(Rect2(cx - 70, y + 25, 140, 20), "Map editor", _pick.bind("edit"), true, Color("f08a3c"))
-			if not OS.has_feature("web"): # a browser tab has its own way out
-				button(Rect2(cx - 70, y + 50, 140, 20), "Quit", _pick.bind("quit"), true, Color("7a7f92"))
-			_help(Vector2(cx, size.y - 74))
-		"confirm":
-			draw_rect(Rect2(0, 0, size.x, size.y), Color(0.05, 0.06, 0.1, 0.7))
-			text_mid(Vector2(cx, 130), "Start over? Your current save will be replaced.", TEXT)
-			button(Rect2(cx - 110, 160, 105, 20), "Start over", _pick.bind("new_yes"), true, Color("d85545"))
-			button(Rect2(cx + 5, 160, 105, 20), "Keep it", _pick.bind("title"))
-		"pause":
-			draw_rect(Rect2(0, 0, size.x, size.y), Color(0.05, 0.06, 0.1, 0.75))
-			text_mid(Vector2(cx, 40), "Paused", GOLD, 32)
-			button(Rect2(cx - 70, 74, 140, 20), "Resume  [Esc]", _pick.bind("resume"))
-			button(Rect2(cx - 70, 97, 140, 20), "Pixels: " + ["chunky", "fine", "sharp"][pixels], _pick.bind("pixels"), true, Color("7a7f92"))
-			button(Rect2(cx - 70, 120, 140, 20), "Camera: " + ("isometric" if iso else "chase"), _pick.bind("view"), true, Color("7a7f92"))
-			button(Rect2(cx - 90, 143, 180, 20), "Buildings: " + ["lowered", "see-through", "whole"][buildings] if iso else "Buildings (isometric)", _pick.bind("buildings"), iso, Color("7a7f92"))
-			button(Rect2(cx - 110, 166, 220, 20), "Radio: " + Sfx.radio.station_name() + "  [R]", _pick.bind("radio"), true, Color("8a5a34"))
-			button(Rect2(cx - 90, 189, 180, 20), "Radio volume: " + ["quiet", "normal", "loud"][Sfx.radio.level], _pick.bind("radio_level"), Sfx.radio.station >= 0, Color("7a7f92"))
-			button(Rect2(cx - 70, 212, 140, 20), "Sound on/off  [M]", _pick.bind("mute"), true, Color("7a7f92"))
-			button(Rect2(cx - 90, 235, 180, 20), "Back to map editor" if testing else "Quit to title", _pick.bind("edit" if testing else "leave"), true, Color("d85545"))
-			text_mid(Vector2(cx, 259), "This is a test ride: nothing is saved." if testing else "The game saves at the end of each shift.", DIM)
-			_help(Vector2(cx, size.y - 74))
-		"summary":
-			_summary(cx)
+	if mode == "summary":
+		_summary(cx)
+		return
+	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.03, 0.04, 0.08, 0.38 if mode == "title" else 0.66))
+	var y := floorf(size.y * 0.5) - 62
+	if mode == "pause":
+		shadow_text(Vector2(cx - 268, y), "PAUSED", Color.WHITE, 64)
+		shadow_text(Vector2(cx - 266, y + 58), "This is a test ride:" if testing else "The game saves at the", TEXT)
+		shadow_text(Vector2(cx - 266, y + 73), "nothing is saved." if testing else "end of each shift.", TEXT)
+	else:
+		shadow_text(Vector2(cx - 268, y), "HANOI", Color.WHITE, 80)
+		shadow_text(Vector2(cx - 268, y + 54), "RUSH", Color("3ddc84"), 80)
+		shadow_text(Vector2(cx - 266, y + 122), "Plan the route. Beat the traffic.", TEXT)
+		shadow_text(Vector2(cx - 266, y + 137), "Mind the train.", TEXT)
+	var r := Rect2(cx + 34, floorf(size.y * 0.5) - 166, 240, 332)
+	phone(r)
+	text(r.position + Vector2(13, 5), GS.clock_text(GS.minute), Color.WHITE)
+	Glyphs.put(self, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(r.end.x - 27, r.position.y + 6))
+	var s := Rect2(r.position + Vector2(7, 23), r.size - Vector2(14, 32))
+	rbox(s, PANEL, 5)
+	s = s.grow(-9)
+	match page:
+		"settings": _settings(s)
+		"controls": _controls(s)
+		_:
+			if mode == "confirm":
+				_confirm(s)
+			else:
+				_home(s)
 
-func _help(p: Vector2) -> void:
-	var lines := ["W/S or arrows: throttle, brake     A/D: steer     Space: slide     R: radio", "Tab: route planner     F: enter, buy     H: horn     F11: full screen     Green ring: deliver", "Q/E: turn camera     Wheel: zoom     V: chase / isometric     C: look back / quarter turn"]
-	draw_rect(Rect2(p.x - 302, p.y - 4, 604, 54), Color(0.05, 0.06, 0.1, 0.75))
-	for i in lines.size():
-		text_mid(p + Vector2(0, i * 15), lines[i], DIM)
+func _home(s: Rect2) -> void:
+	var top := Rect2(s.position, Vector2(s.size.x, 84))
+	if mode == "pause":
+		_card(top, "Resume", "[Esc]", GS.money, "resume")
+	elif not _saved.is_empty():
+		_card(top, "Continue", "Day %d" % int(_saved.day), int(_saved.money), "continue")
+	else:
+		_card(top, "New game", "Day 1", 0, "new")
+	var apps := []
+	if mode == "title":
+		if not _saved.is_empty():
+			apps.append(["box", "New game", "New game", "d8432e", _pick.bind("new")])
+		apps.append(["picture", "Map editor", "Map editor", "2f6fd0", _pick.bind("edit")])
+	else:
+		apps.append(["radio", "Radio", "Radio", "8a5a34", _pick.bind("radio")])
+		apps.append(["silent" if Sfx.muted else "speaker", "Sound", "Sound", "2f6fd0", _pick.bind("mute")])
+	apps.append(["gear", "Settings", "Settings", "56627a", turn_to.bind("settings")])
+	apps.append(["keys", "Controls", "Controls", "6a4fb0", turn_to.bind("controls")])
+	if mode == "pause":
+		apps.append(["door", "Editor" if testing else "Quit", "Back to map editor" if testing else "Quit to title", "a83a30", _pick.bind("edit" if testing else "leave")])
+	elif not OS.has_feature("web"): # a browser tab has its own way out
+		apps.append(["door", "Quit", "Quit", "a83a30", _pick.bind("quit")])
+	for i in apps.size():
+		_app(Vector2(s.position.x + (i % 3) * 71.0, s.position.y + 100 + (i / 3) * 74), apps[i])
+	if mode == "pause":
+		text_mid(Vector2(s.get_center().x, s.end.y - 16), "Radio: " + Sfx.radio.station_name() if Sfx.radio.station >= 0 else "Radio is off", DIM)
+
+## The big green tile: carry on where you were.
+func _card(r: Rect2, title: String, side: String, money: int, what: String) -> void:
+	var over := hit(r, _pick.bind(what))
+	labels[title] = r
+	rbox(r, APP.lightened(0.1) if over else APP, 7, Color.WHITE if over else Color.TRANSPARENT)
+	var x := r.position.x + 10
+	text(Vector2(x, r.position.y + 7), title, Color.WHITE)
+	text_right(Vector2(r.end.x - 10, r.position.y + 7), side, Color("d4f5e0"))
+	text(Vector2(x, r.position.y + 21), GS.cash(money), GOLD if money >= 0 else Color("ffc2b8"), 32)
+	bar(Rect2(x, r.position.y + 53, r.size.x - 20, 6), float(money) / GS.GOAL, GOLD, APP.darkened(0.4))
+	text(Vector2(x, r.position.y + 63), "of %s for your own company" % GS.cash(GS.GOAL), Color("d4f5e0"))
+
+## An app on the home screen: [icon, caption, name for the tests, colour, what it does].
+func _app(p: Vector2, a: Array) -> void:
+	var r := Rect2(p, Vector2(62, 62))
+	var over := hit(r, a[4])
+	labels[a[2]] = r
+	var tile := Rect2(p + Vector2(12, 0), Vector2(38, 38))
+	rbox(tile, Color(a[3]).lightened(0.15) if over else Color(a[3]), 9, Color.WHITE if over else Color.TRANSPARENT)
+	Glyphs.put(self, a[0], tile.position + Vector2(10, 10), 2)
+	text_mid(p + Vector2(31, 43), a[1], Color.WHITE)
+
+func _confirm(s: Rect2) -> void:
+	text(s.position + Vector2(2, 4), "Start over?", GOLD, 32)
+	text(s.position + Vector2(2, 44), "Your current save will be", TEXT)
+	text(s.position + Vector2(2, 59), "replaced.", TEXT)
+	button(Rect2(s.position + Vector2(0, 92), Vector2(s.size.x, 26)), "Start over", _pick.bind("new_yes"), true, Color("d85545"))
+	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 26)), "Keep it", _pick.bind("title"))
+
+func _settings(s: Rect2) -> void:
+	text(s.position + Vector2(1, 0), "Settings", Color.WHITE)
+	var y := s.position.y + 20
+	for q in [["Pixels", ["chunky", "fine", "sharp"][pixels], "pixels", true],
+			["Camera", "isometric" if iso else "chase", "view", true],
+			["Buildings", ["lowered", "see-through", "whole"][buildings], "buildings", iso],
+			["Hiding", "instant" if instant else "gradual", "instant", iso and buildings < 2],
+			["Radio", Sfx.radio.station_name() if Sfx.radio.station >= 0 else "off", "radio", true],
+			["Radio volume", ["quiet", "normal", "loud"][Sfx.radio.level], "radio_level", Sfx.radio.station >= 0],
+			["Sound", "off" if Sfx.muted else "on", "mute", true]]:
+		var r := Rect2(s.position.x, y, s.size.x, 25)
+		var over := false
+		if q[3]:
+			over = hit(r, _pick.bind(q[2]))
+			labels[q[0]] = r
+		rbox(r, PANEL2.lightened(0.1) if over else PANEL2, 5)
+		text(r.position + Vector2(8, 5), q[0], TEXT if q[3] else DIM.darkened(0.3))
+		text_right(Vector2(r.end.x - 8, y + 5), q[1], Color("6fe3a0") if q[3] else DIM.darkened(0.3))
+		y += 28
+	if not iso:
+		text(Vector2(s.position.x + 1, y - 1), "Buildings: isometric camera only", DIM)
+	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
+
+const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"], ["F", "enter, buy"], ["Tab", "route planner"], ["Q E", "turn the camera"],
+	["C", "look back, quarter turn"], ["V", "chase or isometric"], ["Wheel", "zoom"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
+
+func _controls(s: Rect2) -> void:
+	text(s.position + Vector2(1, 0), "Controls", Color.WHITE)
+	var y := s.position.y + 17
+	for k in KEYS:
+		text(Vector2(s.position.x + 1, y), k[0], GOLD)
+		text(Vector2(s.position.x + 48, y), k[1], TEXT)
+		y += 15
+	text(Vector2(s.position.x + 1, y + 1), "Green ring: deliver here", Color("6fe3a0"))
+	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
 
 func _summary(cx: float) -> void:
 	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.05, 0.06, 0.1, 0.8))
-	var r := Rect2(cx - 190, 26, 380, size.y - 62)
-	box(r)
-	text_mid(Vector2(cx, r.position.y + 6), "Day %d done" % (GS.day - 1), GOLD, 32)
+	var r := Rect2(cx - 190, 34, 380, size.y - 78)
+	phone(r.grow(7))
+	rbox(r, PANEL, 5)
+	rbox(Rect2(r.position, Vector2(r.size.x, 38)), APP.darkened(0.15), 5, Color.TRANSPARENT, 1, 1)
+	text_mid(Vector2(cx, r.position.y + 4), ("Night %d done" if log.get("night", false) else "Day %d done") % (GS.day - 1), Color.WHITE, 32)
 	var net: int = log.fees + log.tips - log.fuel - log.repair - log.food - log.fines - log.rent
 	var rows := [["Delivery fees", log.fees, 1], ["Tips and streaks", log.tips, 1], ["Fuel", log.fuel, -1], ["Repairs", log.repair, -1], ["Food and coffee", log.food, -1], ["Fines and failed parcels", log.fines, -1], ["Room rent", log.rent, -1]]
 	var y := r.position.y + 46
@@ -106,5 +209,13 @@ func _summary(cx: float) -> void:
 		text(Vector2(r.position.x + 20, y + 24), "%d/%d drops to %s" % [GS.delivered_total, goal[0], goal[1]], DIM)
 	y += 48
 	text(Vector2(r.position.x + 20, y), "Own company: %s / %s" % [GS.cash(GS.money), GS.cash(GS.GOAL)] if not GS.won else "You own the company. Living the dream.", GOLD)
-	button(Rect2(cx - 150, size.y - 30, 140, 20), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
-	button(Rect2(cx + 10, size.y - 30, 140, 20), "Start day %d" % GS.day, _pick.bind("next"))
+	var late: bool = log.get("night", false) # one a day is enough
+	var x0 := cx - (150.0 if late else 230.0)
+	button(Rect2(x0, size.y - 30, 140, 20), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
+	if not late:
+		button(Rect2(cx - 80, size.y - 30, 160, 20), "Night shift, 21:00", _pick.bind("night"), true, Color("8f6fd8"))
+	button(Rect2(cx + (10.0 if late else 90.0), size.y - 30, 140, 20), "Start day %d" % GS.day, _pick.bind("next"))
+	var line := "Night shift: pay +50%, empty roads, but tomorrow starts at 09:00" if not late else "You slept in: today starts at 09:00"
+	var today := Calendar.names(Calendar.on(GS.day))
+	draw_rect(Rect2(0, 2, size.x, 23), Color(0.05, 0.06, 0.1, 0.6))
+	text_mid(Vector2(cx, 5), ("Tomorrow: %s     " % today if today != "" else (Calendar.ahead(GS.day - 1) + "     ")) + line, Color("ff9ec4"))

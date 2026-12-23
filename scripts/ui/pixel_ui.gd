@@ -2,10 +2,10 @@ class_name PixelUI extends Control
 ## Tiny immediate-mode toolkit. Screens draw themselves and register hot
 ## rectangles while doing so; clicks run the callable of the topmost one.
 
-const INK := Color("16181f")
-const PANEL := Color("20242e")
-const PANEL2 := Color("2b303d")
-const LINE := Color("4a5166")
+const INK := Color("0f1218")
+const PANEL := Color("1b2433")
+const PANEL2 := Color("28344a")
+const LINE := Color("3d4a61")
 const TEXT := Color("eee9dc")
 const DIM := Color("9aa0b0")
 const GOLD := Color("ffd35c")
@@ -13,6 +13,15 @@ const GREEN := Color("2fbf62")
 const LIME := Color("7de08a")
 const RED := Color("ff7a66")
 
+# the rider's phone
+const BODY := Color("0f1218")
+const RIM := Color("3b4454")
+const APP := Color("0c9f55")          ## the delivery app's green
+const SHEET := Color("f4f6f5")
+const ON_SHEET := Color("1c222b")
+const ON_SHEET_DIM := Color("5f6a78")
+
+static var _shapes := {}
 static var font: Font = load("res://fonts/VT323-Regular.ttf")
 var hot: Array = []          ## [rect, callable, id]
 var labels := {}             ## button text -> its rectangle, for the tests
@@ -51,8 +60,38 @@ static func fit(s: String, w: float) -> String:
 	return s.strip_edges() + ".."
 
 func box(r: Rect2, col := PANEL, edge := LINE) -> void:
-	draw_rect(r, col)
-	draw_rect(Rect2(r.position + Vector2(0.5, 0.5), r.size - Vector2.ONE), edge, false, 1.0)
+	rbox(r, col, 3, edge)
+
+## A rectangle with round corners. `ends`: 0 all corners, 1 only the upper ones, 2 none.
+func rbox(r: Rect2, col: Color, radius := 5, edge := Color.TRANSPARENT, rim := 1, ends := 0) -> void:
+	var key := [col.to_rgba32(), radius, edge.to_rgba32(), rim, ends]
+	if not _shapes.has(key):
+		if _shapes.size() > 400:
+			_shapes.clear()
+		var s := StyleBoxFlat.new()
+		s.bg_color = col
+		s.anti_aliasing = false
+		s.set_corner_radius_all(radius if ends < 2 else 0)
+		if ends == 1:
+			s.corner_radius_bottom_left = 0
+			s.corner_radius_bottom_right = 0
+		if edge.a > 0.0:
+			s.border_color = edge
+			s.set_border_width_all(rim)
+		_shapes[key] = s
+	draw_style_box(_shapes[key], r)
+
+## The phone's case.
+func phone(r: Rect2) -> void:
+	rbox(r, BODY, 11, RIM, 2)
+
+## The green bar across the top of a full-screen app.
+func app_bar(title: String, sub := "") -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), BODY)
+	draw_rect(Rect2(0, 0, size.x, 19), APP.darkened(0.25))
+	text(Vector2(8, 3), title, Color.WHITE)
+	if sub != "":
+		text(Vector2(16 + width(title), 3), sub, Color("bfeccf"))
 
 func bar(r: Rect2, f: float, col: Color, back := INK) -> void:
 	draw_rect(r, back)
@@ -67,7 +106,7 @@ func button(r: Rect2, label: String, cb: Callable, enabled := true, col := GREEN
 	var bg := col.darkened(0.45) if enabled else PANEL
 	if over:
 		bg = col.darkened(0.15)
-	box(r, bg, col.lightened(0.2) if enabled else LINE)
+	rbox(r, bg, 5, col.lightened(0.2) if enabled else LINE)
 	text_mid(Vector2(r.position.x + r.size.x * 0.5, r.position.y + floorf(r.size.y * 0.5) - 7), label, TEXT if enabled else DIM)
 	if enabled:
 		labels[label] = r
@@ -107,6 +146,16 @@ func place_badge(p: Vector2, kind: String, col: Color) -> void:
 	draw_rect(Rect2(p - Vector2(6, 6), Vector2(13, 13)), col)
 	draw_rect(Rect2(p - Vector2(5, 5), Vector2(11, 11)), Color("f6f0de"))
 	Glyphs.put(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
+
+## A police shield on a dark plate with a bright rim; `hot` flashes it red. `p` is its middle.
+func police_sign(p: Vector2, times := 1, hot := false) -> void:
+	var flash := hot and fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.25
+	var half := 4.5 * times + 2.0
+	var r := Rect2((p - Vector2(half, half)).floor(), Vector2(half, half) * 2.0)
+	draw_rect(r.grow(1), INK)
+	draw_rect(r, Color.WHITE if flash else (RED if hot else GOLD))
+	draw_rect(r.grow(-1), INK)
+	Glyphs.put(self, "police_hot" if flash else "police", r.position + Vector2(2, 2), times)
 
 func badge(p: Vector2, s: String, col: Color) -> void:
 	var w := maxf(11.0, width(s) + 4.0)

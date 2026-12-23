@@ -14,6 +14,9 @@ var metro := Metro.new()
 var forecourt := Forecourt.new() ## bikes and cars filling up at the petrol stations
 var leisure := Leisure.new()   ## joggers, sport and exercise by the lakes
 var trouble := Trouble.new()   ## police, and people with a grudge
+var fares := Fares.new()       ## passengers
+var mates := Mates.new()       ## riders to help, who help back, and racers
+var festive := Festive.new()   ## what the streets wear on special days
 var player: PlayerBike
 var cam := Camera3D.new()
 var sun := DirectionalLight3D.new()
@@ -46,7 +49,11 @@ var _poi_rings: Array = []
 var _ribbon := MeshInstance3D.new()
 var _orbit := 0.0
 var _fuel_warned := false
+var _leaves := CPUParticles3D.new()
+var _open := 0.0                   ## how far the hole in front of the rider has opened
+var _open_hold := 0.0
 var buildings := 0           ## isometric view: 0 lower houses in the way, 1 only the see-through circle, 2 leave all whole
+var instant := false         ## houses in the way lower and open at once instead of gradually
 var pixels := 1              ## 3D detail: 0 chunky (320x180), 1 fine (640x360), 2 sharp (window resolution)
 var iso := false              ## isometric view instead of the chase camera
 var zoom := [1.0, 1.0]        ## wheel zoom of the chase and isometric views, 1 = normal, more = further out
@@ -115,6 +122,12 @@ func _ready() -> void:
 	player.crashed.connect(func(f): _shake = minf(1.0, f * 0.09))
 	world.add_child(trouble)
 	trouble.setup(self)
+	world.add_child(fares)
+	fares.setup(self)
+	world.add_child(mates)
+	mates.setup(self)
+	world.add_child(festive)
+	festive.setup(self)
 	_lights()
 	_make_markers()
 	hud.game = self
@@ -153,8 +166,8 @@ func _fit_view() -> void:
 
 func _bind_keys() -> void:
 	var keys := {"throttle": [KEY_W, KEY_UP], "brake": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
-		"slide": [KEY_SPACE], "horn": [KEY_H], "use": [KEY_F, KEY_ENTER], "turn_left": [KEY_Q], "turn_right": [KEY_E], "plan": [KEY_TAB], "pause": [KEY_ESCAPE], "back_look": [KEY_C], "mute": [KEY_M], "radio": [KEY_R], "fullscreen": [KEY_F11], "view": [KEY_V]}
-	var pad := {"slide": JOY_BUTTON_B, "horn": JOY_BUTTON_LEFT_STICK, "radio": JOY_BUTTON_DPAD_UP, "use": JOY_BUTTON_A, "plan": JOY_BUTTON_Y, "pause": JOY_BUTTON_START, "back_look": JOY_BUTTON_RIGHT_SHOULDER, "view": JOY_BUTTON_LEFT_SHOULDER}
+		"slide": [KEY_SPACE], "horn": [KEY_H], "use": [KEY_F, KEY_ENTER], "turn_left": [KEY_Q], "turn_right": [KEY_E], "plan": [KEY_TAB], "pause": [KEY_ESCAPE], "back_look": [KEY_C], "mute": [KEY_M], "radio": [KEY_R], "fullscreen": [KEY_F11], "view": [KEY_V], "phone_up": [KEY_PAGEUP], "phone_down": [KEY_PAGEDOWN], "phone": [KEY_P]}
+	var pad := {"slide": JOY_BUTTON_B, "horn": JOY_BUTTON_LEFT_STICK, "radio": JOY_BUTTON_DPAD_UP, "use": JOY_BUTTON_A, "plan": JOY_BUTTON_Y, "pause": JOY_BUTTON_START, "back_look": JOY_BUTTON_RIGHT_SHOULDER, "view": JOY_BUTTON_LEFT_SHOULDER, "phone": JOY_BUTTON_DPAD_DOWN}
 	var axes := {"throttle": [JOY_AXIS_TRIGGER_RIGHT, 1.0], "brake": [JOY_AXIS_TRIGGER_LEFT, 1.0], "left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0],
 		"turn_left": [JOY_AXIS_RIGHT_X, -1.0], "turn_right": [JOY_AXIS_RIGHT_X, 1.0]}
 	for a in keys:
@@ -218,6 +231,23 @@ func _lights() -> void:
 	rain.mesh = q
 	rain.emitting = false
 	world.add_child(rain)
+	_leaves.amount = 60 # torn off the trees in a gale
+	_leaves.lifetime = 2.2
+	_leaves.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_leaves.emission_box_extents = Vector3(12, 2.2, 12)
+	_leaves.spread = 14.0
+	_leaves.gravity = Vector3(0, -0.6, 0)
+	_leaves.initial_velocity_min = 9.0
+	_leaves.initial_velocity_max = 17.0
+	_leaves.angular_velocity_max = 400.0
+	var leaf := BoxMesh.new()
+	leaf.size = Vector3(0.16, 0.02, 0.1)
+	var green := StandardMaterial3D.new()
+	green.albedo_color = Color("6f8f3c")
+	leaf.material = green
+	_leaves.mesh = leaf
+	_leaves.emitting = false
+	world.add_child(_leaves)
 
 ## Sky and light for the time of day.
 func _daylight(minute: float) -> void:
@@ -229,19 +259,24 @@ func _daylight(minute: float) -> void:
 	var haze := GS.weather.fog(minute)
 	var hard := GS.weather.rain(minute)
 	var warm := maxf(dawn, dusk)
-	var top := Color("5f96b8").lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(Color("10162e"), night)
-	var low := Color("c4d0cc").lerp(Color("ffb877"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(Color("3d3350"), night)
+	var clear := 1.0 - grey
+	var gold := smoothstep(13.3, 16.6, h) * (1.0 - night) # the afternoon turns yellow, then orange
+	var noon := smoothstep(8.5, 11.5, h) * (1.0 - smoothstep(13.0, 15.5, h))
+	var top := Color("5fa3cf").lerp(Color("3f8fd6"), noon).lerp(Color("8f9fb0"), gold * 0.45).lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(Color("10162e"), night)
+	var low := Color("d3e0e4").lerp(Color("b9d6ea"), noon).lerp(Color("f0d493"), gold * 0.8).lerp(Color("ffb068"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(Color("3d3350"), night)
 	sky.sky_top_color = top
 	sky.sky_horizon_color = low
 	sky.ground_horizon_color = low
 	sky.ground_bottom_color = low.darkened(0.3)
 	var arc := clampf((h - 5.5) / 13.0, 0.0, 1.0)
 	sun.rotation = Vector3(-lerpf(0.35, 1.0, sin(arc * PI)), lerpf(1.9, -1.6, arc) + 0.3, 0)
-	sun.light_color = Color("fff1d6").lerp(Color("ff9d5c"), warm * 0.75).lerp(Color("7f93d8"), night)
-	sun.light_energy = lerpf(lerpf(1.25, 0.95, warm) * (1.0 - 0.65 * grey), 0.16, night) * lerpf(sun_gain[0], sun_gain[1], night)
-	env.ambient_light_color = Color("b7c4cf").lerp(Color("d6a58c"), warm * 0.4).lerp(Color("5a5f92"), night)
+	sun.light_color = Color("fffaf0").lerp(Color("ffd27a"), gold * 0.85 * clear).lerp(Color("ff8f45"), warm * 0.8 * (0.35 + 0.65 * clear)).lerp(Color("7f93d8"), night)
+	sun.light_energy = lerpf((lerpf(1.4, 1.05, warm) - 0.1 * gold) * (1.0 - 0.65 * grey), 0.16, night) * lerpf(sun_gain[0], sun_gain[1], night)
+	env.ambient_light_color = Color("b7c4cf").lerp(Color("bdd0e4").lerp(Color("86b4f0"), noon), clear).lerp(Color("cfae88"), gold * 0.6 * clear).lerp(Color("d6a080"), warm * 0.5).lerp(Color("5a5f92"), night)
 	env.ambient_light_energy = lerpf(0.62 * shade_gain[0], 0.5 * shade_gain[1], night)
 	env.fog_light_color = low
+	var gust := GS.weather.gust(minute, Time.get_ticks_msec() / 1000.0)
+	RenderingServer.global_shader_parameter_set("wind", gust)
 	env.fog_density = (0.0042 + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0)
 	RenderingServer.global_shader_parameter_set("night", clampf(night + dusk * 0.25 + grey * 0.12, 0.0, 1.0))
 	RenderingServer.global_shader_parameter_set("wetness", GS.weather.wet(minute))
@@ -265,11 +300,14 @@ func _set_rain(hard: float) -> void:
 	if level != _rain_level:
 		_rain_level = level
 		rain.amount = int((1500 if _iso_on else 420) * [0.3, 0.3, 0.9, 1.6][level])
-		rain.direction = Vector3([0.0, 0.05, 0.1, 0.32][level], -1, 0)
-		var lean := Basis(Vector3.BACK, atan(rain.direction.x))
-		rain.basis = lean # the streaks lean with the wind
 		rain.direction = Vector3.DOWN
 	rain.emitting = level > 0 and state != TITLE
+	var blow := GS.weather.from * GS.weather.wind(GS.minute) # the streaks lean with the wind
+	rain.basis = Basis(Quaternion(Vector3.DOWN, Vector3(blow.x * 0.8, -1, blow.y * 0.8).normalized()))
+	_leaves.emitting = blow.length() > 0.45 and state != TITLE
+	_leaves.direction = Vector3(blow.x, 0.05, blow.y)
+	_leaves.position = Vector3(player.pos.x - blow.x * 14.0, player.height + 2.2, player.pos.y - blow.y * 14.0)
+	Sfx.blow(GS.weather.gust(GS.minute, Time.get_ticks_msec() / 1000.0).length() if state != TITLE and state != EDIT else 0.0)
 
 func _storm(dt: float) -> void:
 	_flash = move_toward(_flash, 0.0, dt * 1.6)
@@ -287,8 +325,8 @@ func _storm(dt: float) -> void:
 			Sfx.play("thunder", -2.0, randf_range(0.85, 1.1))
 	var k := GS.weather.kind(GS.minute)
 	if k != _sky:
-		if _sky != "" and k in ["fog", "drizzle", "rain", "storm"]:
-			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "storm": "Storm! Low streets will flood"}[k], GS.INFO)
+		if _sky != "" and k in ["fog", "drizzle", "rain", "storm", "typhoon"]:
+			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "storm": "Storm! Strong gusts, and low streets will flood", "typhoon": "Typhoon! The wind will shove you, worst on the bridges"}[k], GS.INFO)
 		_sky = k
 	var water := GS.weather.water(GS.minute)
 	if water > 0.3 and not _flood_told:
@@ -346,9 +384,15 @@ func _title() -> void:
 	GS.minute = 1020.0
 	GS.weather.force("sunny")
 	GS.graph.roll_day(GS.rng)
+	GS.graph.set_events([])
+	GS.night = false
 	player.visible = false
 	player.pos = Vector2(48, -100)
 	trouble.clear()
+	fares.clear()
+	mates.clear()
+	festive.clear()
+	traffic.fans = 0.0
 	traffic.player_pos = player.pos
 	traffic.refill()
 	for id in _markers:
@@ -396,9 +440,9 @@ func _test_ride() -> void:
 	traffic.player_pos = player.pos
 	traffic.refill()
 
-func begin_day() -> void:
+func begin_day(late_shift := false) -> void:
 	_stop_eating()
-	GS.start_day()
+	GS.start_day(late_shift)
 	var home := GS.poi("ga")
 	if home.is_empty():
 		home = city.pois[0]
@@ -414,11 +458,17 @@ func begin_day() -> void:
 	_cam_pos = Vector3.INF
 	_iso_focus = Vector2.INF
 	trouble.new_day()
+	fares.new_day()
+	mates.new_day()
+	festive.dress(GS.events)
 	_fuel_warned = false
 	_ride()
 	_sky = ""
 	_flood_told = false
-	GS.toast.emit("Day %d: %s" % [GS.day, forecast()], GS.INFO)
+	GS.toast.emit(("Night %d: %s" if GS.night else "Day %d: %s") % [GS.date(), forecast()], GS.INFO)
+	for ev in GS.events:
+		GS.toast.emit("%s: %s" % [Calendar.EVENTS[ev].name, Calendar.EVENTS[ev].text], Color("ff9ec4"))
+	_yawned = false
 
 ## The rest of the day in a few words.
 static func forecast() -> String:
@@ -431,6 +481,8 @@ static func forecast() -> String:
 		n = w.next(n[0])
 		steps += 1
 	return out
+
+var _yawned := false
 
 func _ride() -> void:
 	state = RIDE
@@ -495,10 +547,14 @@ func _menu(what: String) -> void:
 			if _iso_on:
 				city.open_roads(_roads_in_use(), true)
 			_save_settings()
+		"instant":
+			instant = not instant
+			_save_settings()
 		"view":
 			_switch_view()
 		"mute":
 			Sfx.toggle_mute()
+			menus.queue_redraw()
 		"radio":
 			Sfx.play("click")
 			Sfx.radio.next_station()
@@ -515,6 +571,8 @@ func _menu(what: String) -> void:
 			shop.open(false)
 		"next":
 			begin_day()
+		"night":
+			begin_day(true)
 		"quit":
 			get_tree().quit()
 
@@ -528,6 +586,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		var k := 1 if _iso_on else 0
 		zoom[k] = clampf(zoom[k] * (1.12 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 1.0 / 1.12), ZOOM_MIN[k], ZOOM_MAX[k])
 		_zoom_dirty = 0.6
+	elif e is InputEventMouseButton and e.pressed and state == RIDE and e.button_index == MOUSE_BUTTON_LEFT:
+		if hud.fold_tab().grow(3).has_point(e.position):
+			_fold_phone(not hud.folded)
+	elif state == RIDE and (e.is_action_pressed("phone") or e.is_action_pressed("phone_up") or e.is_action_pressed("phone_down")):
+		_fold_phone(e.is_action("phone_down") if not e.is_action("phone") else not hud.folded)
 	elif e.is_action_pressed("radio") and state in [RIDE, PAUSE]:
 		_menu("radio")
 	elif e.is_action_pressed("mute"):
@@ -537,7 +600,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("back_look") and state == RIDE and _iso_on:
 		_iso_want = snappedf(_iso_want - PI / 4, PI / 2) + PI * 0.75 # on to the next corner
 	elif e.is_action_pressed("pause"):
-		if state == RIDE:
+		if menus.visible and menus.back():
+			pass
+		elif state == RIDE:
 			state = PAUSE
 			_show_only(menus)
 			menus.open("pause")
@@ -603,10 +668,32 @@ func _eat(dt: float) -> void:
 
 func _stop_eating() -> void:
 	_meal = ""
+	_task = {}
 	player.frozen = false
 
+var _task := {}                    ## something else that takes a moment: helping, or being helped
+
+func busy() -> bool:
+	return _meal != "" or not _task.is_empty()
+
+## Stands still for `secs` while `minutes` go by on the clock, then does `done`.
+func start_task(what: String, secs: float, minutes: float, done: Callable) -> void:
+	_task = {"text": what, "secs": secs, "minutes": minutes, "t": 0.0, "done": done}
+	player.frozen = true
+
+func _work(dt: float) -> void:
+	var job := _task
+	job.t += dt
+	hud.progress = minf(1.0, job.t / job.secs)
+	hud.progress_text = job.text
+	GS.advance(job.minutes * dt / job.secs)
+	if job.t >= job.secs and not _task.is_empty(): # the shift may have ended meanwhile
+		_task = {}
+		player.frozen = false
+		job.done.call()
+
 func use() -> void:
-	if player.vel.length() > 3.0 or player.down > 0.0 or _meal != "" or trouble.stopped > 0.0:
+	if player.vel.length() > 3.0 or player.down > 0.0 or busy() or trouble.stopped > 0.0:
 		return
 	if trouble.hunted() != null:
 		GS.toast.emit("Not with the police after you!", GS.BAD)
@@ -614,7 +701,17 @@ func use() -> void:
 		return
 	var p := near_poi()
 	if p.is_empty():
-		_order()
+		var w := fares.near()
+		var s := mates.near()
+		if w != null and GS.passenger().is_empty():
+			fares.board(w)
+			Sfx.play("load")
+		elif s != null:
+			mates.help(s)
+		elif w != null:
+			Sfx.play("deny")
+		else:
+			_order()
 		return
 	if GS.route.size() > 0 and GS.route[0] == {"poi": p.id}:
 		GS.toggle_poi(p.id)
@@ -646,7 +743,10 @@ func _cargo_changed() -> void:
 			who.material_override = Models.prop_material()
 			who.position = Vector3(p.door.x - p.stop.x, Terrain.h(p.door) - Terrain.h(p.stop), p.door.y - p.stop.y)
 			who.rotation.y = atan2(-p.out.x, -p.out.y)
-			n.add_child(who)
+			if p.get("kind", "") == "fare": # nobody is waiting for them
+				who.queue_free()
+			else:
+				n.add_child(who)
 			world.add_child(n)
 			_markers[p.id] = n
 	for id in _markers.keys():
@@ -662,11 +762,14 @@ func _physics_process(dt: float) -> void:
 		player.step(dt)
 		traffic.player_pos = player.pos
 		traffic.player_vel = player.vel
+		traffic.in_view = _iso_on
 		traffic.player_dir = player.forward()
 		var t0 := Time.get_ticks_usec()
 		traffic.step(dt, GS.minute)
 		forecourt.step(dt)
 		trouble.step(dt)
+		fares.step(dt)
+		mates.step(dt)
 		traffic_us = lerpf(traffic_us, Time.get_ticks_usec() - t0, 0.01)
 		train.step(dt, GS.minute, player.pos)
 		_handover(dt)
@@ -689,22 +792,27 @@ func _handover(dt: float) -> void:
 	if _meal != "":
 		_eat(dt)
 		return
+	if not _task.is_empty():
+		_work(dt)
+		return
 	if player.down > 0.0:
 		return
 	for p in GS.cargo:
 		var reach := 3.4 if graph.edges[p.edge].type > 0 else 2.6
 		if p.stop.distance_to(player.pos) < reach:
 			if speed > 1.6:
-				hud.prompt = "Stop here for %s" % p.name
+				hud.prompt = ("Drop %s off here" if p.kind == "fare" else "Stop here for %s") % p.name
 				return
 			if _hand_id != p.id:
 				_hand_id = p.id
 				_hand = 0.0
 			_hand += dt
 			hud.progress = _hand / GS.handover_time()
-			hud.progress_text = "Handing over %s" % p.name
+			hud.progress_text = ("%s is getting off" if p.kind == "fare" else "Handing over %s") % p.name
 			if _hand >= GS.handover_time():
 				_hand_id = -1
+				if p.kind == "fare":
+					fares.bye(p)
 				var res := GS.deliver(p)
 				Sfx.play("late" if res.late > 0.0 else "cash")
 			return
@@ -723,13 +831,21 @@ func _handover(dt: float) -> void:
 		for c in train.crossings:
 			if c.closed and c.at.distance_to(player.pos) < 22.0:
 				hud.prompt = "Barriers down: train passing"
+		var ride := fares.near()
+		var fix := mates.near()
+		if hud.prompt == "" and ride != null and (GS.passenger().is_empty() or fix == null):
+			hud.prompt_icon = "person"
+			hud.prompt = fares.offer(ride)
+		elif hud.prompt == "" and fix != null:
+			hud.prompt_icon = "help"
+			hud.prompt = mates.offer(fix)
 		var s := city.stall_near(player.pos, player.loc.edge)
 		if not s.is_empty() and hud.prompt == "":
 			var m: Dictionary = GS.MENU[s[2]]
 			hud.prompt_icon = Glyphs.STALL[s[2]]
 			hud.prompt = GS.no_sale(s[2])
 			if hud.prompt == "":
-				hud.prompt = "[F] %s  %s, %d min: %s" % [m.name, GS.cash(m.price), m.takes, GS.PERKS[m.gives]]
+				hud.prompt = "[F] %s  %s, %d min: %s" % [m.name, GS.cash(GS.price_of(s[2])), m.takes, GS.PERKS[m.gives]] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
 
 func _red_lights() -> void:
 	var e := graph.edges[player.loc.edge]
@@ -755,9 +871,15 @@ func _process(dt: float) -> void:
 		_zoom_dirty -= dt
 		if _zoom_dirty <= 0.0:
 			_save_settings()
+	traffic.density = lerpf(1.0, 0.45, smoothstep(1200.0, 1290.0, GS.minute))
 	traffic.sight = maxf(60.0, cam.size * 1.3) if _iso_on else 60.0
 	if state != PAUSE:
 		metro.step(dt)
+		traffic.fans = 0.55 * smoothstep(Calendar.FULL_TIME - 5.0, Calendar.FULL_TIME + 10.0, GS.minute) * (1.0 - smoothstep(Calendar.PARTY_OVER - 40.0, Calendar.PARTY_OVER, GS.minute)) if "football" in GS.events and state != TITLE else 0.0
+		if GS.tired() > 0.3 and not _yawned and state == RIDE:
+			_yawned = true
+			GS.toast.emit("Your eyes are closing: coffee or trà đá keeps you awake", GS.BAD)
+		leisure.asleep = GS.minute > 1320.0
 		leisure.player_pos = player.pos
 		leisure.step(dt)
 	_signal_wait -= dt
@@ -776,7 +898,7 @@ func _process(dt: float) -> void:
 		if _look <= 0.0:
 			_look = 0.2
 			city.open_roads(_roads_in_use())
-		city.ease_cut(dt)
+		city.ease_cut(99.0 if instant else dt)
 	else:
 		_camera(dt)
 	_set_rain(GS.weather.rain(GS.minute))
@@ -807,6 +929,12 @@ const VIEW_REACH := 60.0        ## metres around the rider where the route is ke
 const ZOOM_MIN := [0.65, 0.45]
 const ZOOM_MAX := [2.6, 1.65]
 var _zoom_dirty := 0.0          ## counts down to saving a new zoom
+
+func _fold_phone(down: bool) -> void:
+	if hud.folded != down:
+		hud.folded = down
+		Sfx.play("click")
+		_save_settings()
 
 func _switch_view() -> void:
 	iso = not iso
@@ -868,6 +996,27 @@ func _cut_dir() -> Vector2:
 	var yaw := snappedf(_iso_yaw, PI / 8)
 	return Vector2(sin(yaw), cos(yaw))
 
+## Whether a wall or roof stands between the isometric camera and the rider.
+func rider_hidden() -> bool:
+	var toward := Vector2(sin(_iso_yaw), cos(_iso_yaw))
+	var solid := city.solid
+	var d := 0.8
+	while d < 100.0:
+		var p := player.pos + toward * d
+		var y := player.height + 1.0 + d * tan(ISO_PITCH)
+		var pool = solid._cells.get(Vector2i(floori(p.x / CollisionGrid.CELL), floori(p.y / CollisionGrid.CELL)))
+		if pool != null:
+			for id in pool:
+				var half := solid.h[id]
+				if minf(half.x, half.y) < 0.6: # posts and thin walls hide nobody
+					continue
+				var q := p - solid.c[id]
+				var ax := solid.ax[id]
+				if absf(q.dot(ax)) < half.x + 0.4 and absf(q.dot(ax.orthogonal())) < half.y + 0.4 and city.top_of(id) > y:
+					return true
+		d += 0.8
+	return false
+
 func _iso_camera(dt: float) -> void:
 	_iso_want += Input.get_axis("turn_left", "turn_right") * TURN * dt
 	_iso_yaw = lerpf(_iso_yaw, _iso_want, 1.0 - exp(-9.0 * dt))
@@ -894,6 +1043,15 @@ func _iso_camera(dt: float) -> void:
 		_bubble_at = player.pos
 	_bubble_at = _bubble_at.lerp(player.pos, 1.0 - exp(-10.0 * dt))
 	RenderingServer.global_shader_parameter_set("iso_focus", Vector3(_bubble_at.x, player.height, _bubble_at.y))
+	_open_hold = 0.35 if buildings != 2 and rider_hidden() else _open_hold - dt # no blinking in the gaps between houses
+	_open = move_toward(_open, 1.0 if _open_hold > 0.0 else 0.0, dt * (5.0 if _open_hold > 0.0 else 2.5))
+	if instant:
+		_open = 1.0 if _open_hold > 0.0 else 0.0
+	RenderingServer.global_shader_parameter_set("iso_open", _open)
+	RenderingServer.global_shader_parameter_set("iso_snap", 1.0 if instant else 0.0)
+	var seen := Vector2(-player.forward().y, player.forward().x).dot(Vector2(sin(_iso_yaw), cos(_iso_yaw)))
+	if absf(seen) > 0.15:
+		player.near_side = -signf(seen)
 	RenderingServer.global_shader_parameter_set("iso_scroll", Vector2(posmod(roundi(p.dot(b.x) / px), 4), posmod(-roundi(p.dot(b.y) / px), 4)))
 	RenderingServer.global_shader_parameter_set("iso_bubble", 0.0 if buildings == 2 else maxf(BUBBLE[0], cam.size * BUBBLE[1]))
 
@@ -920,6 +1078,9 @@ func _load_settings() -> void:
 		iso = bool(f.get_value("view", "isometric", iso))
 		buildings = clampi(int(f.get_value("view", "buildings", buildings)), 0, 2)
 		menus.buildings = buildings
+		instant = bool(f.get_value("view", "instant", instant))
+		menus.instant = instant
+		hud.folded = bool(f.get_value("view", "phone_down", false))
 		Sfx.radio.tune_to(int(f.get_value("radio", "station", 0)))
 		Sfx.radio.set_level(int(f.get_value("radio", "level", 1)))
 		for k in 2:
@@ -929,12 +1090,15 @@ func _load_settings() -> void:
 func _save_settings() -> void:
 	menus.pixels = pixels
 	menus.buildings = buildings
+	menus.instant = instant
 	menus.queue_redraw()
 	if GS.saving:
 		var f := ConfigFile.new()
 		f.set_value("view", "pixels", pixels)
 		f.set_value("view", "isometric", iso)
 		f.set_value("view", "buildings", buildings)
+		f.set_value("view", "instant", instant)
+		f.set_value("view", "phone_down", hud.folded)
 		f.set_value("view", "zoom_chase", zoom[0])
 		f.set_value("view", "zoom_iso", zoom[1])
 		f.set_value("radio", "station", Sfx.radio.station)
@@ -942,6 +1106,7 @@ func _save_settings() -> void:
 		f.save(SETTINGS)
 
 func _camera(dt: float) -> void:
+	player.near_side = 1.0
 	var f := player.forward()
 	var back := Input.is_action_pressed("back_look")
 	_cam_dir = _cam_dir.slerp(f, 1.0 - exp(-5.5 * dt)) if _cam_dir.dot(f) > -0.95 else f

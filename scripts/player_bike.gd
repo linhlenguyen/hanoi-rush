@@ -40,7 +40,10 @@ var _rear := MeshInstance3D.new()
 var _cargo := MeshInstance3D.new()
 var _body := MeshInstance3D.new()
 var _rider := MeshInstance3D.new()
+var _pillion := MeshInstance3D.new()  ## a passenger
 var _lamp := SpotLight3D.new()
+var blown := Vector2.ZERO           ## the gust hitting the bike
+var near_side := 1.0                ## the side of the bike the camera can see, set by the isometric view
 var pushing := false             ## out of fuel: off the bike and walking it along
 var _walker := Node3D.new()
 var _legs: Array[MeshInstance3D] = []
@@ -57,7 +60,7 @@ var _smoking := false
 
 func _ready() -> void:
 	add_child(_tilt)
-	for m in [_body, _rider, _cargo, _front, _rear]:
+	for m in [_body, _rider, _pillion, _cargo, _front, _rear]:
 		m.material_override = Models.prop_material()
 		_tilt.add_child(m)
 	_front.mesh = Models.get_mesh("wheel")
@@ -129,7 +132,10 @@ func _ready() -> void:
 
 func refresh_look() -> void:
 	_body.mesh = Models.hero_body(GS.bike)
-	_cargo.mesh = Models.cargo(Models.rack_size(GS.capacity()), float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return p.slots))
+	var guest := GS.passenger()
+	_pillion.mesh = null if guest.is_empty() else Models.get_mesh("pillion_%d" % guest.look)
+	_cargo.position.z = 0.0 if guest.is_empty() else 0.24 # shoved back to make room
+	_cargo.mesh = Models.cargo(Models.rack_size(GS.capacity()), float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return p.slots), GS.cargo.map(func(p): return p.kind).filter(func(k): return k in GS.JOBS))
 	wide = GS.girth() if GS.girth() > RADIUS else 0.0
 
 func forward() -> Vector2:
@@ -221,6 +227,9 @@ func step(dt: float) -> void:
 		pushing = true
 		GS.toast.emit("Battery flat! Push it to a petrol station" if GS.electric() else "Out of fuel! Push it to a petrol station", GS.BAD)
 	var bad := _ailing(dt, v)
+	var sleepy := GS.tired()
+	if sleepy > 0.0: # nodding off, and drifting with it
+		bad += sin(_age * 0.9) * maxf(0.0, sin(_age * 0.37)) * 0.55 * sleepy * clampf(v / 6.0, 0.0, 1.0)
 	var agility := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.35 * GS.load_drag()) * GS.stat("nimble")
 	if in_slide:
 		agility *= 1.45
@@ -232,6 +241,7 @@ func step(dt: float) -> void:
 	var slip := vel.dot(side)
 	var grip := (8.5 + 1.4 * tires) * (1.0 - 0.4 * GS.wreck()) * (1.0 - 0.45 * wet) * (0.22 if in_slide else 1.0)
 	vel -= side * slip * (1.0 - exp(-grip * dt))
+	_blow(side, v, dt)
 	if in_slide and v > 0.0:
 		vel -= f * minf(v, 3.0 * dt)
 
@@ -308,6 +318,14 @@ func step(dt: float) -> void:
 	_lean = lerpf(_lean, clampf(_steer * v * 0.055, -0.62, 0.62), 1.0 - exp(-9.0 * dt))
 	_spin += v * dt / 0.3
 	_sync(dt)
+
+const WIND := 15.0                 ## how hard a full gale shoves the bike sideways
+
+## The wind shoves you off your line: most on the bridges, hardly at all between alley walls.
+func _blow(side: Vector2, v: float, dt: float) -> void:
+	blown = GS.weather.gust(GS.minute, _age) * (1.5 if deck >= 0 else [0.25, 0.8, 1.0][graph.edges[loc.edge].type] if not loc.is_empty() else 1.0)
+	if blown.length() > 0.12 and not pushing:
+		vel += side * blown.dot(side) * WIND * clampf(v / 9.0, 0.0, 1.2) * dt
 
 ## The kerbs of a flyover: [position kept on the deck, normal of the side touched].
 func _parapet() -> Array:
@@ -462,7 +480,7 @@ func _sync(dt: float) -> void:
 	var fall := 0.0
 	if down > 0.0:
 		fall = clampf(minf(down * 4.0, 1.0), 0.0, 1.0) * 1.35
-	_tilt.rotation.z = -_lean - fall - signf(_steer) * sway * (0.35 + 0.08 * sin(Time.get_ticks_msec() * 0.03))
+	_tilt.rotation.z = -_lean - blown.dot(Vector2(-forward().y, forward().x)) * 0.16 - (0.09 * near_side if pushing else 0.0) - fall - signf(_steer) * sway * (0.35 + 0.08 * sin(Time.get_ticks_msec() * 0.03))
 	var w := GS.wreck() * clampf(0.25 + vel.length() / 8.0, 0.0, 1.0) # a loose, rattling frame
 	_tilt.position = Vector3(sin(_age * 47.0) * 0.022, absf(sin(_age * 39.0)) * 0.05, 0) * w
 	_tilt.rotation.z += sin(_age * 31.0) * 0.05 * w
@@ -471,7 +489,9 @@ func _sync(dt: float) -> void:
 	_rider.rotation.z = -_lean * 0.25
 	_rider.visible = not pushing
 	_walker.visible = pushing
-	if pushing:
+	if pushing: # beside the bike, on the side in view: -1 mirrors them to the right
+		_walker.scale.x = near_side
+		_walker.position.x = -0.68 * near_side
 		var pace := clampf(vel.length() / WALK_SPEED, 0.0, 1.0)
 		_stride += vel.dot(forward()) * dt * 2.7
 		_legs[0].rotation.x = sin(_stride) * 0.6 * pace
