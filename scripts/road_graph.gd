@@ -8,6 +8,8 @@ const FLOW := [8.0, 11.5, 14.5]      ## free-flowing speed, m/s
 const SIGNAL_WAIT := 3.5
 const CYCLE := 26.0
 const CELL := 40.0
+const DECK := 5.0                   ## how high a flyover rises
+const DECK_HALF := 3.2
 const CHECKPOINTS := 16             ## junctions with a traffic officer each day
 
 class Edge:
@@ -26,6 +28,21 @@ class Edge:
 	var low := PackedFloat32Array([0.0, 0.0, 0.0])  ## how low the ground lies along it
 	var lowest := 0.0
 	var rail := false      ## the train runs along it, so no traffic
+	var deck := false      ## a flyover: a road of its own above another
+	var ramp := 1.0        ## metres each end of a flyover takes to climb
+	var inner := 0.0       ## traffic keeps this far from the middle, where a ramp stands
+	var high := false      ## some of it lies on the embankment
+	var steep := false     ## and it goes up or down
+	## Height of a flyover's deck above the ground, eased in at both ends of the ramp.
+	func lift(s: float) -> float:
+		if not deck:
+			return 0.0
+		var t := clampf(minf(s, length - s) / ramp, 0.0, 1.0)
+		if t < 0.2:
+			return DECK * 1.25 * t * t / 0.4
+		if t > 0.8:
+			return DECK * (1.0 - 1.25 * (1.0 - t) * (1.0 - t) / 0.4)
+		return DECK * 1.25 * (t - 0.1)
 	func at(s: float, lat := 0.0) -> Vector2:
 		return pa + dir * s + right * lat
 	func other(n: int) -> int:
@@ -35,6 +52,9 @@ var nodes := PackedVector2Array()
 var node_edges: Array = []
 var node_trim := PackedFloat32Array()
 var edges: Array[Edge] = []
+var streets: Array[Edge] = []   ## the ones on the ground
+var decks: Array[Edge] = []     ## and the flyovers
+var feet := {}                  ## nodes where a flyover meets the ground
 var signals := {}         ## node -> axis Vector2 of phase group 0
 var weather: Weather      ## null = always dry
 var police := {}          ## node -> true, re-rolled daily
@@ -42,6 +62,7 @@ var _grid := {}
 var islands: Array = []   ## roads left out because nothing joins them to the rest: [index in ROADS, where]
 
 func build() -> void:
+	Terrain.setup()
 	var roads := []
 	for r in CityData.ROADS:
 		var pts := PackedVector2Array()
@@ -76,7 +97,64 @@ func build() -> void:
 					_add_edge(prev, cur, CityData.ROADS[ri][1], CityData.ROADS[ri][0])
 				prev = cur
 	_drop_islands()
+	for f in CityData.FLYOVERS:
+		_flyover(f[0], Vector2(f[1], f[2]))
+	for e in edges:
+		(decks if e.deck else streets).append(e)
 	_finish()
+
+## Carries the straightest avenue through a junction over the top of it. The
+## avenue is cut at both feet of the bridge; nothing happens if there is no room.
+func _flyover(road: String, near_to: Vector2) -> void:
+	var x := -1
+	for n in nodes.size():
+		if nodes[n].distance_to(near_to) < 15.0:
+			x = n
+	if x < 0:
+		return
+	var best := []
+	for i in node_edges[x]:
+		for j in node_edges[x]:
+			if i >= j or edges[i].type != CityData.AVENUE or edges[j].type != CityData.AVENUE or edges[i].name == edges[j].name and edges[i].length < 1.0:
+				continue
+			var d0 := (nodes[edges[i].other(x)] - nodes[x]).normalized()
+			var d1 := (nodes[edges[j].other(x)] - nodes[x]).normalized()
+			if d0.dot(d1) < -0.99 and (best.is_empty() or d0.dot(d1) < best[2]) and road.contains(edges[i].name) :
+				best = [edges[i], edges[j], d0.dot(d1)]
+	if best.is_empty():
+		return
+	var reach := minf(60.0, minf(best[0].length, best[1].length) - 12.0)
+	if reach < 38.0:
+		return
+	var ends := []
+	for k in 2:
+		var e: Edge = best[k]
+		var far := e.other(x)
+		var foot := nodes.size()
+		nodes.append(nodes[x] + (nodes[far] - nodes[x]).normalized() * reach)
+		node_edges.append(PackedInt32Array())
+		var list: PackedInt32Array = node_edges[far]
+		list.remove_at(list.find(e.id))
+		node_edges[far] = list
+		if e.a == x:
+			e.b = foot
+		else:
+			e.a = foot
+		_fit(e)
+		e.inner = DECK_HALF + 1.0
+		node_edges[foot].append(e.id)
+		_add_edge(foot, far, e.type, e.name)
+		feet[foot] = true
+		ends.append(foot)
+	_add_edge(ends[0], ends[1], CityData.AVENUE, road.get_slice("|", 1))
+	var deck := edges[-1]
+	deck.deck = true
+	deck.half = DECK_HALF
+	deck.low.fill(0.0)
+	deck.lowest = 0.0
+	deck.ramp = deck.length * 0.5 - 9.0
+	deck.high = true
+	deck.steep = true
 
 ## Keeps the largest piece of the network, so nobody lives where you cannot ride.
 func _drop_islands() -> void:
@@ -168,19 +246,30 @@ func _add_edge(a: int, b: int, type: int, road: String) -> void:
 	e.b = b
 	e.type = type
 	e.name = road
-	e.pa = nodes[a]
-	e.pb = nodes[b]
-	e.length = e.pa.distance_to(e.pb)
-	e.dir = (e.pb - e.pa) / e.length
-	e.right = Vector2(-e.dir.y, e.dir.x)
-	e.half = HALF[type]
-	for i in 3:
-		e.low[i] = Weather.bowl(e.at(e.length * (i * 2 + 1) / 6.0))
-		e.lowest = maxf(e.lowest, e.low[i])
+	_fit(e)
 	e.rail = road.ends_with("Đường Tàu")
 	edges.append(e)
 	node_edges[a].append(e.id)
 	node_edges[b].append(e.id)
+
+## Works out where a road runs from the junctions at its ends.
+func _fit(e: Edge) -> void:
+	e.pa = nodes[e.a]
+	e.pb = nodes[e.b]
+	e.length = e.pa.distance_to(e.pb)
+	e.dir = (e.pb - e.pa) / e.length
+	e.right = Vector2(-e.dir.y, e.dir.x)
+	e.half = HALF[e.type]
+	e.lowest = 0.0
+	for i in 3:
+		e.low[i] = Weather.bowl(e.at(e.length * (i * 2 + 1) / 6.0))
+		e.lowest = maxf(e.lowest, e.low[i])
+	var up := []
+	for i in ceili(e.length / 6.0) + 1:
+		for lat in [-e.half, 0.0, e.half]:
+			up.append(Terrain.h(e.at(minf(i * 6.0, e.length), lat)))
+	e.high = up.max() > 0.0
+	e.steep = up.max() - up.min() > 0.002
 
 func _finish() -> void:
 	node_trim.resize(nodes.size())
@@ -191,6 +280,8 @@ func _finish() -> void:
 		var axis := Vector2.ZERO
 		for ei in node_edges[n]:
 			var e := edges[ei]
+			if e.deck:
+				continue
 			trim = maxf(trim, e.half + 1.0)
 			if e.type >= CityData.STREET:
 				wide += 1
@@ -198,10 +289,10 @@ func _finish() -> void:
 				avenues += 1
 				if axis == Vector2.ZERO:
 					axis = e.dir
-		node_trim[n] = trim
+		node_trim[n] = 5.0 if feet.has(n) else trim
 		if avenues >= 1 and wide >= 3 and node_edges[n].size() >= 3:
 			signals[n] = axis
-	for e in edges:
+	for e in streets:
 		var box := Rect2(e.pa, Vector2.ZERO).expand(e.pb).grow(30.0)
 		for cx in range(floori(box.position.x / CELL), floori(box.end.x / CELL) + 1):
 			for cy in range(floori(box.position.y / CELL), floori(box.end.y / CELL) + 1):
@@ -262,7 +353,27 @@ func signal_state(n: int, e: Edge, clock: float) -> int:
 func near(p: Vector2) -> PackedInt32Array:
 	return _grid.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)), PackedInt32Array())
 
-## Nearest road position: {edge, s, dist, lat}
+## Height of the surface at a spot: the ground, or the flyover with that id.
+func height(p: Vector2, deck := -1) -> float:
+	if deck < 0:
+		return Terrain.h(p)
+	var e := edges[deck]
+	return e.lift((p - e.pa).dot(e.dir))
+
+## Which flyover you are on after moving to p, or -1 for the ground. You get on
+## and off at its feet; in between, the parapets and the drop keep you there.
+func deck_at(p: Vector2, was: int) -> int:
+	if was >= 0:
+		var s := (p - edges[was].pa).dot(edges[was].dir)
+		return was if s > 0.4 and s < edges[was].length - 0.4 else -1
+	for e in decks:
+		var d := p - e.pa
+		var s := d.dot(e.dir)
+		if absf(d.dot(e.right)) < e.half and ((s > 0.4 and s < 3.6) or (s < e.length - 0.4 and s > e.length - 3.6)):
+			return e.id
+	return -1
+
+## Nearest road position on the ground: {edge, s, dist, lat}
 func locate(p: Vector2) -> Dictionary:
 	var pool = _grid.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)))
 	var best := {"edge": 0, "s": 0.0, "dist": INF, "lat": 0.0}

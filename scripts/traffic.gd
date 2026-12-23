@@ -57,8 +57,11 @@ class Agent:
 	var want := 4.0
 	var blocked := false
 	var dodge := 0.0
+	var lift := 0.0              ## metres above the ground, on a flyover
 	var held := false            ## waiting behind the rider
 	var hunted := false          ## off after the rider: Trouble steers it
+	var visiting := false        ## at a petrol station: Forecourt steers it
+	var asked: Object = null     ## the last station it thought about
 	var turn_in := 0            ## staggers the thinking across frames
 
 class Walker:
@@ -84,6 +87,7 @@ var walkers: Array[Walker] = []
 var player_pos := Vector2.ZERO
 var player_vel := Vector2.ZERO
 var player_dir := Vector2.UP
+var player_lift := 0.0
 var clock := 0.0
 var rng := RandomNumberGenerator.new()
 var _hash := {}
@@ -97,6 +101,7 @@ var sight := 60.0             ## nobody appears closer than this
 var density := 1.0
 var _tick := 0
 var crowd := 0.0
+var fills := 0                ## times the streets were emptied and filled again
 
 func setup(g: RoadGraph) -> void:
 	graph = g
@@ -124,6 +129,7 @@ func _layer(model: String, n: int) -> MultiMesh:
 func refill() -> void:
 	agents.clear()
 	walkers.clear()
+	fills += 1
 	_filling = true
 	_scan = 0.0
 
@@ -144,7 +150,7 @@ func step(dt: float, minute: float) -> void:
 	crowd = 0.0
 	for i in range(agents.size() - 1, -1, -1):
 		var a := agents[i]
-		if not a.hunted:
+		if not a.hunted and not a.visiting:
 			if (_tick + a.turn_in) % 3 == 0:
 				_think(a, dt * 3.0, minute)
 			_drive(a, dt)
@@ -168,7 +174,7 @@ func _scan_edges(minute: float) -> void:
 		var c := Geometry2D.get_closest_point_to_segment(player_pos, e.pa, e.pb)
 		if c.distance_to(player_pos) > SPAWN_MAX:
 			continue
-		var lanes: float = [0.10, 0.75, 1.5][e.type]
+		var lanes: float = 0.6 if e.deck else [0.10, 0.75, 1.5][e.type]
 		var w: float = 0.0 if e.rail else minf(e.length, 200.0) * lanes * (0.35 + 1.25 * graph.congestion(e, minute))
 		_near_weight += w
 		_near_edges.append([e, _near_weight])
@@ -213,6 +219,8 @@ func _spawn(min_d: float) -> void:
 		if r < 0.0:
 			a.kind = BICYCLE + i
 			break
+	if e.deck and not _may_climb(a.kind):
+		a.kind = BIKE
 	a.edge = e
 	a.fwd = rng.randf() < 0.5
 	a.s = rng.randf_range(4.0, e.length - 4.0)
@@ -220,15 +228,27 @@ func _spawn(min_d: float) -> void:
 	a.want_lat = a.lat
 	a.dir = e.dir if a.fwd else -e.dir
 	a.pos = e.at(a.s, a.lat)
+	a.lift = e.lift(a.s)
 	var d := a.pos.distance_to(player_pos)
 	if d < min_d or d > SPAWN_MAX + 10.0:
 		return
 	if not _filling and d < 98.0 and (a.pos - player_pos).dot(player_dir) > 0.35 * d:
 		return # never pop up in plain sight
 	for b in agents:
-		if b.pos.distance_squared_to(a.pos) < pow(HALF_LEN[a.kind] + HALF_LEN[b.kind] + 0.6, 2.0):
+		if absf(a.lift - b.lift) < LEVEL and b.pos.distance_squared_to(a.pos) < pow(HALF_LEN[a.kind] + HALF_LEN[b.kind] + 0.6, 2.0):
 			return
 	a.speed = 4.0
+	_dress(a)
+	agents.append(a)
+
+## A vehicle standing still, for someone else to place.
+func make(kind: int) -> Agent:
+	var a := Agent.new()
+	a.kind = kind
+	_dress(a)
+	return a
+
+func _dress(a: Agent) -> void:
 	a.bold = rng.randf()
 	a.turn_in = rng.randi() % 3
 	a.paint = Color(PAINTS[rng.randi() % PAINTS.size()]) if LIGHT[a.kind] else Color(CAR_PAINTS[rng.randi() % CAR_PAINTS.size()])
@@ -237,16 +257,25 @@ func _spawn(min_d: float) -> void:
 	if a.kind == TAXI:
 		a.paint = Color("1f9b56") if rng.randf() < 0.6 else Color("e9e9e6")
 	a.paint.a = rng.randf()
-	agents.append(a)
+
+const LEVEL := 2.2               ## further apart in height than this, two vehicles never meet
+
+## Flyovers are for bikes and cars only.
+static func _may_climb(kind: int) -> bool:
+	return kind != TRUCK and kind != BUS and kind < BICYCLE
 
 func _lane(kind: int, e: RoadGraph.Edge, fwd: bool) -> float:
 	var sgn := 1.0 if fwd else -1.0
+	if e.deck:
+		return sgn * (rng.randf_range(0.9, 2.7) if LIGHT[kind] else 1.6)
 	if e.type == CityData.ALLEY:
 		return sgn * rng.randf_range(0.7, 1.1)
 	if kind >= BICYCLE: # pedal power keeps to the kerb
 		return sgn * (e.half - HALF_WID[kind] - rng.randf_range(0.1, 0.35))
 	if e.type == CityData.STREET:
 		return sgn * (rng.randf_range(1.0, 3.8) if LIGHT[kind] else 1.9)
+	if e.inner > 0.0 and kind < BICYCLE: # past the ramp of a flyover
+		return sgn * (rng.randf_range(e.inner + 0.7, 7.3) if LIGHT[kind] else 6.1)
 	if LIGHT[kind]:
 		return sgn * rng.randf_range(2.6, 7.2)
 	return sgn * (2.1 if rng.randf() < 0.65 else 5.6)
@@ -278,7 +307,7 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 				if cell == null:
 					continue
 				for b in cell:
-					if b == a or b.ghost > 0.0 or b.hunted:
+					if b == a or b.ghost > 0.0 or b.hunted or absf(b.lift - a.lift) > LEVEL:
 						continue
 					var rel: Vector2 = b.pos - a.pos
 					var along := rel.dot(a.dir)
@@ -301,7 +330,7 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 	a.held = false
 	var pr := player_pos - a.pos
 	var pa := pr.dot(a.dir)
-	if a.ghost <= 0.0 and pa > 0.0 and pa < look + hl + 1.5 and absf(pr.dot(side)) < hw + 0.65:
+	if a.ghost <= 0.0 and absf(player_lift - a.lift) < LEVEL and pa > 0.0 and pa < look + hl + 1.5 and absf(pr.dot(side)) < hw + 0.65:
 		want = minf(want, maxf(0.0, (pa - hl - 1.3) * 0.9 + maxf(0.0, player_vel.dot(a.dir))))
 		dodge = -signf(pr.dot(side))
 		a.held = want < 1.2 and player_vel.length_squared() < 1.0
@@ -386,6 +415,9 @@ func _drive(a: Agent, dt: float) -> void:
 			var p := a.c0.bezier_interpolate(a.c1, a.c2, a.c3, a.u)
 			var d := a.c0.bezier_derivative(a.c1, a.c2, a.c3, a.u)
 			a.pos = p
+			for t: RoadGraph.Edge in [a.edge, a.next]:
+				if t.deck:
+					a.lift = t.lift((p - t.pa).dot(t.dir))
 			if d.length_squared() > 0.01:
 				a.dir = d.normalized()
 		return
@@ -397,13 +429,16 @@ func _drive(a: Agent, dt: float) -> void:
 		a.want_lat = move_toward(a.want_lat, (e.half - hw - 0.2) * sgn, dt * 0.5)
 	var lo := 0.55 if e.type == CityData.ALLEY else 0.7
 	var hi := (ALLEY_LANE if e.type == CityData.ALLEY else e.half - 0.1) - hw
-	if a.kind <= BIKE_LOAD and e.type > 0 and a.bold > 0.8:
+	if e.inner > 0.0:
+		lo = e.inner + hw * 0.5
+	elif a.kind <= BIKE_LOAD and e.type > 0 and a.bold > 0.8 and not e.deck:
 		lo = -1.0 # the brave spill over the centre line
 	a.want_lat = clampf(a.want_lat * sgn, minf(lo + hw * 0.5, hi), hi) * sgn
 	var before := a.lat
 	a.lat = move_toward(a.lat, a.want_lat, clampf(a.speed * 0.4, 0.45 if LIGHT[a.kind] and a.dodge != 0.0 else 0.0, 1.5) * dt)
 	a.sway = lerpf(a.sway, clampf((a.lat - before) / maxf(dt, 0.001) * sgn * 0.22, -0.3, 0.3), 0.1)
 	a.s += a.speed * dt * sgn
+	a.lift = e.lift(a.s)
 	a.pos = e.at(a.s, a.lat)
 	a.dir = e.dir * sgn
 
@@ -416,9 +451,11 @@ func _begin_turn(a: Agent, node: int) -> void:
 			continue
 		if not LIGHT[a.kind] and n.type == CityData.ALLEY:
 			continue
-		if a.kind == BUS and n.type != CityData.AVENUE:
+		if a.kind == BUS and n.type != CityData.AVENUE or n.deck and not _may_climb(a.kind):
 			continue
 		var straight := (n.dir if n.a == node else -n.dir).dot(a.dir)
+		if graph.feet.has(node) and straight < 0.0:
+			continue
 		var w: float = [0.12, 1.0, 1.7][n.type] * (1.0 + maxf(0.0, straight))
 		total += w
 		options.append([n, total])
@@ -449,7 +486,7 @@ func horn(at: Vector2, d: Vector2, people := true) -> void:
 	for a in agents:
 		var r := a.pos - at
 		var along := r.dot(d)
-		if along > 0.0 and along < 20.0 and absf(r.dot(side)) < 2.6 and LIGHT[a.kind] and not a.turning:
+		if along > 0.0 and along < 20.0 and absf(a.lift - player_lift) < LEVEL and absf(r.dot(side)) < 2.6 and LIGHT[a.kind] and not a.turning:
 			var push := signf(r.dot(side)) if absf(r.dot(side)) > 0.1 else 1.0
 			a.want_lat += push * side.dot(a.edge.right) * 2.0
 			a.lat += push * side.dot(a.edge.right) * 0.25
@@ -460,7 +497,7 @@ func horn(at: Vector2, d: Vector2, people := true) -> void:
 # --------------------------------------------------------------- pedestrians
 func _spawn_walker(min_d: float) -> void:
 	var e: RoadGraph.Edge = _near_edges[rng.randi() % _near_edges.size()][0]
-	if e.length < 14.0:
+	if e.length < 14.0 or e.deck:
 		return
 	var w := Walker.new()
 	w.edge = e
@@ -499,6 +536,7 @@ func rejoin(who: Object, p: Vector2, d: Vector2) -> void:
 		who.want_lat = _lane(who.kind, e, who.fwd)
 		who.turning = false
 		who.speed = 2.0
+		who.lift = 0.0
 		who.ghost = 2.5
 
 func _walk(w: Walker, dt: float) -> void:
@@ -528,7 +566,7 @@ func _walk(w: Walker, dt: float) -> void:
 			w.way = -w.way
 			w.s = clampf(w.s, 3.0, w.edge.length - 3.0)
 			w.dir = w.edge.dir * w.way
-		if rng.randf() < dt * 0.05 and not (w.edge.rail and _train_near(w.pos)):
+		if rng.randf() < dt * 0.05 and w.edge.inner == 0.0 and not (w.edge.rail and _train_near(w.pos)):
 			w.cross = -signf(w.lat)
 	w.hop = w.hop.move_toward(Vector2.ZERO, dt * 1.6)
 	w.pos = w.edge.at(w.s, w.lat) + w.hop
@@ -543,6 +581,14 @@ func _dodge(w: Walker, from: Vector2) -> void:
 		w.hop = side * (sg if sg != 0.0 else 1.0) * 1.7
 
 # --------------------------------------------------------------- drawing
+func _ground(a: Agent, off: Vector2) -> float:
+	var p := a.pos + off
+	if a.lift > 0.0:
+		var e := a.edge if a.edge.deck or not a.turning else a.next
+		if e.deck:
+			return e.lift((p - e.pa).dot(e.dir))
+	return a.lift + Terrain.h(p)
+
 func draw_all() -> void:
 	var n := []
 	n.resize(MODEL.size())
@@ -553,7 +599,13 @@ func draw_all() -> void:
 		var b := Basis(Vector3.UP, yaw)
 		if LIGHT[a.kind]:
 			b = b * Basis(Vector3.FORWARD, a.sway)
-		_mm[a.kind].set_instance_transform(i, Transform3D(b, Vector3(a.pos.x, 0.03, a.pos.y)))
+		var y := a.lift
+		if a.lift > 0.0 or a.visiting or a.hunted or a.edge.high or a.turning and a.next.high:
+			var up := _ground(a, a.dir * 0.8)
+			var back := _ground(a, a.dir * -0.8)
+			y = (up + back) * 0.5
+			b = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, atan2(up - back, 1.6)) * Basis(Vector3.FORWARD, a.sway if LIGHT[a.kind] else 0.0)
+		_mm[a.kind].set_instance_transform(i, Transform3D(b, Vector3(a.pos.x, 0.03 + y, a.pos.y)))
 		_mm[a.kind].set_instance_custom_data(i, a.paint)
 		n[a.kind] = i + 1
 	for k in MODEL.size():
@@ -567,7 +619,7 @@ func draw_all() -> void:
 			var flat := minf(1.0, minf(w.fallen * 2.0, (2.2 - w.fallen) * 6.0))
 			b = b * Basis(Vector3.RIGHT, flat * 1.5)
 			y = 0.15 * flat
-		_walk_mm[k].set_instance_transform(m[k], Transform3D(b, Vector3(w.pos.x, y, w.pos.y)))
+		_walk_mm[k].set_instance_transform(m[k], Transform3D(b, Vector3(w.pos.x, y + (Terrain.h(w.pos) if w.edge.high else 0.0), w.pos.y)))
 		_walk_mm[k].set_instance_custom_data(m[k], Color(0, 0, 0, w.cloth))
 		m[k] += 1
 	for k in 3:
@@ -583,9 +635,10 @@ func standing() -> float:
 
 ## The player leans on a rider: they give way a little.
 func nudge(a: Agent, away: Vector2) -> void:
-	if LIGHT[a.kind] and not a.turning:
+	if LIGHT[a.kind] and not a.turning and not a.visiting:
 		var push := away.dot(a.edge.right)
-		a.lat = clampf(a.lat + push, -a.edge.half - 0.4, a.edge.half + 0.4)
+		var most := a.edge.half + (-0.4 if a.edge.deck else 0.4)
+		a.lat = clampf(a.lat + push, -most, most)
 		a.want_lat = a.lat + push * 4.0
 		a.pos = a.edge.at(a.s, a.lat)
 
@@ -607,7 +660,7 @@ func contact(p: Vector2, r: float) -> Array:
 			if cell == null:
 				continue
 			for a in cell:
-				if a.ghost > 0.0 or a.hunted:
+				if a.ghost > 0.0 or a.hunted or absf(a.lift - player_lift) > LEVEL:
 					continue
 				var rel: Vector2 = p - a.pos
 				var side := Vector2(-a.dir.y, a.dir.x)

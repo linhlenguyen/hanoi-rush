@@ -120,6 +120,8 @@ func flood_from(minute: float) -> float:
 ## How low the ground lies, 0..1. Hanoi floods in the same places every time.
 static func bowl(p: Vector2) -> float:
 	var low := 0.0
+	if Terrain.h(p) > 0.4: # up on the dyke
+		return 0.0
 	for b in CityData.BASINS:
 		var dx: float = p.x - b[0]
 		var dy: float = p.y - b[1]

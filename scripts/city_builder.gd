@@ -14,6 +14,7 @@ class Batch:
 	var owned: Array = []             ## [multimesh, index, transform, house id]
 	static var owner := -1            ## house whose parts are being added
 	static var frame := Transform3D.IDENTITY   ## where they are added, see set_frame
+	static var level := NAN           ## fixed ground height for parts that belong together; NAN = the ground below each
 	func _init(m: Mesh, mt: Material, r: float, s := true) -> void:
 		mesh = m
 		mat = mt
@@ -22,6 +23,7 @@ class Batch:
 	func add(xf: Transform3D, custom: Color) -> void:
 		if frame != Transform3D.IDENTITY:
 			xf = frame * xf
+		xf.origin.y += Terrain.h(Vector2(xf.origin.x, xf.origin.z)) if is_nan(level) else level
 		var k := Vector2i(floori(xf.origin.x / CHUNK), floori(xf.origin.z / CHUNK))
 		if not chunks.has(k):
 			chunks[k] = [[], [], []]
@@ -133,14 +135,15 @@ func build(g: RoadGraph) -> void:
 	for t in CityData.SHOP_SIGNS:
 		_sign_id(t)
 	_roads()
-	for e in graph.edges:
+	for e in graph.streets:
 		_reserved.add((e.pa + e.pb) * 0.5, e.dir, Vector2(e.length * 0.5 + 0.5, e.half + RoadGraph.WALK[e.type] - 0.06))
 	for t in track_gaps():
 		_reserved.add((t.pa + t.pb) * 0.5, t.dir, Vector2(t.length * 0.5, 2.6))
 	_buildings()
 	_lots()
+	_embankment()
 	for t in [CityData.AVENUE, CityData.STREET, CityData.ALLEY]:
-		for e in graph.edges:
+		for e in graph.streets:
 			if e.type == t:
 				for side in [1, -1]: # each road rolls its own dice, so editing one leaves the others alone
 					_reseed("front", e.pa.round(), e.name + str(side))
@@ -148,12 +151,14 @@ func build(g: RoadGraph) -> void:
 	_infill()
 	_reseed("river")
 	Riverside.infill(self)
-	for e in graph.edges:
+	for e in graph.streets:
 		_reseed("furniture", e.pa.round(), e.name)
 		_furniture(e)
 	_lakeside()
 	_street_signs()
 	_signals()
+	for e in graph.decks:
+		Flyover.build(self, e)
 	for k in _b:
 		_b[k].commit(self)
 	_make_atlas()
@@ -169,9 +174,11 @@ func set_frame(at: Vector2, degrees: float, size := 1.0) -> void:
 	Batch.frame = Transform3D(Basis(Vector3.UP, -a).scaled(Vector3.ONE * size), v3(at))
 	solid.frame = Transform2D(a, Vector2(size, size), 0.0, at)
 	_reserved.frame = solid.frame
+	Batch.level = Terrain.h(at)
 
 func clear_frame() -> void:
 	Batch.frame = Transform3D.IDENTITY
+	Batch.level = NAN
 	solid.frame = Transform2D.IDENTITY
 	_reserved.frame = Transform2D.IDENTITY
 
@@ -251,6 +258,7 @@ func turn_view(toward: Vector2, rise: float) -> void:
 ## Draws one house, and all that hangs on it, cut down to `lid` metres.
 func _set_height(house: int, lid: float) -> void:
 	var full: float = _houses[house][4]
+	var base: float = _houses[house][5]
 	if lid >= full:
 		_shown.erase(house)
 	else:
@@ -261,10 +269,10 @@ func _set_height(house: int, lid: float) -> void:
 		if lid < full:
 			if part[1]:
 				x.basis.y *= lid / full
-				x.origin.y = lid * 0.5
-			elif x.origin.y >= full - 0.01 and lid >= 3.3:
+				x.origin.y = base + lid * 0.5
+			elif x.origin.y - base >= full - 0.01 and lid >= 3.3:
 				x.origin.y -= full - lid # roofs ride down with the walls
-			elif x.origin.y > lid - 0.4:
+			elif x.origin.y - base > lid - 0.4:
 				x = Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), x.origin)
 		o[0].set_instance_transform(o[1], x)
 
@@ -313,7 +321,7 @@ func _map_roads() -> void:
 		return
 	_road_map.resize(MAP_W * MAP_H)
 	for t in 3:
-		for e in graph.edges:
+		for e in graph.streets:
 			if e.type != t:
 				continue
 			var n := ceili(e.length / 0.7)
@@ -353,7 +361,7 @@ func _sightlines(toward: Vector2, rise: float) -> Dictionary:
 
 func _claim(c: Vector2, front: Vector2, w: float, depth: float, tall: float) -> void:
 	Batch.owner = _houses.size()
-	_houses.append([c, front, w * 0.5, depth * 0.5, tall])
+	_houses.append([c, front, w * 0.5, depth * 0.5, tall, 0.0 if is_nan(Batch.level) else Batch.level])
 
 static func points(flat: Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -400,15 +408,20 @@ func _roads() -> void:
 		for z in range(-660, 780, 90):
 			var o := Vector3(x, 0, z)
 			var east := minf(90.0, 278.0 - x)
+			if Terrain.near(Vector2(x, z), 90.0):
+				_raised(k, Rect2(x, z, east, 90.0), pave)
+				if x + 90 > 278:
+					_raised(k, Rect2(278, z, 26, 90), pave, true)
+				continue
 			k.quad(o, o + Vector3(east, 0, 0), o + Vector3(east, 0, 90), o + Vector3(0, 0, 90), Vector3.UP, pave, MeshKit.PAINT)
 	var dirt := Color("86714f")
 	var tone := [Color("77746e"), Color("55575c"), Color("4c4e54")]
-	for e in graph.edges:
+	for e in graph.streets:
 		_strip(k, e, -e.half - 0.3, e.half + 0.3, 0.0, e.length, 0.012, Color("c9c2b2") if e.type > 0 else Color("5d5a55"))
 	for n in graph.nodes.size():
 		_disc(k, n, 0.3, 0.012, Color("c9c2b2"))
 	for t in 3:
-		for e in graph.edges:
+		for e in graph.streets:
 			if e.type == t:
 				_strip(k, e, -e.half, e.half, 0.0, e.length, 0.024 + 0.008 * t, dirt if Riverside.here(e) else tone[t])
 		for n in graph.nodes.size():
@@ -418,7 +431,7 @@ func _roads() -> void:
 			if best == t:
 				_disc(k, n, 0.0, 0.024 + 0.008 * t, dirt if Riverside.here(graph.edges[graph.node_edges[n][0]]) else tone[t])
 	var paint := Color("d9d6c8")
-	for e in graph.edges:
+	for e in graph.streets:
 		var s0 := graph.node_trim[e.a] + 3.6
 		var s1 := e.length - graph.node_trim[e.b] - 3.6
 		if e.type == CityData.AVENUE:
@@ -507,15 +520,78 @@ func _flood_sheet() -> void:
 	add_child(mi)
 
 func _strip(k: MeshKit, e: RoadGraph.Edge, l0: float, l1: float, s0: float, s1: float, y: float, col: Color) -> void:
-	if s1 > s0:
+	if s1 <= s0:
+		return
+	if not e.steep:
+		if e.high:
+			y += Terrain.h(e.at(s0, l0))
 		k.quad(v3(e.at(s0, l0), y), v3(e.at(s1, l0), y), v3(e.at(s1, l1), y), v3(e.at(s0, l1), y), Vector3.UP, col)
+		return
+	var s := s0
+	while s < s1 - 0.001: # whole stretches where it is level, metre by metre where it slopes
+		var to := minf(s + 6.0, s1)
+		var up := [Terrain.h(e.at(s, l0)), Terrain.h(e.at(to, l0)), Terrain.h(e.at(s, l1)), Terrain.h(e.at(to, l1)), Terrain.h(e.at((s + to) * 0.5, (l0 + l1) * 0.5))]
+		var level: bool = up.max() - up.min() < 0.002
+		var n := 1 if level else ceili(to - s)
+		var m := 1 if level else ceili((l1 - l0) / 2.0)
+		for i in n:
+			for j in m:
+				var q := []
+				for c in [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]:
+					var p := e.at(lerpf(s, to, c.x / n), lerpf(l0, l1, c.y / m))
+					q.append(v3(p, Terrain.h(p) + y))
+				k.quad(q[0], q[1], q[2], q[3], Vector3.UP, col)
+		s = to
+
+## Ground on and beside the embankment, laid in small tiles that follow the slope.
+func _raised(k: MeshKit, r: Rect2, pave: Color, only_high := false) -> void:
+	var gx := ceili(r.size.x / 10.0)
+	var gy := ceili(r.size.y / 10.0)
+	var size := Vector2(r.size.x / gx, r.size.y / gy)
+	for i in gx:
+		for j in gy:
+			var o := r.position + size * Vector2(i, j)
+			var up := 0.0
+			for c in [Vector2.ZERO, Vector2(1, 0), Vector2(0, 1), Vector2.ONE, Vector2(0.5, 0.5)]:
+				up = maxf(up, Terrain.h(o + size * c))
+			if up <= 0.0:
+				if not only_high:
+					k.quad(v3(o), v3(o + Vector2(size.x, 0)), v3(o + size), v3(o + Vector2(0, size.y)), Vector3.UP, pave, MeshKit.PAINT)
+				continue
+			var t := size / 5.0
+			for a in 5:
+				for b in 5:
+					var q := []
+					var hi := 0.0
+					var lo := INF
+					for c in [Vector2(a, b), Vector2(a + 1, b), Vector2(a + 1, b + 1), Vector2(a, b + 1)]:
+						var p: Vector2 = o + t * c
+						var y := Terrain.h(p)
+						hi = maxf(hi, y)
+						lo = minf(lo, y)
+						q.append(v3(p, y - minf(0.05, y))) # a hair low, so that roads never sink into it
+					var grass := hi - lo > 0.02 and _off_road(o + t * Vector2(a + 0.5, b + 0.5), 2.4)
+					k.quad(q[0], q[1], q[2], q[3], Vector3.UP, Color("6d9348") if grass else pave, MeshKit.PLAIN if grass else MeshKit.PAINT)
 
 func _disc(k: MeshKit, n: int, extra: float, y: float, col: Color) -> void:
 	var r := 0.0
 	for ei in graph.node_edges[n]:
 		r = maxf(r, graph.edges[ei].half)
 	r += extra
-	var c := v3(graph.nodes[n], y)
+	var c := v3(graph.nodes[n], y + Terrain.h(graph.nodes[n]))
+	var uneven := false
+	for ei in graph.node_edges[n]:
+		uneven = uneven or graph.edges[ei].steep
+	if uneven:
+		var rings := ceili(r)
+		for j in rings:
+			for i in 14:
+				var q := []
+				for u in [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]:
+					var p: Vector2 = graph.nodes[n] + Vector2.from_angle(TAU * u.x / 14.0) * r * u.y / rings
+					q.append(v3(p, Terrain.h(p) + y))
+				k.quad(q[0], q[1], q[2], q[3], Vector3.UP, col)
+		return
 	for i in 14:
 		var a := TAU * i / 14.0
 		var b := TAU * (i + 1) / 14.0
@@ -597,7 +673,20 @@ func _frontage(e: RoadGraph.Edge, side: int) -> void:
 			depth = [6.5, 4.0, 3.0][attempt]
 		s += w if placed else 1.2
 
+## A house stands level with its door; where the ground falls away behind it, on a plinth.
 func _house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vector2, w: float, depth: float, style: int, line: float, want_floors := 0) -> void:
+	Batch.level = _level(c + out * depth * 0.5, c, out, w, depth)
+	_raise_house(e, side, s, c, out, w, depth, style, line, want_floors)
+	Batch.level = NAN
+
+func _level(at: Vector2, c: Vector2, out: Vector2, w: float, depth: float) -> float:
+	var up := Terrain.h(at)
+	if up > 0.0:
+		Batch.level = up
+		block(c, -up * 0.5, Vector3(w - 0.04, up, depth - 0.04), out, Color("8f8a7e"))
+	return up
+
+func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vector2, w: float, depth: float, style: int, line: float, want_floors := 0) -> void:
 	_reserved.add(c, e.dir, Vector2(w * 0.5, depth * 0.5))
 	var floors := rng.randi_range(2, 5)
 	var alley := e.type == CityData.ALLEY
@@ -804,12 +893,14 @@ func _infill() -> void:
 				hh = rng.randi_range(1, 2) * 3.3 # sheds and yards deep inside
 			solid.add(p, e.dir, half, hh)
 			var col := _pick(TUBE_COLORS).darkened(0.1)
+			Batch.level = _level(p, p, e.right, half.x * 2, half.y * 2)
 			_claim(p, e.right, half.x * 2, half.y * 2, hh)
 			put("house", p, hh * 0.5, Vector3(half.x * 2, hh, half.y * 2), e.right, Color(col.r, col.g, col.b, rng.randf_range(0.05, 0.95)))
 			if rng.randf() < 0.6:
 				var rc := Color("9c5236").lerp(Color("6f5548"), rng.randf())
 				_b.gable.add(Transform3D(facing(e.right).scaled_local(Vector3(half.x * 2.1, 1.6, half.y * 2.1)), v3(p, hh)), Color(rc.r, rc.g, rc.b, 0))
 			Batch.owner = -1
+			Batch.level = NAN
 
 func _inside(p: Vector2) -> bool:
 	return Geometry2D.is_point_in_polygon(p, _limits)
@@ -829,6 +920,8 @@ const BOARDS := {"cafe": ["CÀ PHÊ", "CÀ PHÊ TRỨNG", "NÂU ĐÁ"], "pho": [
 	"banh_mi_stand": ["BÁNH MÌ", "BÁNH MÌ PATÊ", "BÁNH MÌ TRỨNG"]}
 const FIXER_GAP := 105.0               ## metres between pavement mechanics
 var _fixers: Array = []
+const PAVEMENT_GAP := 120.0            ## metres between badminton courts on the pavement
+var _pavement_courts: Array = []
 const TARPS := ["2c6bb0", "2c6bb0", "2f8a55", "d9622b"]
 var stall_spots: Array = []           ## [position, street direction, kind], for the tests
 var park_stalls: Array = []            ## sellers away from any kerb: [position, direction, kind]
@@ -1033,6 +1126,14 @@ func _furniture(e: RoadGraph.Edge) -> void:
 				_fixers.append(p)
 				s += STALLS.sua_xe[0] * 2.0 + rng.randf_range(1.6, 4.0)
 				continue
+			if e.type == CityData.AVENUE and _pavement_courts.all(func(q): return q.distance_to(p) > PAVEMENT_GAP) and _stall_fits(e, s, side, 4.6, end):
+				var mid := e.at(s + 4.6, (e.half + 1.72) * side)
+				if not solid.overlaps(mid, e.dir, Vector2(4.6, 1.35)) and not _busy.overlaps(mid, e.dir, Vector2(4.6, 1.35)) and not vistas.overlaps(mid, e.dir, Vector2(4.6, 1.35)) and _off_road(e.at(s, (e.half + 1.3) * side), 0.5) and _off_road(e.at(s + 9.2, (e.half + 1.3) * side), 0.5):
+					activity("pavement_badminton", mid, e.dir)
+					_props("pavement_badminton", mid, activities[-1][2])
+					_pavement_courts.append(p)
+					s += 9.2 + rng.randf_range(1.6, 4.0)
+					continue
 			if rng.randf() < trade:
 				var kind := _pick_stall(e, district)
 				if not _stall_fits(e, s, side, STALLS[kind][0], end):
@@ -1225,6 +1326,29 @@ func _props(kind: String, p: Vector2, out: Vector2) -> void:
 			for s in [-1.0, 1.0]:
 				landmark(p + side * s * 2.8, 0.02, Vector3(0.1, 0.05, 11.0), out, Color("f2f2ee"))
 				landmark(p + out * s * 5.4, 0.02, Vector3(5.7, 0.05, 0.1), out, Color("f2f2ee"))
+		"tennis":
+			_court(p, out, Vector2(6.4, 12.4), Color("3f7f5a"), 3.0)
+			_lines(p, out, Vector2(4.65, 10.0), Color("2f6fa8"), 5.4, 3.55)
+			put("net", p, 0.0, Vector3(1.85, 0.68, 1.0), out, Color.WHITE)
+			for s in [-1.0, 1.0]: # floodlights, and a chair for the umpire
+				for t in [-1.0, 1.0]:
+					var foot: Vector2 = p + side * s * 6.4 + out * t * 6.5
+					landmark(foot, 3.6, Vector3(0.14, 7.2, 0.14), out, Color("8a9096"))
+					landmark(foot - side * s * 0.35, 7.2, Vector3(0.9, 0.16, 0.5), out, Color("fff2cf"), 1.4)
+			block(p + side * 5.4, 0.85, Vector3(0.6, 1.7, 0.6), out, Color("e8e6de"))
+		"pickleball":
+			_court(p, out, Vector2(7.2, 7.2), Color("35708f"), 1.3)
+			for s in [-1.0, 1.0]:
+				_lines(p + side * s * 3.45, out, Vector2(2.7, 5.9), Color("3f9a6b") if s > 0.0 else Color("8a62b8"), 1.9, 0.0)
+				put("net", p + side * s * 3.45, 0.0, Vector3(1.05, 0.6, 1.0), out, Color.WHITE)
+		"pavement_badminton": # chalk on the paving and a net between two sticks
+			put("net", p, 0.0, Vector3(0.44, 1.0, 1.0), out, Color.WHITE)
+			solid.add(p, side, Vector2(1.25, 0.12), 1.5)
+			for s in [-1.0, 1.0]:
+				block(p + side * s * 1.2, 0.02, Vector3(0.07, 0.05, 8.4), out, Color("f2f2ee"))
+				block(p + out * s * 4.2, 0.02, Vector3(2.47, 0.05, 0.07), out, Color("f2f2ee"))
+				block(p + out * s * 1.5, 0.02, Vector3(2.4, 0.05, 0.05), out, Color("f2f2ee"))
+			block(p + out * 3.9 + side * 0.95, 0.2, Vector3(0.36, 0.4, 0.3), out, _pick(BIKE_PAINT)) # bags and bottles
 		"football":
 			for s in [-1.0, 1.0]: # sandals for goalposts
 				for t in [-1.0, 1.0]:
@@ -1237,6 +1361,36 @@ func _props(kind: String, p: Vector2, out: Vector2) -> void:
 			solid.add(p, side, Vector2(3.0, 0.6), 1.5)
 		"aerobics":
 			put("speaker", p + side * 3.8 + out * 3.5, 0.0, Vector3.ONE, -out, Color.WHITE)
+
+## Hard ground of the given half size with a mesh fence round it; the gate is on the +side.
+func _court(p: Vector2, out: Vector2, half: Vector2, ground: Color, tall: float) -> void:
+	var side := out.orthogonal()
+	landmark(p, 0.0, Vector3(half.x * 2.0, 0.1, half.y * 2.0), out, ground)
+	for s in [-1.0, 1.0]:
+		for w in [[side, half.x, out, half.y], [out, half.y, side, half.x]]:
+			var mid: Vector2 = p + w[0] * w[1] * s
+			solid.add(mid, w[2], Vector2(w[3], 0.1), tall)
+			var n := ceili(w[3] * 2.0 / 2.4)
+			for i in n + 1:
+				landmark(mid + w[2] * (i * 2.0 / n - 1.0) * w[3], tall * 0.5, Vector3(0.08, tall, 0.08), out, Color("2f6b4a"))
+			var bars := maxi(3, roundi(tall / 0.4))
+			for i in bars: # wires, closer together near the ground
+				put("cube", mid, tall * pow((i + 1.0) / bars, 1.2), Vector3(0.035, 0.035, w[3] * 2.0), w[2], Color(0.25, 0.5, 0.37, 0))
+
+## Court markings: painted ground, outline, centre line and service lines `serve` from the net.
+func _lines(p: Vector2, out: Vector2, half: Vector2, paint: Color, serve: float, inside: float) -> void:
+	var side := out.orthogonal()
+	var white := Color("f4f4ee")
+	landmark(p, 0.03, Vector3(half.x * 2.0, 0.1, half.y * 2.0), out, paint)
+	for s in [-1.0, 1.0]:
+		landmark(p + side * s * half.x, 0.06, Vector3(0.1, 0.1, half.y * 2.0 + 0.1), out, white)
+		landmark(p + out * s * half.y, 0.06, Vector3(half.x * 2.0, 0.1, 0.1), out, white)
+		landmark(p + out * s * serve, 0.06, Vector3((inside if inside > 0.0 else half.x) * 2.0, 0.1, 0.1), out, white)
+		if inside > 0.0: # tennis: tramlines, and a centre line inside the service boxes
+			landmark(p + side * s * inside, 0.06, Vector3(0.1, 0.1, half.y * 2.0), out, white)
+			landmark(p + out * s * serve * 0.5, 0.06, Vector3(0.1, 0.1, serve), out, white)
+		else: # pickleball: from the kitchen to the back
+			landmark(p + out * s * (serve + half.y) * 0.5, 0.06, Vector3(0.1, 0.1, half.y - serve), out, white)
 
 ## True when a spot is off every carriageway by at least the margin.
 func _off_road(p: Vector2, margin: float) -> bool:
@@ -1276,6 +1430,8 @@ func _wires(e: RoadGraph.Edge) -> void:
 	var prev := Vector2.INF
 	var tall := 7.2 if e.type > 0 else 5.6
 	for s in _poles(e):
+		if pois.any(func(q): return q.kind == "fuel" and q.edge == e.id and q.side == side and absf(q.s - s) < 11.0):
+			continue # not in the way in to the pumps
 		var p := e.at(s, lat)
 		if not _off_road(p, 0.05):
 			prev = Vector2.INF
@@ -1299,18 +1455,20 @@ func _cable(a: Vector2, ya: float, b: Vector2, yb: float, sag: float) -> void:
 	var pts := []
 	for i in 4:
 		var f := i / 3.0
-		pts.append(v3(a.lerp(b, f), lerpf(ya, yb, f) - sin(f * PI) * sag))
+		pts.append(v3(a.lerp(b, f), lerpf(ya, yb, f) - sin(f * PI) * sag + Terrain.h(a.lerp(b, f))))
+	Batch.level = 0.0
 	for i in 3:
 		var d: Vector3 = pts[i + 1] - pts[i]
 		var bs := Basis.looking_at(d.normalized(), Vector3.UP)
 		_b.cube.add(Transform3D(bs.scaled_local(Vector3(0.06, 0.06, d.length())), (pts[i] + pts[i + 1]) * 0.5), Color(0.09, 0.09, 0.1, 0))
+	Batch.level = NAN
 
 func _street_signs() -> void:
 	for n in graph.nodes.size():
 		var done := {}
 		for ei in graph.node_edges[n]:
 			var e := graph.edges[ei]
-			if done.has(e.name) or e.length < 14.0:
+			if done.has(e.name) or e.length < 14.0 or e.deck or graph.feet.has(n):
 				continue
 			done[e.name] = true
 			var s := graph.node_trim[n] + 1.2
@@ -1344,7 +1502,7 @@ func _signals() -> void:
 			lamps.append([n, e])
 			for f in [-1.0, 1.0]: # lit on both faces, so it can be read after riding past or from any camera
 				for i in 3:
-					xfs.append(Transform3D(facing(toward * f).scaled_local(Vector3(0.34, 0.34, 0.12)), v3(p + toward * 0.22 * f, 4.0 - i * 0.4)))
+					xfs.append(Transform3D(facing(toward * f).scaled_local(Vector3(0.34, 0.34, 0.12)), v3(p + toward * 0.22 * f, 4.0 - i * 0.4 + Terrain.h(p))))
 	lamp_mm.instance_count = xfs.size()
 	Models.whiten(lamp_mm)
 	for i in xfs.size():
@@ -1377,7 +1535,7 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 	var want := Vector2(d.at[0], d.at[1])
 	var best = null
 	var score := INF
-	for e in graph.edges:
+	for e in graph.streets:
 		if e.type == CityData.ALLEY or e.length < w + 4.0:
 			continue
 		for side in [-1, 1]:
@@ -1401,6 +1559,9 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 	var front := c + out * depth * 0.5
 	pois.append({"id": d.id, "kind": kind, "name": d.name, "edge": e.id, "s": best[2], "side": side,
 		"stop": e.at(best[2], (e.half - 1.3) * side), "out": out, "data": d})
+	Batch.level = _level(front, c, out, w, depth)
+	if Batch.level > 0.0:
+		Terrain.pad(c, e.dir, Vector2(w * 0.5, depth * 0.5), Batch.level)
 	match kind:
 		"warehouse":
 			solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), 7.0)
@@ -1434,7 +1595,38 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 				solid.add(c + e.dir * sx * 0.5, e.dir, Vector2(0.4, 0.3), 1.8)
 			solid.add(c - out * (depth * 0.5 - 0.8), e.dir, Vector2(w * 0.5, 0.8), 4.0)
 			block(c - out * (depth * 0.5 - 0.8), 1.7, Vector3(w, 3.4, 1.6), out, Color("cfd8d6"))
+			vistas.add(front + out * 1.0, e.dir, Vector2(8.0, 2.2)) # a clear way in and out
 			_sign("@" + d.name, c + out * (1.1 + depth * 0.5), 5.7, 8.0, 1.4, out)
+	Batch.level = NAN
+
+## The city side of Yên Phụ: no houses against the road, but an open grass bank
+## with trees and steps going down to the streets below.
+func _embankment() -> void:
+	for e in graph.streets:
+		if e.name != "Yên Phụ":
+			continue
+		var side := -1.0 if e.right.dot((e.pa + e.pb) * 0.5 - Vector2(-150, 0)) > 0.0 else 1.0
+		_reseed("bank", e.pa.round())
+		_reserved.add(e.at(e.length * 0.5, 22.0 * side), e.dir, Vector2(e.length * 0.5, 9.0))
+		var s := 6.0
+		var i := 0
+		while s < e.length - 4.0:
+			i += 1
+			var lat := rng.randf_range(16.0, 28.0)
+			var p := e.at(s, lat * side)
+			if _off_road(p, 3.0) and not _on_lot(p, 3.0):
+				if i % 5 == 3: # concrete steps
+					for j in 22:
+						var q := e.at(s, (13.6 + j * 0.62) * side)
+						if _off_road(q, 1.0) and not _on_lot(q, 1.0):
+							block(q, 0.04, Vector3(1.9, 0.16, 0.5), e.right, Color("c9c4b6"))
+				else:
+					put("tree", p, 0.0, Vector3.ONE * rng.randf_range(0.6, 0.95), Vector2.DOWN.rotated(rng.randf() * TAU), _pick(LEAF))
+					solid.add(p, e.dir, Vector2(0.25, 0.25), 2.0)
+			s += rng.randf_range(6.0, 10.0)
+
+func _on_lot(p: Vector2, margin: float) -> bool:
+	return Terrain._pads.any(func(q): return absf((p - q[0]).dot(q[1])) < q[2].x + margin and absf((p - q[0]).dot(q[1].orthogonal())) < q[2].y + margin)
 
 # ---------------------------------------------------------------- landmarks
 func _buildings() -> void:
@@ -1624,7 +1816,7 @@ func _temple(c: Vector2) -> void:
 
 func _river() -> void:
 	# Mosaic wall on the dyke, the Red River and Long Bien bridge behind it.
-	for e in graph.edges:
+	for e in graph.streets:
 		if not e.name in ["Trần Quang Khải", "Yên Phụ", "Nghi Tàm", "Trần Khánh Dư"]:
 			continue
 		var side := 1 if e.right.dot((e.pa + e.pb) * 0.5 - Vector2(-150, 0)) > 0.0 else -1
@@ -1635,7 +1827,9 @@ func _river() -> void:
 		var mid := e.at((s0 + s1) * 0.5, lat * side)
 		_reserved.add(mid, e.dir, Vector2((s1 - s0) * 0.5, 1.0 if e.name == "Trần Quang Khải" else 14.0))
 		solid.add(mid, e.dir, Vector2((s1 - s0) * 0.5, 0.5), 3.0)
-		put("house", mid, 1.6, Vector3(s1 - s0, 3.2, 1.0), -e.right * side, Color(0.7, 0.5, 0.4, 5.3))
+		var n := ceili((s1 - s0) / 5.0) if e.steep else 1
+		for i in n: # in short lengths where the dyke comes down
+			put("house", e.at(lerpf(s0, s1, (i + 0.5) / n), lat * side), 1.6, Vector3((s1 - s0) / n, 3.2, 1.0), -e.right * side, Color(0.7, 0.5, 0.4, 5.3))
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(420, 2400)
 	_water(pm, Vector3(488, -0.6, 0), Color("9c6446"))
@@ -1660,10 +1854,11 @@ func _river() -> void:
 
 func _gate() -> void:
 	# O Quan Chuong, the last old city gate, straddles Hang Chieu.
-	for e in graph.edges:
+	for e in graph.streets:
 		if e.name == "Hàng Chiếu" and e.pb.x > 240.0:
 			var c := e.at(e.length * 0.62)
 			var b := Color("8f7a63")
+			Batch.level = Terrain.h(c)
 			for s in [-1.0, 1.0]:
 				var p: Vector2 = c + e.right * (e.half + 1.5) * s
 				landmark(p, 3.0, Vector3(3.0, 6.0, 5.0), e.dir, b)
@@ -1672,6 +1867,7 @@ func _gate() -> void:
 			landmark(c, 6.4, Vector3(15.2, 2.0, 5.0), e.dir, b.lightened(0.05))
 			landmark(c, 8.7, Vector3(6.0, 2.6, 4.0), e.dir, b)
 			_b.gable.add(Transform3D((facing(e.dir) * Basis(Vector3.UP, PI / 2)).scaled_local(Vector3(5.4, 1.8, 7.4)), v3(c, 10.0)), Color("7d4636"))
+			Batch.level = NAN
 			return
 
 # ---------------------------------------------------------------- sign atlas

@@ -56,7 +56,7 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Streaks:** each on-time drop in a row adds a 5% tip, up to 40%. One late drop resets it.
 - **Cargo:** heavy loads blunt speed and steering. A fall costs roughly a third of the bike and damages every parcel, fragile ones most. A battered bike is slow (`FALL_*` in `scripts/game_state.gd`).
 - **Hazards:** trains really do run down Phố Đường Tàu: ten a day to a fixed timetable, shown in the planner. Barriers shut each crossing about 8 seconds ahead. They cover only half the road, so you can swerve round them at your own risk.
-- **Police:** officers stand at 16 junctions and 9 roadside spots, different every day. If one sees you run a red, ride on the wrong side, use the pavement or hit someone, they chase you. Let them get close and you are stopped and fined 100k to 200k, half as much again if you made them chase you. Get far enough away or out of sight and they give up. The Riders' chat upgrade shows them from further off. Alleys have no wrong side. Only a hard, direct hit counts as hitting someone (over 25 km/h and nearly square on: `HARD_HIT` and `SQUARE_ON` in `scripts/player_bike.gd`); brushes and nudges do no harm. Tune it at the top of `scripts/trouble.gd`.
+- **Police:** officers stand at 16 junctions and 9 roadside spots, different every day. If one sees you run a red, ride on the wrong side, use the pavement or hit someone, they chase you. Let them get close and you are stopped and fined 80k to 160k, half as much again if you made them chase you. Get far enough away or out of sight and they give up. The Riders' chat upgrade shows them from further off. Alleys have no wrong side. Only a hard, direct hit counts as hitting someone (over 25 km/h and nearly square on: `HARD_HIT` and `SQUARE_ON` in `scripts/player_bike.gd`); light knocks give a thump and a yell but no damage, the police ignore them, and people very rarely chase you for one (`LIGHT_TEMPER` in `scripts/trouble.gd`). Tune it at the top of `scripts/trouble.gd`.
 - **Blocking the road:** stand in a lane with traffic waiting behind you and people honk, then someone calls the police. Red lights, barriers, jams and the kerb do not count.
 - **Tempers:** people you hit may yell, and some come after you to hit back.
 - **Battered bike:** below 55% it smokes, shakes, pulls to one side and misses beats, worse as it gets lower.
@@ -65,8 +65,15 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Repairs:** pavement mechanics (Sửa xe, an orange spanner on the maps) put back 20% of the bike for 25k and 10 minutes, but never above 60%. A garage does a full repair for less per point. `PATCH`, `PATCH_UP_TO` and the price in `MENU` are in `scripts/game_state.gd`; `FIXER_GAP` in `scripts/city_builder.gd` sets how far apart they stand.
 - **Money:** police fines are owed even if you cannot pay, so your money can go below zero. Rent and other penalties never add to a debt. In debt you cannot buy, repair or eat, but a petrol station gives a little fuel on credit when you are nearly empty.
 - **Radio:** five lo-fi stations. The game writes and records every tune itself while you ride, on a separate thread, so there are no music files. Stations, chords and tune names are in `STATIONS` in `scripts/lofi.gd`; volume steps are `LEVELS` in `scripts/radio.gd`.
+- **Petrol stations:** bikes and cars turn in from the traffic, get filled up by an attendant and ride off again. How many stop and for how long is at the top of `scripts/forecourt.gd`.
 - **Street noise:** the seven nearest engines each have their own sound, horns come from real vehicles around you and get thicker with the traffic, and a recorded roar sits underneath. It all goes on, quieter, in the planner and menus. Numbers are at the top of `scripts/street_noise.gd`.
 - **Icons:** shop signs, map places, weather and money are drawn from `ART` in `scripts/ui/glyphs.gd`, one letter per pixel. `TRADES` there decides which icon a shop sign gets.
+- **Loads:** heavy parcels lie across the rack and make the bike up to 1.84 m wide, so they catch on walls, posts and stalls (`girth` in `scripts/game_state.gd`). A heavy load tips the bike in a sharp, fast bend; the weight on screen turns orange when that can happen and red as it starts (`TIPS_AT` in `scripts/player_bike.gd`).
+- **Phone:** level 1 colours the maps by today's jams and uses them in arrival times, level 2 marks the junctions with police, level 3 adds the planner's Auto-route button.
+- **Courts:** tennis and pickleball stand beside the big parks and can be moved in the map editor. Badminton is played on avenue pavements, spaced by `PAVEMENT_GAP` in `scripts/city_builder.gd`.
+- **Empty tank:** you get off and push the bike at walking pace until you reach a petrol station.
+- **Bikes:** six to buy at a garage, each with its own numbers, look and three parts (`BIKES` in `scripts/game_state.gd`). You keep every bike you buy; each has its own fuel and wear. You can only change to one your parcels fit on. Rider and phone upgrades (`UPGRADES`) apply whatever you ride.
+- **Heights:** the riverside roads run along a raised dyke (`scripts/terrain.gd`). Three flyovers cross busy junctions (`FLYOVERS` in `scripts/city_data.gd`); trucks, buses and bicycles stay below. Neither can be changed in the map editor.
 - **Costs:** fuel (F), repairs and upgrades (G), daily rent, and 40% of the fee for parcels still on the bike at the end of the shift.
 
 The game saves at the end of each shift and after each upgrade.
@@ -82,10 +89,11 @@ The game saves at the end of each shift and after each upgrade.
 | `scripts/landmarks.gd`, `metro.gd` | Sights outside the old centre, lakes, bridges, the elevated metro |
 | `scripts/road_graph.gd` | Junctions, congestion, signals, pathfinding |
 | `scripts/city_builder.gd`, `models.gd` | Buildings, street life, landmarks, vehicles |
-| `scripts/game_state.gd` | Economy, parcels, upgrades, saving: most balance numbers |
+| `scripts/game_state.gd` | Economy, parcels, bikes, upgrades, saving: most balance numbers |
+| `scripts/terrain.gd`, `flyover.gd` | Ground height and bridges |
 | `scripts/traffic.gd`, `player_bike.gd`, `train.gd` | Simulation |
 | `scripts/trouble.gd` | Police, chases, fines, angry people |
-| `assets/icons/`, `tools/make_icons.py` | Upgrade icons and the script that draws them |
+| `assets/icons/`, `tools/make_icons.py` | Garage icons and the script that draws them |
 | `scripts/ui/` | Planner, HUD, garage, menus |
 
 Pixel size: the interface is laid out on a 640x360 grid and scaled up by whole numbers. The 3D view renders at 640x360 by default; Pause > Pixels cycles fine (640x360), sharp (full window resolution) and chunky (320x180). The pixel size and camera are remembered in `user://settings.cfg`.

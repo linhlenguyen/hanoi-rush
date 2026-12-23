@@ -32,7 +32,7 @@ void vertex() {
 
 void fragment() {
 	// Isometric view: leaves, wires and roofs hanging over the rider turn to mesh.
-	if (!keep_whole && w.y > 2.4 && in_bubble(w, FRAGCOORD.xy, -1.5)) discard;
+	if (!keep_whole && w.y > iso_focus.y + 2.4 && in_bubble(w, FRAGCOORD.xy, -1.5)) discard;
 	ALBEDO = v_col * (1.0 - 0.18 * wetness);
 	ROUGHNESS = 0.9;
 	EMISSION = v_col * v_glow * (0.25 + 2.2 * night);

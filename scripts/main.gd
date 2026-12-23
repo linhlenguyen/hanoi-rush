@@ -11,6 +11,7 @@ var city: CityBuilder
 var traffic: Traffic
 var train: Train
 var metro := Metro.new()
+var forecourt := Forecourt.new() ## bikes and cars filling up at the petrol stations
 var leisure := Leisure.new()   ## joggers, sport and exercise by the lakes
 var trouble := Trouble.new()   ## police, and people with a grudge
 var player: PlayerBike
@@ -57,6 +58,7 @@ var _swing := 0.0             ## how far Q and E have swung the chase camera rou
 var _swing_rest := 0.0        ## seconds since they were let go
 var _bubble_at := Vector2.INF ## the see-through circle, following the bike smoothly
 var _iso_focus := Vector2.INF
+var _eye := 0.0                ## ground height the camera has settled on
 var _rain_drop := BoxMesh.new()
 ## Day and night light levels against the desktop renderer, matched to screenshots for browsers.
 var sun_gain := [0.22, 0.3] if Models.plain_colours() else [1.0, 1.0]
@@ -102,6 +104,8 @@ func _ready() -> void:
 	metro.setup(city.metro_line)
 	world.add_child(leisure)
 	leisure.setup(city)
+	world.add_child(forecourt)
+	forecourt.setup(city, graph, traffic)
 	player = PlayerBike.new()
 	player.solid = city.solid
 	player.traffic = traffic
@@ -296,7 +300,7 @@ func _storm(dt: float) -> void:
 func _make_markers() -> void:
 	for p in city.pois:
 		var n := _marker(MapView.POI_COL[p.kind], 3.6, 9.0)
-		n.position = Vector3(p.stop.x, 0.07, p.stop.y)
+		n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 		world.add_child(n)
 		_poi_rings.append(n)
 	_ribbon.material_override = Models.marker_material(Color("35e07c"), 2)
@@ -636,11 +640,11 @@ func _cargo_changed() -> void:
 		alive[p.id] = true
 		if not _markers.has(p.id):
 			var n := _marker(Color("35e07c"), 2.4 if graph.edges[p.edge].type > 0 else 1.7, 11.0)
-			n.position = Vector3(p.stop.x, 0.07, p.stop.y)
+			n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 			var who := MeshInstance3D.new()
 			who.mesh = Models.get_mesh("person")
 			who.material_override = Models.prop_material()
-			who.position = Vector3(p.door.x - p.stop.x, 0, p.door.y - p.stop.y)
+			who.position = Vector3(p.door.x - p.stop.x, Terrain.h(p.door) - Terrain.h(p.stop), p.door.y - p.stop.y)
 			who.rotation.y = atan2(-p.out.x, -p.out.y)
 			n.add_child(who)
 			world.add_child(n)
@@ -661,6 +665,7 @@ func _physics_process(dt: float) -> void:
 		traffic.player_dir = player.forward()
 		var t0 := Time.get_ticks_usec()
 		traffic.step(dt, GS.minute)
+		forecourt.step(dt)
 		trouble.step(dt)
 		traffic_us = lerpf(traffic_us, Time.get_ticks_usec() - t0, 0.01)
 		train.step(dt, GS.minute, player.pos)
@@ -670,6 +675,7 @@ func _physics_process(dt: float) -> void:
 	elif state == TITLE or state == EDIT:
 		traffic.player_vel = Vector2.ZERO
 		traffic.step(dt, GS.minute)
+		forecourt.step(dt)
 
 func _handover(dt: float) -> void:
 	hud.progress = -1.0
@@ -710,9 +716,9 @@ func _handover(dt: float) -> void:
 			"warehouse":
 				hud.prompt = "[F] Load parcels at %s" % q.name
 			"garage":
-				hud.prompt = "[F] Repairs and upgrades"
+				hud.prompt = "[F] Repairs, parts and bikes"
 			"fuel":
-				hud.prompt = "[F] Fill up  %s" % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else "Tank is full"
+				hud.prompt = ("[F] Swap battery  %s" if GS.electric() else "[F] Fill up  %s") % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else ("Battery is full" if GS.electric() else "Tank is full")
 	elif speed < 3.0:
 		for c in train.crossings:
 			if c.closed and c.at.distance_to(player.pos) < 22.0:
@@ -775,10 +781,10 @@ func _process(dt: float) -> void:
 		_camera(dt)
 	_set_rain(GS.weather.rain(GS.minute))
 	_storm(dt)
-	rain.position = Vector3(player.pos.x, 13, player.pos.y) if _iso_on else cam.position + Vector3(0, 6, 0) - cam.global_basis.z * 5.0
+	rain.position = Vector3(player.pos.x, 13 + player.height, player.pos.y) if _iso_on else cam.position + Vector3(0, 6, 0) - cam.global_basis.z * 5.0
 	Sfx.radio.on_air = state != TITLE and state != EDIT
 	var out_there := state != TITLE and state != EDIT
-	Sfx.ride(player.vel.length() if state == RIDE else 0.0, player.in_throttle if state == RIDE else 0.0, GS.weather.rain(GS.minute) if state != TITLE else 0.0, state == RIDE, out_there and state != SUMMARY)
+	Sfx.ride(player.vel.length() if state == RIDE else 0.0, player.in_throttle if state == RIDE else 0.0, GS.weather.rain(GS.minute) if state != TITLE else 0.0, state == RIDE and not player.pushing, out_there and state != SUMMARY and not player.pushing)
 	if Sfx.street != null:
 		var ear := cam.global_basis.x
 		Sfx.street.step(dt, traffic, player.pos, Vector2(ear.x, ear.z).normalized(), state != EDIT, state == RIDE)
@@ -791,7 +797,7 @@ func _process(dt: float) -> void:
 		hud.street = e.name if player.loc.dist < 12.0 else ""
 		if GS.fuel < 0.18 and not _fuel_warned:
 			_fuel_warned = true
-			GS.toast.emit("Fuel is low: look for an F on the map", GS.BAD)
+			GS.toast.emit("Battery is low: petrol stations swap them" if GS.electric() else "Fuel is low: look for an F on the map", GS.BAD)
 
 const ISO_PITCH := 0.6155       ## true isometric: atan(1 / sqrt 2)
 const ISO_SIZE := 34.0          ## metres from the bottom to the top of the screen
@@ -850,7 +856,7 @@ func _roads_in_use() -> PackedInt32Array:
 	var out := PackedInt32Array()
 	for ei in use:
 		var e := graph.edges[ei]
-		if Geometry2D.get_closest_point_to_segment(player.pos, e.pa, e.pb).distance_to(player.pos) < VIEW_REACH:
+		if not e.deck and Geometry2D.get_closest_point_to_segment(player.pos, e.pa, e.pb).distance_to(player.pos) < VIEW_REACH:
 			out.append(ei)
 	out.sort()
 	return out
@@ -873,7 +879,8 @@ func _iso_camera(dt: float) -> void:
 		_iso_focus = want
 	_iso_focus = _iso_focus.lerp(want, 1.0 - exp(-4.0 * dt))
 	_shake = maxf(0.0, _shake - dt * 1.8)
-	var p := Vector3(_iso_focus.x, 0, _iso_focus.y) + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake
+	_eye = lerpf(_eye, player.height, 1.0 - exp(-6.0 * dt))
+	var p := Vector3(_iso_focus.x, _eye, _iso_focus.y) + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake
 	cam.basis = Basis.looking_at(-toward, Vector3.UP)
 	# move in whole pixels, otherwise the low resolution picture crawls
 	_zoom[1] = lerpf(_zoom[1], zoom[1], 1.0 - exp(-12.0 * dt))
@@ -886,13 +893,13 @@ func _iso_camera(dt: float) -> void:
 	if not _bubble_at.is_finite() or _bubble_at.distance_to(player.pos) > 12.0:
 		_bubble_at = player.pos
 	_bubble_at = _bubble_at.lerp(player.pos, 1.0 - exp(-10.0 * dt))
-	RenderingServer.global_shader_parameter_set("iso_focus", Vector3(_bubble_at.x, 0, _bubble_at.y))
+	RenderingServer.global_shader_parameter_set("iso_focus", Vector3(_bubble_at.x, player.height, _bubble_at.y))
 	RenderingServer.global_shader_parameter_set("iso_scroll", Vector2(posmod(roundi(p.dot(b.x) / px), 4), posmod(-roundi(p.dot(b.y) / px), 4)))
 	RenderingServer.global_shader_parameter_set("iso_bubble", 0.0 if buildings == 2 else maxf(BUBBLE[0], cam.size * BUBBLE[1]))
 
 ## Where a spot in the world shows on screen, 0..1, or INF when out of view.
 func on_screen(p: Vector2, y: float) -> Vector2:
-	var at := Vector3(p.x, y, p.y)
+	var at := Vector3(p.x, y + Terrain.h(p), p.y)
 	if cam.is_position_behind(at):
 		return Vector2.INF
 	var q := cam.unproject_position(at) / Vector2(world.size)
@@ -947,20 +954,29 @@ func _camera(dt: float) -> void:
 	var v := player.vel.length()
 	_zoom[0] = lerpf(_zoom[0], zoom[0], 1.0 - exp(-12.0 * dt))
 	var dist: float = (4.6 + v * 0.07) * _zoom[0]
-	var free := city.solid.ray(player.pos, player.pos - d * (dist + 0.5), 1.9 if _zoom[0] < 1.05 else 2.1) # from further out, look past poles and trunks
+	var free := 1.0 if player.deck >= 0 else city.solid.ray(player.pos, player.pos - d * (dist + 0.5), 1.9 if _zoom[0] < 1.05 else 2.1) # from further out, look past poles and trunks
 	var asked := dist
 	dist = maxf(1.5, free * (dist + 0.5) - 0.5)
 	# a wall behind the bike: climb instead of backing off
 	var climb := minf((asked - dist) * 0.6, 5.0) * clampf(_zoom[0] - 1.0, 0.0, 1.0)
 	var up := lerpf(2.9, 2.45, clampf(dist / 5.0, 0.0, 1.0)) + maxf(0.0, dist - 6.0) * 0.4 + climb
-	var want := Vector3(player.pos.x - d.x * dist, up, player.pos.y - d.y * dist)
+	var spot := player.pos - d * dist
+	var floor_y := graph.height(spot, player.deck)
+	_eye = lerpf(_eye, maxf(player.height, floor_y), 1.0 - exp(-10.0 * dt)) if _cam_pos.is_finite() else player.height
+	var want := Vector3(spot.x, _eye + up, spot.y)
+	if player.deck < 0:
+		for e in graph.decks: # stay under a flyover while riding beneath it
+			var q := spot - e.pa
+			var above := e.lift(q.dot(e.dir))
+			if absf(q.dot(e.right)) < e.half + 0.6 and above > Flyover.CLEAR:
+				want.y = minf(want.y, above - Flyover.THICK - 0.35)
 	if not _cam_pos.is_finite() or back or _cam_pos.distance_to(want) > 14.0:
 		_cam_pos = want
 	_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-14.0 * dt))
 	_shake = maxf(0.0, _shake - dt * 1.8)
 	var j := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.5
 	cam.position = _cam_pos + j
-	cam.look_at(Vector3(player.pos.x + d.x * 3.5, 1.35, player.pos.y + d.y * 3.5) + j)
+	cam.look_at(Vector3(player.pos.x + d.x * 3.5, 1.35 + player.height + clampf(player.slope * d.dot(f), -0.4, 0.4) * 3.0, player.pos.y + d.y * 3.5) + j)
 	cam.fov = lerpf(cam.fov, 66.0 + v * 0.8, 1.0 - exp(-4.0 * dt))
 
 func _path_clear() -> void:
@@ -985,6 +1001,15 @@ func _hint(path: Dictionary) -> void:
 	var pts: PackedVector2Array = path.points
 	var dest: String = GS.stop_loc(GS.route[0]).get("label", GS.stop_loc(GS.route[0]).get("name", ""))
 	var run := 0.0
+	var ids: Array = path.edges
+	if graph.edges[ids[0]].deck == false:
+		var ahead := pts[0].distance_to(pts[1]) if pts.size() > 1 else INF
+		if ids.size() > 1 and graph.edges[ids[1]].deck and ahead < 160.0:
+			turn_hint = {"angle": 0.0, "dist": "%d m" % (roundi(ahead / 5.0) * 5), "text": "Up " + graph.edges[ids[1]].name}
+			return
+		if ids.size() > 1 and graph.edges[ids[1]].inner > 0.0 and graph.edges[ids[0]].inner == 0.0 and ahead < 60.0 and graph.edges[ids[0]].dir.dot(graph.edges[ids[1]].dir) > 0.9:
+			turn_hint = {"angle": 0.0, "dist": "%d m" % (roundi(ahead / 5.0) * 5), "text": "Stay below, keep right"}
+			return
 	for i in range(1, pts.size() - 1):
 		run += pts[i].distance_to(pts[i - 1])
 		var a := pts[i] - pts[i - 1]
@@ -1003,11 +1028,33 @@ func _hint(path: Dictionary) -> void:
 
 const RIBBON := 0.2             ## half width of the route arrows on the road, metres
 
+var _drape_y := PackedFloat32Array()
+
+## Lays the route over the ground: up flyovers and embankments, and beside the ramps.
+func _drape(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	_drape_y.clear()
+	for i in pts.size() - 1:
+		var a := pts[i]
+		var b := pts[i + 1]
+		var e := graph.edges[path_edges[i]] if i < path_edges.size() else null
+		var beside := Vector2.ZERO
+		if e and e.inner > 0.0 and a.distance_to(b) > 1.0:
+			beside = (b - a).orthogonal().normalized() * -(e.inner + 1.5)
+		var bumpy := e != null and (e.high or e.deck)
+		var n := maxi(1, ceili(a.distance_to(b) / 2.0)) if bumpy else 1
+		for j in n + 1:
+			var p := a.lerp(b, float(j) / n) + beside
+			out.append(p)
+			_drape_y.append(graph.height(p, e.id if e and e.deck else -1))
+	return out
+
 func _draw_ribbon(stop: Vector2) -> void:
 	var mesh := _ribbon.mesh as ArrayMesh
 	mesh.clear_surfaces()
 	var pts := path_points.duplicate()
 	pts.append(stop)
+	pts = _drape(pts)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var run := 0.0
@@ -1021,7 +1068,7 @@ func _draw_ribbon(stop: Vector2) -> void:
 		var q := [[a - side, 0.0, run], [a + side, 1.0, run], [b + side, 1.0, run + l], [b - side, 0.0, run + l]]
 		for j in [0, 1, 2, 0, 2, 3]:
 			st.set_uv(Vector2(q[j][1], q[j][2]))
-			st.add_vertex(Vector3(q[j][0].x, 0.09, q[j][0].y))
+			st.add_vertex(Vector3(q[j][0].x, 0.09 + _drape_y[i + int(j in [2, 3])], q[j][0].y))
 		run += l
 		if run > 320.0:
 			break

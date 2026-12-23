@@ -7,6 +7,7 @@ global uniform float wetness;
 #include "res://shaders/bubble.gdshaderinc"
 varying vec3 w;
 varying vec3 lp;
+varying float base;
 varying vec3 ln;
 varying vec3 sz;
 varying flat vec4 cd;
@@ -43,6 +44,7 @@ vec3 shop(float x, float y, float W, float seed, out vec3 glow) {
 
 void vertex() {
 	lp = VERTEX;
+	base = (MODEL_MATRIX * vec4(0.0, -0.5, 0.0, 1.0)).y;
 	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	ln = NORMAL;
 	sz = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
@@ -51,7 +53,7 @@ void vertex() {
 
 void fragment() {
 	// the foot of the wall stays, so the plan of the block is still visible
-	if (w.y > 0.9 && in_bubble(w, FRAGCOORD.xy, 0.5)) discard;
+	if (w.y - base > 0.9 && in_bubble(w, FRAGCOORD.xy, 0.5)) discard;
 	float style = floor(cd.a);
 	float seed = fract(cd.a) * 97.0;
 	vec3 wall = lin(cd.rgb);

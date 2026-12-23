@@ -58,6 +58,8 @@ const KINDS := {
 	"dong_da_mound": {"name": "Đống Đa mound", "group": "Parks", "plots": [[0, 0, 25, 26]]},
 	"thong_nhat": {"name": "Park ring, big wheel", "group": "Parks", "plots": [[0, 0, 49, 45]], "water": true},
 	"thu_le": {"name": "Thủ Lệ island", "group": "Parks", "plots": [[0, 0, 20, 9]], "water": true},
+	"tennis": {"name": "Tennis court", "group": "Parks", "life": true, "plots": [[0, 0, 6.6, 12.6]]},
+	"pickleball": {"name": "Two pickleball courts", "group": "Parks", "life": true, "plots": [[0, 0, 7.4, 7.4]]},
 	"statue": {"name": "Statue", "group": "Parks", "plots": [[0, 0, 3, 3]]},
 	"fountain": {"name": "Fountain", "group": "Parks", "plots": [[0, 0, 5, 5]]},
 	"pavilion": {"name": "Pavilion", "group": "Parks", "plots": [[0, 0, 3.5, 3.5]]},
@@ -66,6 +68,7 @@ const KINDS := {
 	"willow": {"name": "Willow", "group": "Parks", "plots": [[0, 0, 0.4, 0.4]]},
 	"aerobics": {"name": "Aerobics class", "group": "Street life", "life": true, "plots": [[0, 0, 4.6, 4.4]]},
 	"badminton": {"name": "Badminton court", "group": "Street life", "life": true, "plots": [[0, 0, 3.0, 5.6]]},
+	"pavement_badminton": {"name": "Pavement badminton", "group": "Street life", "life": true, "plots": [[0, 0, 1.3, 4.4]]},
 	"football": {"name": "Kids' football", "group": "Street life", "life": true, "plots": [[0, 0, 6.0, 4.5]]},
 	"da_cau": {"name": "Đá cầu circle", "group": "Street life", "life": true, "plots": [[0, 0, 2.2, 2.2]]},
 	"tai_chi": {"name": "Tai chi group", "group": "Street life", "life": true, "plots": [[0, 0, 3.4, 3.4]]},
@@ -444,7 +447,7 @@ static func _boats(b: CityBuilder, c: Vector2, r: float, n: int) -> void:
 
 ## Lakeside promenades: no houses between the road and the water.
 static func _shores(b: CityBuilder) -> void:
-	for e in b.graph.edges:
+	for e in b.graph.streets:
 		var mid := e.at(e.length * 0.5)
 		var sides := []
 		if e.name == "Thanh Niên" and mid.y < -320.0:

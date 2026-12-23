@@ -27,20 +27,22 @@ class Minimap extends PixelUI:
 		var k := 0.42
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.1, 0.14, 0.88))
 		var live := GS.live_traffic()
-		for t in 3:
-			for e in g.edges:
-				if e.type != t:
+		for t in 4:
+			for e in (g.streets if t < 3 else g.decks):
+				if t < 3 and e.type != t:
 					continue
 				var a := (e.pa - pl.pos)
 				var b := (e.pb - pl.pos)
 				if minf(a.length(), b.length()) > 170.0 + e.length:
 					continue
-				var col: Color = MapView.ROAD[t]
-				if live and t > 0:
+				var col: Color = MapView.ROAD[t] if t < 3 else MapView.DECK
+				if t == 3:
+					draw_line(c + a.rotated(rot) * k, c + b.rotated(rot) * k, INK, 5.0)
+				if live and t > 0 and t < 3:
 					col = col.lerp(MapView.jam_color(g.congestion(e, GS.minute)), 0.75)
 				if g.flooded(e, GS.minute) > 0.04:
 					col = MapView.WATER
-				draw_line(c + a.rotated(rot) * k, c + b.rotated(rot) * k, col, [2.0, 3.0, 5.0][t])
+				draw_line(c + a.rotated(rot) * k, c + b.rotated(rot) * k, col, [2.0, 3.0, 5.0, 3.0][t])
 		var path: PackedVector2Array = hud.game.path_points
 		for i in path.size() - 1:
 			draw_line(c + (path[i] - pl.pos).rotated(rot) * k, c + (path[i + 1] - pl.pos).rotated(rot) * k, Color("35e07c"), 2.0)
@@ -165,7 +167,8 @@ func _draw() -> void:
 	text(Vector2(48, b - 37), "km/h", DIM)
 	icon_pkg(Vector2(84, b - 40), Color("c9a06b"))
 	text(Vector2(96, b - 43), "%d/%d" % [GS.used(), GS.capacity()], TEXT)
-	text(Vector2(84, b - 31), "%d kg" % roundi(GS.load_kg()), DIM)
+	var tippy := GS.top_heavy() # orange: careful in the bends, red: about to go over
+	text(Vector2(84, b - 31), "%d kg" % roundi(GS.load_kg()), RED if pl.sway > 0.2 else Color("f0a848") if tippy > 0.15 else DIM)
 	text(Vector2(11, b - 21), "F", RED if GS.fuel < 0.2 else DIM)
 	bar(Rect2(20, b - 15, 48, 5), GS.fuel, RED if GS.fuel < 0.2 else Color("e0a43a"))
 	text(Vector2(74, b - 21), "B", RED if GS.condition < 0.4 else DIM)

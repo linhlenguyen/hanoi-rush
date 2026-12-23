@@ -3,6 +3,7 @@ class_name MapView
 
 const ROAD := [Color("4b5163"), Color("6d748a"), Color("969db3")]
 const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d")}
+const DECK := Color("f2ead2")        ## flyovers
 const WATER := Color("3f8fe0")
 const WORLD := CityData.WORLD
 
@@ -103,7 +104,7 @@ func base(ui: PixelUI) -> void:
 	var g := GS.graph
 	var live := GS.live_traffic()
 	for t in 3:
-		for e in g.edges:
+		for e in g.streets:
 			if e.type != t:
 				continue
 			var col: Color = ROAD[t]
@@ -113,6 +114,9 @@ func base(ui: PixelUI) -> void:
 				seg(ui, e.pa, e.pb, WATER, [2.0, 3.0, 4.0][t])
 				continue
 			seg(ui, e.pa, e.pb, col, [1.0, 2.0, 3.0][t])
+	for e in g.decks:
+		seg(ui, e.pa, e.pb, PixelUI.INK, 4.0)
+		seg(ui, e.pa, e.pb, DECK, 2.0)
 	for i in Train.LINE.size() - 1: # the railway, drawn as black and white dashes
 		var a := Train.LINE[i]
 		var b := Train.LINE[i + 1]

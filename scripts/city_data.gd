@@ -258,6 +258,11 @@ const BASE_BUILDINGS := [
 	["history_museum", 218, 82, 0, 1], ["station", -150, 271, 0, 1], ["glass_tower", -440, -31, 0, 1], ["twin_towers", -540, 378, 0, 1],
 	["hanoi_museum", -545, 500, 0, 1], ["dong_da_mound", -290, 500, 0, 1], ["bach_khoa", -40, 515, 0, 1], ["two_sisters", 210, 432, 0, 1],
 	["thong_nhat", -35, 395, 0, 1], ["tran_quoc", -372, -345, 0, 1], ["tay_ho_temple", -468, -478, 0, 1], ["thu_le", -545, 0, 0, 1],
+	# courts beside the big parks
+	["tennis", -511, -257, -85.8, 1], ["tennis", -481, -254, -85.8, 1], ["tennis", -548, 45, -88.6, 1], ["tennis", -287, 452, -87.8, 1],
+	["tennis", -95, 365, 0, 1], ["tennis", -182, -313, 87, 1],
+	["pickleball", -446, -222, 178.8, 1], ["pickleball", -518, 45, 180, 1], ["pickleball", -95, 395, 0, 1], ["pickleball", 129, 45, 0, 1],
+	["pickleball", -227, -310, -3, 1], ["pickleball", -245, 497, 178.1, 1], ["pickleball", -545, 455, -90, 1],
 ]
 
 ## Water you can ride around: [centre x, centre y, radius x, radius y, willows]
@@ -289,6 +294,12 @@ const RIVER := [276,-285, 262,-372, 163,-456, 5,-502, -130,-528, -255,-528, -335
 const WORLD := Rect2(-672, -588, 1042, 1172)
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
 const BANK := [263,-216, 291,-210, 314,-192, 336,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 336,201, 324,250, 302,288, 268,304]
+## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses].
+const FLYOVERS := [
+	["Trường Chinh|Cầu vượt Ngã Tư Sở", -330, 556],
+	["Giảng Võ, Tây Sơn|Cầu vượt Thái Hà", -325, 318],
+	["Lê Duẩn, Giải Phóng|Cầu vượt Kim Liên", -125, 322],
+]
 const DYKE := [250,-200, 236,-60, 240,60, 252,180, 256,322]
 const LIMITS := [-645,-255, -672,-385, -645,-512, -548,-582, -430,-584, -334,-563, -252,-517, -130,-517, 4,-492,
 	157,-446, 253,-366, 273,-285, 246,-60, 250,60, 262,180, 266,322, 266,575, -596,578, -630,440, -616,318, -640,130, -643,-60]

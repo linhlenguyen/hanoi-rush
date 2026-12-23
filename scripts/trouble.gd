@@ -3,7 +3,7 @@ class_name Trouble extends Node3D
 ## people who have just been hit. All of them hunt the same way: straight at
 ## the rider when nothing stands between, otherwise along the rider's own trail.
 
-const FINES := {"red": 150, "wrong": 120, "pavement": 120, "block": 100, "hit": 200}   ## thousand dong
+const FINES := {"red": 120, "wrong": 100, "pavement": 100, "block": 80, "hit": 160}   ## thousand dong
 const WHY := {"red": "running a red light", "wrong": "riding on the wrong side", "pavement": "riding on the pavement", "block": "blocking the road", "hit": "hitting someone"}
 const WARN := {"wrong": "WRONG SIDE", "pavement": "ON THE PAVEMENT", "block": "BLOCKING THE ROAD"}
 const PATIENCE := {"wrong": 1.6, "pavement": 0.9}   ## seconds of it before an officer acts
@@ -24,6 +24,7 @@ const NAGS := ["Tránh ra!", "Đi đi chứ!", "Xe gì mà chắn đường!", "
 enum {POST, HUNT, LEAVE}
 
 class Hunter:
+	var deck := -1               ## the flyover they are on, or -1
 	var state := POST
 	var who: Object = null        ## the Traffic.Agent or Traffic.Walker this is, null for police
 	var node: Node3D = null       ## police only
@@ -63,6 +64,8 @@ var _held := 0                    ## vehicles waiting behind the rider
 var _block := 0.0
 var _nag := 0.0
 var _bump := 0.0
+var _nudge := 0.0                  ## still the same light knock
+var _tutted := 0.0                 ## until the next one may yell about one
 var rng := RandomNumberGenerator.new()
 
 func setup(g: Node) -> void:
@@ -72,6 +75,7 @@ func setup(g: Node) -> void:
 	traffic = g.traffic
 	player = g.player
 	player.bumped.connect(_bumped)
+	player.nudged.connect(_nudged)
 
 func clear() -> void:
 	for h in cops:
@@ -104,6 +108,8 @@ func new_day() -> void:
 		tries -= 1
 		var e := graph.edges[rng.randi() % graph.edges.size()]
 		if e.type == CityData.ALLEY or e.length < 45.0:
+			continue
+		if e.deck:
 			continue
 		var side := 1.0 if rng.randf() < 0.5 else -1.0
 		var p := e.at(rng.randf_range(15.0, e.length - 15.0), (e.half + 0.8) * side)
@@ -138,7 +144,7 @@ func _post(p: Vector2, d: Vector2) -> void:
 	h.home_dir = d
 
 func _place(h: Hunter) -> void:
-	h.node.position = Vector3(h.pos.x, 0.03, h.pos.y)
+	h.node.position = Vector3(h.pos.x, 0.03 + city.graph.height(h.pos, h.deck), h.pos.y)
 	h.node.rotation.y = atan2(-h.dir.x, -h.dir.y)
 	var afoot := h.state == POST or h.speed < 0.3 and h == _fined
 	h.node.get_child(0).visible = afoot
@@ -150,6 +156,8 @@ func step(dt: float) -> void:
 	_tick += 1
 	_calm = maxf(0.0, _calm - dt)
 	_bump = maxf(0.0, _bump - dt)
+	_nudge = maxf(0.0, _nudge - dt)
+	_tutted = maxf(0.0, _tutted - dt)
 	if player.pos.distance_to(_trail[-1]) > 1.5:
 		_trail.append(player.pos)
 		if _trail.size() > 260:
@@ -204,6 +212,10 @@ func shout(who: Object, line: String, col := Color("ffe9c4")) -> void:
 func _say(list: Array) -> String:
 	return list[rng.randi() % list.size()]
 
+## Whether someone is on the same level as the rider, not above or below them on a flyover.
+func _level_with(h: Hunter) -> bool:
+	return absf(graph.height(h.pos, h.deck) - player.height) < 2.2
+
 func _clear_line(a: Vector2, b: Vector2) -> bool:
 	return city.solid.ray(a, b, 2.1) >= 1.0
 
@@ -245,7 +257,7 @@ func offence(why: String) -> void:
 			if d < SEE and FINES[why] > FINES[h.why]:
 				h.why = why
 			continue
-		if d > SEE or not _clear_line(h.pos, player.pos):
+		if d > SEE or not _level_with(h) or not _clear_line(h.pos, player.pos):
 			continue
 		_begin(h, why)
 
@@ -284,7 +296,7 @@ func _police(h: Hunter, dt: float) -> void:
 		Sfx.play("siren", -7.0)
 		traffic.horn(h.pos, h.dir, false)
 	h.lost = 0.0 if h.sees else h.lost + dt * (2.0 if d > 45.0 else 1.0)
-	h.close = h.close + dt if d < CATCH else maxf(0.0, h.close - dt)
+	h.close = h.close + dt if d < CATCH and _level_with(h) else maxf(0.0, h.close - dt)
 	if h.close > (0.1 if player.vel.length() < 4.0 else 0.45):
 		_catch(h)
 	elif d > 120.0 or h.lost > 9.0 or h.time > 60.0:
@@ -415,15 +427,43 @@ func _bumped(a: Traffic.Agent, _force: float) -> void:
 		enrage(a)
 	offence("hit")
 
+const LIGHT_TEMPER := 0.03         ## how often someone comes after you for a light knock
+
+## A light knock: a thump and a yell, and hardly ever more. The police let it go.
+func _nudged(who: Object, force: float, mine: bool) -> void:
+	var fresh := _nudge <= 0.0
+	_nudge = 0.5 # leaning on someone is one knock, not one a frame
+	if not fresh or force < 0.7:
+		return
+	Sfx.play("bump", clampf(force * 1.5 - 9.0, -8.0, 0.0), rng.randf_range(1.0, 1.25))
+	player.crashed.emit(minf(2.0, 0.8 + force * 0.15)) # shakes the picture, nothing worse
+	if not mine or who.hunted or _tutted > 0.0:
+		return
+	_tutted = 2.5
+	shout(who, _say(YELLS))
+	Sfx.play("yell", -6.0, rng.randf_range(0.9, 1.3))
+	if (who is Traffic.Walker or who.kind <= Traffic.BIKE_LOAD) and angry.is_empty() and rng.randf() < LIGHT_TEMPER:
+		enrage(who)
+
 func _walkers() -> void:
 	var v := player.vel.length()
 	if v < 2.2 or player.down > 0.0:
 		return
+	var ends: Array[Vector2] = []
+	if player.wide > 0.0:
+		ends = player.corners()
 	for w in traffic.walkers:
-		if w.fallen > 0.0 or w.hunted or w.pos.distance_squared_to(player.pos) > 0.72:
+		if w.fallen > 0.0 or w.hunted:
+			continue
+		if w.pos.distance_squared_to(player.pos) > 0.72:
+			for c in ends: # brushed by a wide load
+				if w.pos.distance_squared_to(c) < 0.25:
+					_nudged(w, v * 0.4, true)
+					traffic._dodge(w, player.pos)
 			continue
 		var away := (w.pos - player.pos).normalized()
-		if not PlayerBike.hard_hit(player.vel, away): # brushed past: they step aside and get on with their day
+		if not PlayerBike.hard_hit(player.vel, away): # brushed past: they step aside
+			_nudged(w, v * 0.5, true)
 			traffic._dodge(w, player.pos)
 			continue
 		w.hop = (player.vel.normalized() + away).normalized() * minf(2.4, 0.8 + v * 0.15)
@@ -464,7 +504,9 @@ func _chase_angrily(h: Hunter, dt: float) -> bool:
 	_hunt(h, dt)
 	h.who.pos = h.pos
 	h.who.dir = h.dir
-	if h.pos.distance_to(player.pos) < (1.3 if afoot else 1.7) and player.down <= 0.0 and player.grace <= 0.0 and stopped <= 0.0:
+	if h.who is Traffic.Agent:
+		h.who.lift = graph.edges[h.deck].lift((h.pos - graph.edges[h.deck].pa).dot(graph.edges[h.deck].dir)) if h.deck >= 0 else 0.0
+	if _level_with(h) and h.pos.distance_to(player.pos) < (1.3 if afoot else 1.7) and player.down <= 0.0 and player.grace <= 0.0 and stopped <= 0.0:
 		player.struck((player.pos - h.pos).normalized())
 		shout(h.who, _say(BLOWS), Color("ff9a86"))
 		return false
@@ -478,7 +520,7 @@ func _let_go(h: Hunter) -> void:
 func _hunt(h: Hunter, dt: float) -> void:
 	var d := h.pos.distance_to(player.pos)
 	if (_tick + h.get_instance_id()) % 6 == 0:
-		h.sees = d < 40.0 and _clear_line(h.pos, player.pos)
+		h.sees = d < 40.0 and h.deck == player.deck and _clear_line(h.pos, player.pos)
 	if h.sees:
 		h.path = PackedVector2Array()
 		h.crumb = _trail_from + _trail.size() - 1
@@ -516,3 +558,4 @@ func _move(h: Hunter, to: Vector2, v: float, dt: float) -> void:
 	h.dir = h.dir.slerp(want, 1.0 - exp(-7.0 * dt)).normalized() if h.dir.dot(want) > -0.95 else want
 	h.speed = move_toward(h.speed, v, 8.0 * dt)
 	h.pos += (h.dir if h.dir.dot(want) > 0.4 else want) * minf(h.speed * dt, h.pos.distance_to(to))
+	h.deck = graph.deck_at(h.pos, h.deck)

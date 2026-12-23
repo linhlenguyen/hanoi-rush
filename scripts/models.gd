@@ -79,9 +79,17 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"lantern": k.blob(Vector3.ZERO, Vector3(0.3, 0.36, 0.3), Color("e23b2e"), 6, 4, Vector2(0, 0.9))
 			"police": _police(k)
 			"guard": _guard(k)
+			"attendant": _attendant(k)
+			"hero_walker": _hero_walker(k)
+			"hero_leg":
+				k.box(Vector3(0, -0.24, 0), Vector3(0.16, 0.5, 0.18), Color("31343f"))
+				k.box(Vector3(0, -0.62, 0.02), Vector3(0.14, 0.36, 0.15), Color("31343f"))
+				k.box(Vector3(0, -0.85, -0.05), Vector3(0.15, 0.1, 0.28), Color("e9e6df"))
 			"jogger": _jogger(k)
 			"dancer": _dancer(k)
 			"racket": _racket(k)
+			"paddle": _racket(k, true)
+			"lime_ball": k.blob(Vector3.ZERO, Vector3.ONE * 0.1, Color("d8f03c"), 6, 4, Vector2(0, 0.4))
 			"ball": k.blob(Vector3.ZERO, Vector3.ONE * 0.16, Color("f4f4ef"), 7, 5)
 			"shuttle": k.cyl(Vector3.ZERO, 0.1, 0.2, Color("ffffff"), 6, 0.03, Vector2(0, 0.3))
 			"bench": _bench(k)
@@ -215,6 +223,21 @@ static func _guard(k: MeshKit) -> void:
 	k.box(Vector3(0, 1.73, 0), Vector3(0.35, 0.05, 0.37), Color("c0392b"))
 	k.box(Vector3(0.3, 1.3, -0.12), Vector3(0.05, 1.2, 0.07), Color("4a3426"))
 
+## Petrol station staff: blue overalls, a cap, and a nozzle in the right hand.
+static func _attendant(k: MeshKit) -> void:
+	var blue := Color("2c5fae")
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.1 * s, 0.44, 0), Vector3(0.17, 0.88, 0.2), Color("24365c"))
+	k.box(Vector3(0, 1.16, 0), Vector3(0.44, 0.62, 0.27), blue)
+	k.box(Vector3(0, 1.2, 0), Vector3(0.46, 0.1, 0.29), Color("f07f2e"))
+	k.box(Vector3(-0.28, 1.13, 0), Vector3(0.11, 0.56, 0.13), blue)
+	k.box(Vector3(0.27, 1.22, -0.2), Vector3(0.11, 0.12, 0.5), blue)
+	k.box(Vector3(0.27, 1.17, -0.5), Vector3(0.07, 0.18, 0.2), Color("26262b"))
+	k.box(Vector3(0.27, 1.1, -0.66), Vector3(0.04, 0.05, 0.22), Color("b9bcc2"))
+	k.box(Vector3(0, 1.6, 0), Vector3(0.22, 0.25, 0.22), SKIN)
+	k.box(Vector3(0, 1.76, 0.0), Vector3(0.27, 0.13, 0.28), Color("f07f2e"))
+	k.box(Vector3(0, 1.72, -0.2), Vector3(0.24, 0.04, 0.16), Color("f07f2e"))
+
 static func _jogger(k: MeshKit) -> void:
 	k.box(Vector3(0, 1.16, -0.03), Vector3(0.4, 0.56, 0.24), Color.WHITE, MeshKit.CLOTH, Basis(Vector3.RIGHT, -0.12))
 	k.box(Vector3(0, 0.82, 0), Vector3(0.38, 0.22, 0.25), Color("2b3040"))
@@ -235,7 +258,7 @@ static func _dancer(k: MeshKit) -> void:
 		_bar(k, Vector3(0.52 * s, 1.5, -0.08), Vector3(0.42 * s, 1.86, -0.1), 0.09, SKIN)
 	_head(k, Vector3(0, 1.58, 0), false)
 
-static func _racket(k: MeshKit) -> void:
+static func _racket(k: MeshKit, paddle := false) -> void:
 	k.box(Vector3(0, 1.14, 0), Vector3(0.4, 0.58, 0.24), Color.WHITE, MeshKit.CLOTH)
 	k.box(Vector3(0, 0.8, 0), Vector3(0.38, 0.22, 0.25), Color("f2f2ee"))
 	for s in [-1.0, 1.0]:
@@ -243,7 +266,7 @@ static func _racket(k: MeshKit) -> void:
 	_bar(k, Vector3(-0.22, 1.36, 0), Vector3(-0.44, 1.1, -0.2), 0.1, SKIN)
 	_bar(k, Vector3(0.22, 1.38, 0), Vector3(0.38, 1.76, -0.14), 0.1, SKIN)
 	_bar(k, Vector3(0.38, 1.76, -0.14), Vector3(0.42, 2.08, -0.26), 0.035, Color("33363f"))
-	k.box(Vector3(0.43, 2.24, -0.32), Vector3(0.24, 0.32, 0.03), Color("e6ecee"), MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.35))
+	k.box(Vector3(0.43, 2.18 if paddle else 2.24, -0.32), Vector3(0.2, 0.26, 0.04) if paddle else Vector3(0.24, 0.32, 0.03), Color("e2542f") if paddle else Color("e6ecee"), MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.35))
 	_head(k, Vector3(0, 1.58, 0), false)
 
 ## Stone bench, sometimes with someone on it. +Z looks at the view.
@@ -902,10 +925,104 @@ static func _loco(k: MeshKit, body: Color, stripe: Color) -> void:
 	k.box(Vector3(0, 3.75, -5.3), Vector3(0.5, 0.35, 0.3), Color("fff6cf"), Vector2(0, 3.0))
 
 ## The player's bike body and rider, without the wheels (animated separately).
-static func hero_body(paint: Color) -> ArrayMesh:
+## The rider's bikes, one shape each. All share the wheels, the seat and the
+## handlebar height, so the same rider sits on any of them.
+static func hero_body(id: String) -> ArrayMesh:
 	var k := MeshKit.new()
-	_scooter(k, paint, MeshKit.PLAIN, false)
+	var dark := Color("2b2c31")
+	var chrome := Color("b9bcc2")
+	var seat := Color("26242a")
+	var lamp := Color("fff3c8")
+	match id:
+		"co50": # step-through moped with a white leg shield
+			var teal := Color("3f8f86")
+			var cream := Color("efe9d8")
+			_bar(k, Vector3(0, 0.95, -0.42), Vector3(0, 0.45, 0.0), 0.13, teal)
+			_bar(k, Vector3(0, 0.45, 0.0), Vector3(0, 0.6, 0.6), 0.14, teal)
+			k.box(Vector3(0, 0.66, 0.38), Vector3(0.22, 0.2, 0.5), teal)
+			k.box(Vector3(0, 0.36, 0.05), Vector3(0.24, 0.2, 0.34), chrome)
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0.17 * s, 0.62, -0.33), Vector3(0.13, 0.58, 0.05), cream, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.28))
+				_bar(k, Vector3(0.1 * s, 0.9, -0.44), Vector3(0.1 * s, 0.32, -0.62), 0.05, chrome)
+			k.box(Vector3(0, 0.6, -0.62), Vector3(0.14, 0.06, 0.46), teal)
+			k.box(Vector3(0, 0.62, 0.66), Vector3(0.16, 0.06, 0.4), teal)
+			k.box(Vector3(0, 0.8, 0.3), Vector3(0.27, 0.12, 0.5), Color("7a3f2c"))
+			k.box(Vector3(0, 0.98, -0.46), Vector3(0.2, 0.18, 0.16), teal)
+			k.cyl(Vector3(0, 0.98, -0.57), 0.09, 0.08, lamp, 8, -1, Vector2(0, 2.0), Basis(Vector3.RIGHT, PI / 2))
+			k.box(Vector3(0.16, 0.32, 0.5), Vector3(0.07, 0.08, 0.6), chrome)
+		"lua125": # full-bodied scooter with a flat floor
+			var paint := Color("e8dcc6")
+			k.box(Vector3(0, 0.36, -0.05), Vector3(0.36, 0.09, 0.56), dark)
+			k.box(Vector3(0, 0.6, 0.45), Vector3(0.42, 0.36, 0.66), paint)
+			k.box(Vector3(0, 0.66, 0.78), Vector3(0.32, 0.22, 0.12), paint)
+			k.box(Vector3(0, 0.83, 0.36), Vector3(0.32, 0.12, 0.84), Color("7a4a34"))
+			k.box(Vector3(0, 0.68, -0.38), Vector3(0.46, 0.68, 0.1), paint, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.2))
+			k.box(Vector3(0, 0.66, -0.45), Vector3(0.08, 0.5, 0.06), chrome, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.2))
+			k.box(Vector3(0, 0.5, -0.62), Vector3(0.22, 0.2, 0.46), paint)
+			k.box(Vector3(0, 1.03, -0.45), Vector3(0.3, 0.18, 0.2), paint)
+			k.cyl(Vector3(0, 1.04, -0.57), 0.1, 0.06, lamp, 8, -1, Vector2(0, 2.0), Basis(Vector3.RIGHT, PI / 2))
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0.215 * s, 0.56, 0.42), Vector3(0.02, 0.05, 0.5), chrome)
+			k.box(Vector3(0.2, 0.3, 0.5), Vector3(0.1, 0.12, 0.42), chrome)
+		"dien": # electric: slabs, a glowing line and no exhaust
+			var paint := Color("f3f5f4")
+			var glow := Color("4fe0d0")
+			k.box(Vector3(0, 0.36, 0.0), Vector3(0.3, 0.16, 0.6), dark)
+			k.box(Vector3(0, 0.62, 0.42), Vector3(0.28, 0.3, 0.7), paint)
+			k.box(Vector3(0, 0.79, 0.38), Vector3(0.28, 0.07, 0.84), seat)
+			k.box(Vector3(0, 0.7, -0.4), Vector3(0.36, 0.62, 0.07), paint, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.24))
+			k.box(Vector3(0, 0.7, -0.445), Vector3(0.05, 0.56, 0.03), glow, Vector2(0, 1.6), Basis(Vector3.RIGHT, 0.24))
+			k.box(Vector3(0, 0.6, -0.62), Vector3(0.15, 0.04, 0.4), dark)
+			k.box(Vector3(0, 1.02, -0.48), Vector3(0.34, 0.1, 0.14), dark)
+			k.box(Vector3(0, 1.02, -0.56), Vector3(0.3, 0.05, 0.03), lamp, Vector2(0, 2.2))
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0.145 * s, 0.6, 0.42), Vector3(0.015, 0.04, 0.6), glow, Vector2(0, 1.6))
+			k.cyl(Vector3(0, 0.3, 0.58), 0.15, 0.2, chrome, 10, -1, MeshKit.PLAIN, Basis(Vector3.BACK, PI / 2)) # hub motor
+		"trau150": # workhorse: a long tank, crash bars and racks fore and aft
+			var paint := Color("2f5d46")
+			k.box(Vector3(0, 0.4, 0.0), Vector3(0.34, 0.3, 0.42), Color("6c6f76"))
+			k.box(Vector3(0, 0.78, -0.16), Vector3(0.32, 0.24, 0.46), paint)
+			k.box(Vector3(0, 0.62, 0.42), Vector3(0.3, 0.2, 0.7), paint)
+			k.box(Vector3(0, 0.8, 0.38), Vector3(0.34, 0.12, 0.74), seat)
+			k.box(Vector3(0, 1.0, -0.5), Vector3(0.28, 0.22, 0.14), dark)
+			k.cyl(Vector3(0, 1.0, -0.6), 0.11, 0.08, lamp, 8, -1, Vector2(0, 2.0), Basis(Vector3.RIGHT, PI / 2))
+			k.box(Vector3(0, 0.66, -0.62), Vector3(0.17, 0.05, 0.5), paint)
+			for s in [-1.0, 1.0]:
+				_bar(k, Vector3(0.12 * s, 0.98, -0.46), Vector3(0.12 * s, 0.32, -0.62), 0.07, chrome)
+				_bar(k, Vector3(0.16 * s, 0.72, 0.5), Vector3(0.16 * s, 0.34, 0.58), 0.08, Color("d8b13f"))
+				_bar(k, Vector3(0.3 * s, 0.3, -0.2), Vector3(0.3 * s, 0.68, -0.26), 0.05, chrome)
+				_bar(k, Vector3(0.3 * s, 0.68, -0.26), Vector3(0.0, 0.7, -0.36), 0.05, chrome)
+			k.box(Vector3(0, 1.16, -0.68), Vector3(0.42, 0.04, 0.32), dark)
+			k.box(Vector3(0.2, 0.34, 0.5), Vector3(0.1, 0.12, 0.66), chrome)
+		"gio155": # sharp nose, high tail
+			var paint := Color("1f56c4")
+			var hot := Color("ff7a2a")
+			k.box(Vector3(0, 0.42, -0.02), Vector3(0.28, 0.26, 0.42), Color("4a4c54"))
+			k.box(Vector3(0, 0.72, -0.12), Vector3(0.26, 0.2, 0.42), paint, MeshKit.PLAIN, Basis(Vector3.RIGHT, -0.12))
+			k.box(Vector3(0, 0.7, 0.5), Vector3(0.2, 0.16, 0.7), paint, MeshKit.PLAIN, Basis(Vector3.RIGHT, -0.22))
+			k.box(Vector3(0, 0.82, 0.36), Vector3(0.24, 0.08, 0.62), seat, MeshKit.PLAIN, Basis(Vector3.RIGHT, -0.08))
+			k.box(Vector3(0, 0.88, -0.54), Vector3(0.3, 0.3, 0.24), paint, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.5))
+			k.box(Vector3(0, 1.12, -0.52), Vector3(0.22, 0.2, 0.03), Color("26313c"), MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.6))
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0.08 * s, 0.9, -0.67), Vector3(0.1, 0.05, 0.04), lamp, Vector2(0, 2.4), Basis(Vector3.BACK, 0.35 * s))
+				k.box(Vector3(0.17 * s, 0.56, -0.2), Vector3(0.05, 0.34, 0.4), paint, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.4))
+				k.box(Vector3(0.2 * s, 0.56, -0.2), Vector3(0.02, 0.06, 0.42), hot, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.4))
+				_bar(k, Vector3(0.09 * s, 0.86, -0.46), Vector3(0.09 * s, 0.32, -0.62), 0.06, Color("d8b13f"))
+			k.box(Vector3(0, 0.62, -0.62), Vector3(0.15, 0.04, 0.42), paint)
+			k.box(Vector3(0.18, 0.44, 0.56), Vector3(0.12, 0.14, 0.46), dark, MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.2))
+		_:
+			_scooter(k, Color("c8322d"), MeshKit.PLAIN, false)
+	if id != "song110":
+		k.box(Vector3(0, 1.08, -0.4), Vector3(0.7, 0.05, 0.06), dark)
+		k.box(Vector3(0, 0.7, 0.86), Vector3(0.2, 0.08, 0.05), Color("e02b20"), Vector2(0, 1.4))
 	return k.build()
+
+## Which of the six racks fits that many cargo slots.
+static func rack_size(slots: int) -> int:
+	var n := 0
+	for most in [8, 11, 15, 19, 25]:
+		n += int(slots > most)
+	return n
 
 static func hero_rider() -> ArrayMesh:
 	var k := MeshKit.new()
@@ -915,8 +1032,24 @@ static func hero_rider() -> ArrayMesh:
 	k.box(Vector3(0, 1.72, 0.35), Vector3(0.2, 0.07, 0.02), Color("eef7ee"), Vector2(0, 0.5))
 	return k.build()
 
+## The rider on foot beside the bike, one hand on the bar and one on the seat.
+static func _hero_walker(k: MeshKit) -> void:
+	var green := Color("17a04a")
+	var lean := Basis(Vector3.RIGHT, -0.22)
+	k.box(Vector3(0, 1.17, 0.05), Vector3(0.42, 0.6, 0.27), green, MeshKit.PLAIN, lean)
+	k.box(Vector3(0, 1.22, 0.2), Vector3(0.36, 0.1, 0.03), Color("eef7ee"), Vector2(0, 0.5), lean)
+	k.box(Vector3(0, 1.58, -0.06), Vector3(0.22, 0.22, 0.24), SKIN)
+	k.box(Vector3(0, 1.7, -0.04), Vector3(0.32, 0.2, 0.36), green)
+	k.box(Vector3(0, 1.72, 0.15), Vector3(0.2, 0.07, 0.02), Color("eef7ee"), Vector2(0, 0.5))
+	k.box(Vector3(0, 1.53, -0.18), Vector3(0.2, 0.1, 0.05), Color("a9c7d6"))
+	_bar(k, Vector3(-0.24, 1.38, -0.02), Vector3(0.2, 1.12, -0.46), 0.12, green) # to the left grip
+	k.box(Vector3(0.27, 1.11, -0.5), Vector3(0.11, 0.1, 0.12), SKIN)
+	_bar(k, Vector3(0.24, 1.38, 0.0), Vector3(0.5, 0.95, 0.1), 0.12, green) # to the seat
+	k.box(Vector3(0.53, 0.9, 0.12), Vector3(0.11, 0.1, 0.12), SKIN)
+
 ## Rear rack that grows with the cargo upgrade; fill 0..1 stacks loose parcels.
-static func cargo(level: int, fill: float) -> ArrayMesh:
+## `bulky`: slots of each big item, which lie across the top as wide as GameState.girth says.
+static func cargo(level: int, fill: float, bulky := []) -> ArrayMesh:
 	var k := MeshKit.new()
 	var w: float = [0.5, 0.62, 0.7, 0.78, 0.86, 0.92][level]
 	var tall: float = [0.42, 0.55, 0.66, 0.8, 0.95, 1.1][level]
@@ -928,9 +1061,19 @@ static func cargo(level: int, fill: float) -> ArrayMesh:
 	if level >= 2:
 		for s in [-1.0, 1.0]:
 			k.box(Vector3(s * 0.42, 0.66, 0.66), Vector3(0.26, 0.42, 0.6), Color("2c5f8a") if level < 4 else green)
-	if fill > 0.35:
+	if not bulky.is_empty():
+		var y := 0.965 + tall
+		for i in bulky.size():
+			var half: float = 0.32 + 0.1 * bulky[i]
+			var h: float = minf(0.22 + 0.03 * bulky[i], 0.9 / bulky.size())
+			var col: Color = [Color("d9cfb4"), Color("a9794a"), Color("8fa3ad"), Color("c9b48a")][i % 4]
+			k.box(Vector3(0, y + h * 0.5, 0.76), Vector3(half * 2.0, h, 0.5), col)
+			for s in [-0.55, 0.55]: # rope
+				k.box(Vector3(half * s, y + h * 0.5, 0.76), Vector3(0.05, h + 0.02, 0.52), Color("c0392b"))
+			y += h
+	elif fill > 0.35:
 		k.box(Vector3(-0.05, 1.1 + tall, 0.76), Vector3(w * 0.75, 0.3, 0.44), Color("c1935c"))
 		k.box(Vector3(-0.05, 1.1 + tall, 0.76), Vector3(w * 0.77, 0.05, 0.46), Color("e8dfc8"))
-	if fill > 0.75:
+	if bulky.is_empty() and fill > 0.75:
 		k.box(Vector3(0.06, 1.38 + tall, 0.76), Vector3(w * 0.55, 0.26, 0.36), Color("a87846"))
 	return k.build()

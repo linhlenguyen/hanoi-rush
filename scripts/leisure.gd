@@ -1,11 +1,13 @@
 class_name Leisure extends Node3D
 ## People enjoying themselves: joggers and cyclists circling the lakes, aerobics
-## classes, badminton, đá cầu, football, tai chi and chess. Everyone steps out of
+## classes, badminton, tennis, pickleball, đá cầu, football, tai chi and chess. Everyone steps out of
 ## the way of a motorbike. The spots come from CityBuilder.activities and loops.
 
 const SIGHT := 130.0             ## nothing further off is moved or drawn
-const LOOKS := ["jogger", "person", "hat", "dancer", "racket", "bicycle", "ball", "shuttle"]
+const LOOKS := ["jogger", "person", "hat", "dancer", "racket", "bicycle", "ball", "shuttle", "attendant", "paddle", "lime_ball"]
 const MAX := 500
+## How the ball travels: reach either side of the net, lowest and extra height, speed, sideways.
+const RALLY := {"badminton": [3.2, 1.7, 2.4, 0.8, 1.6], "pavement_badminton": [2.7, 1.7, 1.9, 0.85, 0.5], "tennis": [9.0, 0.8, 1.3, 0.5, 2.6], "pickleball": [4.6, 0.6, 0.9, 0.85, 1.4]}
 
 class Actor:
 	var look: int
@@ -60,6 +62,9 @@ func setup(city: CityBuilder) -> void:
 		_n.append(0)
 	for a in city.activities:
 		_group(a[0], a[1], a[2])
+	for p in city.pois:
+		if p.kind == "fuel": # the staff; Forecourt brings the customers
+			_group("pumps", p.stop + (RoadGraph.WALK[city.graph.edges[p.edge].type] + 5.8) * -p.out, p.out)
 	for l in city.loops:
 		for i in int(l[2]):
 			var w := Runner.new()
@@ -100,6 +105,21 @@ func _group(kind: String, at: Vector2, out: Vector2) -> void:
 			for i in 4:
 				_add(g, "racket", 1.2 if i % 2 else -1.2, (3.4 if i < 2 else -3.4) + (0.7 if i % 2 else -0.6), 0.0 if i < 2 else PI, "rally")
 			_add(g, "shuttle", 0, 0, 0, "shuttle", 0.0)
+		"pavement_badminton":
+			for i in 2:
+				_add(g, "racket", 0.0, 3.0 if i else -3.0, 0.0 if i else PI, "volley")
+			_add(g, "person", 0.9, 4.0, PI / 2, "watch")
+			_add(g, "shuttle", 0, 0, 0, "shuttle", 0.0)
+		"tennis":
+			for i in 2:
+				_add(g, "racket", 0.0, 9.4 if i else -9.4, 0.0 if i else PI, "cover")
+			_add(g, "person", 5.6, -2.2, PI / 2, "watch")
+			_add(g, "lime_ball", 0, 0, 0, "shuttle", 0.0)
+		"pickleball": # doubles on both courts
+			for c in 2:
+				for i in 4:
+					_add(g, "paddle", (c * 2 - 1) * 3.45 + (1.2 if i % 2 else -1.2), (3.9 if i < 2 else -3.9) + (0.8 if i % 2 else -0.8), 0.0 if i < 2 else PI, "volley")
+				_add(g, "lime_ball", (c * 2 - 1) * 3.45, 0, 0, "shuttle", c * 1.7)
 		"football":
 			for i in 7:
 				_add(g, "jogger", 0, 0, 0, "chase", i * TAU / 7.0)
@@ -116,6 +136,9 @@ func _group(kind: String, at: Vector2, out: Vector2) -> void:
 			_add(g, "person", 0.2, -1.05, PI, "watch")
 			_add(g, "hat", 0.9, 1.0, -0.4, "watch")
 			_add(g, "person", -0.7, 1.05, 0.4, "watch")
+		"pumps":
+			_add(g, "attendant", 0.75, 0.15, PI - 0.5, "watch")
+			_add(g, "attendant", -0.75, 0.15, PI + 0.5, "watch")
 		"gym":
 			for i in 3:
 				_add(g, "person", (i - 1) * 2.2, 0.0, PI, ["walk", "dip", "walk"][i])
@@ -164,9 +187,17 @@ func _act(g: Group, a: Actor, turn: float, side: Vector2) -> void:
 			at += Vector2(sin(t * 1.3 + a.beat) * 0.9, sin(t * 0.9 + a.beat * 2.0) * 0.8)
 			y = maxf(0.0, sin(t * 2.6 + a.beat)) * 0.3
 		"shuttle": # over the net once a second or so
-			var f := pingpong(t * 0.8, 1.0)
-			at = Vector2(sin(t * 0.9) * 1.6, lerpf(-3.2, 3.2, f))
-			y = 1.7 + sin(f * PI) * 2.4
+			var r: Array = RALLY[g.kind]
+			t += a.beat
+			var f := pingpong(t * r[3], 1.0)
+			at = a.home + Vector2(sin(t * 0.9) * r[4], lerpf(-r[0], r[0], f))
+			y = r[1] + sin(f * PI) * r[2]
+		"volley": # close quarters
+			at += Vector2(sin(t * 1.5 + a.beat) * 0.45, sin(t * 0.9 + a.beat * 2.0) * 0.5)
+			y = maxf(0.0, sin(t * 2.4 + a.beat)) * 0.14
+		"cover": # from one side of the baseline to the other
+			at += Vector2(sin(t * 0.9 + (0.0 if a.home.y > 0.0 else 0.6)) * 2.4, sin(t * 0.7 + a.beat) * 0.6)
+			y = absf(sin(t * 7.0)) * 0.06
 		"chase": # a pack of children after the ball
 			var b := _ball(t - 0.35)
 			at = b + Vector2(cos(a.beat + t * 0.5), sin(a.beat + t * 0.5)) * (0.9 + 1.3 * absf(sin(a.beat * 3.0)))
@@ -211,7 +242,7 @@ func _aside(p: Vector2) -> Vector2:
 func _draw(look: int, p: Vector2, y: float, b: Basis, custom: Color) -> void:
 	var i := _n[look]
 	if i < MAX:
-		_mm[look].set_instance_transform(i, Transform3D(b, Vector3(p.x, y, p.y)))
+		_mm[look].set_instance_transform(i, Transform3D(b, Vector3(p.x, y + Terrain.h(p), p.y)))
 		_mm[look].set_instance_custom_data(i, custom)
 		_n[look] = i + 1
 		shown += 1

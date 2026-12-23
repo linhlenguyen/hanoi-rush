@@ -33,9 +33,10 @@ func _ready() -> void:
 			blocked += 1
 	ok(blocked == 0, "%d drop points sit inside obstacles" % blocked)
 	# every road can be ridden end to end down the middle
-	for e in g.edges:
-		var f := city.solid.ray(e.at(0.5), e.at(e.length - 0.5), 0.0)
-		var hit := e.at(e.length * f)
+	for e in g.streets:
+		var lat := e.inner + 1.5 if e.inner > 0.0 else 0.0 # beside the ramp of a flyover
+		var f := city.solid.ray(e.at(0.5, lat), e.at(e.length - 0.5, lat), 0.0)
+		var hit := e.at(e.length * f, lat)
 		if f < 1.0:
 			for i in city.solid._near(hit - Vector2.ONE, hit + Vector2.ONE):
 				if city.solid.c[i].distance_to(hit) < city.solid.h[i].length() + 1.0:
@@ -45,6 +46,7 @@ func _ready() -> void:
 	for p in CityData.problems(g):
 		ok(false, "%s at %s" % [p[2], p[3].round()])
 	ok(g.islands.is_empty() and city.left_out.buildings.is_empty(), "nothing is left off the built-in map")
+	_heights(g, city)
 	_ba_dinh(g, city)
 	_editing()
 	_lakes(g, city)
@@ -108,7 +110,7 @@ func _ready() -> void:
 	for kind in ["cafe", "pho", "banh_mi_stand"]:
 		ok(city.stalls.get(kind, 0) >= 40, "plenty of %s: %d" % [kind, city.stalls.get(kind, 0)])
 	var poked := 0 # power poles standing in someone's soup
-	for e in g.edges:
+	for e in g.streets:
 		for at in city._poles(e):
 			if e.type == CityData.ALLEY:
 				continue
@@ -290,7 +292,9 @@ func _ready() -> void:
 	for t in 5:
 		GS.reset()
 		GS.delivered_total = GS.LEVELS[t][0]
-		GS.up.box = 5
+		GS.owned.trau150 = GS._new_bike("trau150")
+		GS.owned.trau150.lv[0] = 2
+		ok(GS.ride_bike("trau150") and GS.capacity() == 26, "the workhorse carries most")
 		GS.start_day()
 		for w in GS.offers:
 			ok(GS.offers[w].size() == 6 + t, "stock size")
@@ -336,10 +340,11 @@ func _ready() -> void:
 	ok(GS.offers[back.from].size() == stock + 1 and not GS.route.has({"pkg": back.id}), "parcels can be put back")
 	# shopping, failing and saving
 	GS.money = 1000
-	GS.up.engine = 0
-	ok(GS.buy("engine") and GS.money == 850 and GS.up.engine == 1, "buy upgrade")
+	GS.up.hands = 0
+	ok(GS.buy("hands") and GS.money == 910 and GS.up.hands == 1, "buy upgrade")
 	GS.money = 10
-	ok(not GS.buy("engine"), "cannot overspend")
+	ok(not GS.buy("hands"), "cannot overspend")
+	_bikes()
 	GS.fuel = 0.5
 	ok(GS.refuel() and GS.money == 0 and GS.fuel < 1.0, "partial refuel when short of cash")
 	# pavement mechanics: a little back, never a full repair, and never far away
@@ -365,7 +370,7 @@ func _ready() -> void:
 	ok(GS.refuel() and is_equal_approx(GS.fuel, 0.3) and GS.money < -150, "a little fuel on credit when broke and empty")
 	GS.money = -150
 	GS.fine(80, "test")
-	ok(GS.money == -150 and not GS.repair() and not GS.refuel() and not GS.buy("engine"), "in debt nothing else is taken or sold")
+	ok(GS.money == -150 and not GS.repair() and not GS.refuel() and not GS.buy("hands") and not GS.buy_bike("gio155") and not GS.buy_part("co50", 0), "in debt nothing else is taken or sold")
 	for t in CityData.SHOP_SIGNS:
 		ok(Glyphs.trade(t) != "", "an icon for " + t)
 	for k in GS.MENU:
@@ -396,12 +401,114 @@ func _ready() -> void:
 	GS.money = 500
 	GS.close_day()
 	ok(GS.money < 500 and GS.cargo.is_empty(), "failed parcels cost money")
-	var snap := [GS.money, GS.day, GS.up.duplicate()]
+	var snap := [GS.money, GS.day, GS.up.duplicate(), GS.bike, GS.owned.duplicate(true)]
 	GS.reset()
-	ok(GS.load_game() and [GS.money, GS.day, GS.up] == snap, "save round trip")
+	ok(GS.load_game() and [GS.money, GS.day, GS.up] == snap.slice(0, 3) and GS.bike == snap[3] and GS.owned.has_all(snap[4].keys()) and GS.owned[GS.bike].lv == snap[4][GS.bike].lv, "save round trip")
+	var old := FileAccess.open(GS.save_path, FileAccess.WRITE) # a save from before the bikes
+	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{"hands":2,"engine":2,"box":1},"fuel":0.7,"condition":0.8,"won":false}')
+	old.close()
+	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 and GS.up.hands == 2 and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(GS.save_path))
 	print("%d checks, %d failed" % [checks, fails])
 	get_tree().quit(1 if fails else 0)
+
+## Six bikes, each with its own strengths and parts, none better than the rest at everything.
+func _bikes() -> void:
+	var was := [GS.bike, GS.owned.duplicate(true), GS.money, GS.fuel, GS.condition, GS.cargo]
+	GS.cargo = []
+	GS.owned = {"co50": GS._new_bike("co50")}
+	GS.bike = "co50"
+	GS.money = 899
+	ok(not GS.buy_bike("song110"), "a bike costs its full price")
+	GS.money = 40000
+	for id in GS.BIKES:
+		var b: Dictionary = GS.BIKES[id]
+		ok(b.parts.size() == 3, id + " has three parts of its own")
+		ok(id == "co50" or not GS.buy_part(id, 0), "no parts for a bike you do not own")
+		ok(id == "co50" or GS.buy_bike(id), "buy " + id)
+		ok(not GS.buy_bike(id), "but only once")
+		ok(id == "co50" or GS.ride_bike(id), "ride " + id)
+		var before := [GS.top_speed(), GS.capacity(), GS.stat("pull")]
+		for i in 3:
+			while GS.part_cost(id, i) > 0:
+				ok(GS.buy_part(id, i), "fit " + b.parts[i].name)
+			ok(ResourceLoader.exists("res://assets/icons/%s.png" % b.parts[i].icon), "icon for " + b.parts[i].name)
+		ok(GS.top_speed() > before[0] and GS.capacity() > before[1] or id in ["trau150", "co50"], id + " gets better")
+		ok(GS.top_speed() < 23.5 and GS.capacity() <= 26 and GS.stat("soft") > 0.1, id + " stays within bounds")
+		ok(Models.hero_body(id).get_surface_count() == 1, "a model of " + id)
+	for what in ["speed", "slots", "soft", "fill"]:
+		var top := ""
+		for id in GS.BIKES:
+			if top == "" or (GS.stat(what, id) > GS.stat(what, top)) == (what in ["speed", "slots"]) and GS.stat(what, id) != GS.stat(what, top):
+				top = id
+		ok(top == {"speed": "gio155", "slots": "trau150", "soft": "lua125", "fill": "dien"}[what], "best %s: %s" % [what, top])
+	GS.condition = 0.4
+	GS.fuel = 0.3
+	GS.ride_bike("co50")
+	ok(GS.condition == 1.0 and GS.owned.gio155.condition == 0.4, "each bike keeps its own dents")
+	GS.ride_bike("gio155")
+	ok(is_equal_approx(GS.fuel, 0.3), "and its own fuel")
+	GS.ride_bike("trau150")
+	GS.cargo = [{"slots": 20, "kg": 10}]
+	ok(not GS.ride_bike("gio155"), "you cannot change to a bike the load does not fit on")
+	GS.bike = was[0]
+	GS.owned = was[1]
+	GS.money = was[2]
+	GS.fuel = was[3]
+	GS.condition = was[4]
+	GS.cargo = was[5]
+
+## The dyke is up, the rest is flat, and the flyovers can be ridden over and under.
+func _heights(g: RoadGraph, city: CityBuilder) -> void:
+	ok(is_equal_approx(Terrain.h(Vector2(245, 60)), Terrain.TALL), "the dyke road is raised")
+	ok(Terrain.h(Vector2(48, -100)) == 0.0 and Terrain.h(Vector2(256, 556)) < 0.6, "the city is flat and the dyke comes down at its end")
+	var steepest := 0.0
+	for e in g.streets:
+		var s := 1.0
+		while s < e.length:
+			steepest = maxf(steepest, absf(Terrain.h(e.at(s)) - Terrain.h(e.at(s - 1.0))))
+			s += 1.0
+	ok(steepest < 0.22, "no street is steeper than a bike can take: %.2f" % steepest)
+	for l in CityData.LAKES:
+		for i in 24:
+			ok(Terrain.h(Vector2(l[0], l[1]) + Vector2.from_angle(TAU * i / 24) * Vector2(l[2], l[3])) == 0.0, "lakes lie level")
+	ok(g.decks.size() == CityData.FLYOVERS.size() and g.feet.size() == g.decks.size() * 2, "%d flyovers" % g.decks.size())
+	for e in g.decks:
+		print("flyover %s: %d m" % [e.name, e.length])
+		var climb := 0.0
+		for i in int(e.length) - 1:
+			climb = maxf(climb, absf(e.lift(i + 1.0) - e.lift(i)))
+		ok(climb < 0.2, "%s climbs gently: %.2f" % [e.name, climb])
+		var crossed := false
+		for o in g.streets:
+			var x = Geometry2D.segment_intersects_segment(e.pa, e.pb, o.pa, o.pb)
+			if x != null and absf(o.dir.dot(e.dir)) < 0.9:
+				crossed = true
+				for side in [-1.0, 1.0]:
+					ok(e.lift((x + o.dir * side - e.pa).dot(e.dir)) - Flyover.THICK > 3.2, "a bus fits under " + e.name)
+		ok(crossed or g.signals.keys().any(func(n): return g.nodes[n].distance_to((e.pa + e.pb) * 0.5) < 6.0), e.name + " crosses something")
+		var deck := -1 # ride over it
+		var top := 0.0
+		for i in int(e.length * 2.0) + 8:
+			var p := e.at(i * 0.5 - 2.0, 1.5)
+			deck = g.deck_at(p, deck)
+			top = maxf(top, g.height(p, deck))
+		ok(deck == -1 and top > 4.9, "over %s and down again (%.1f m)" % [e.name, top])
+		deck = -1
+		for i in 60: # and under it
+			deck = maxi(deck, g.deck_at(e.at(e.length * 0.5) + e.right * (i - 30) * 0.5, deck))
+		ok(deck == -1, "riding beneath keeps you on the ground")
+		ok(g.near(e.at(e.length * 0.5)).find(e.id) < 0 and not g.signals.has(e.a), "flyovers are not mistaken for streets")
+	var over := 0
+	for i in g.decks.size(): # the quickest way straight through uses it
+		var e := g.decks[i]
+		var ends := []
+		for n in [e.a, e.b]:
+			for ei in g.node_edges[n]:
+				if not g.edges[ei].deck and g.edges[ei].inner == 0.0:
+					ends.append({"edge": ei, "s": g.edges[ei].length * 0.5})
+		over += int(g.path_to(g.explore(ends[0], 600.0), ends[1]).edges.has(e.id))
+	ok(over == g.decks.size(), "routes use the flyovers: %d" % over)
 
 ## A map survives being written and read, and one bad edit does not spoil the rest.
 func _editing() -> void:
@@ -456,6 +563,15 @@ func _lakes(g: RoadGraph, city: CityBuilder) -> void:
 			bad += 1
 	print("lakeside: ", kinds, ", %d sellers, %d trees, %d joggers" % [city.park_stalls.size(), city.lake_trees, city.loops.reduce(func(n, l): return n + l[2], 0)])
 	ok(bad == 0, "%d activities are in a road" % bad)
+	for k in {"tennis": 6, "pickleball": 7, "pavement_badminton": 12}:
+		ok(kinds.get(k, 0) >= {"tennis": 6, "pickleball": 7, "pavement_badminton": 12}[k], "enough %s: %d" % [k, kinds.get(k, 0)])
+	var tight := 0
+	for e in g.streets: # room for the widest load along every lane
+		var lat := e.inner + 1.5 if e.inner > 0.0 else 0.0
+		for i in int(e.length) - 6:
+			if city.solid.overlaps(e.at(i + 3.0, lat), e.dir, Vector2(0.4, 0.92)):
+				tight += 1
+	ok(tight == 0, "%d metres of road too tight for a wide load" % tight)
 	for k in ["aerobics", "badminton", "da_cau", "tai_chi", "chess", "gym"]:
 		ok(kinds.get(k, 0) >= 4, "plenty of %s: %d" % [k, kinds.get(k, 0)])
 	ok(city.lake_trees > 400, "leafy shores: %d trees" % city.lake_trees)

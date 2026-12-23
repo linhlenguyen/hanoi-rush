@@ -132,7 +132,7 @@ func _draw_left(r: Rect2) -> void:
 	var cap := GS.capacity()
 	var used := GS.used()
 	text(r.position + Vector2(6, 3), "Cargo %d/%d" % [used, cap], TEXT)
-	text_right(Vector2(r.end.x - 6, r.position.y + 3), "%d kg" % roundi(GS.load_kg()), DIM)
+	text_right(Vector2(r.end.x - 6, r.position.y + 3), ("%d kg, slow in bends" if GS.top_heavy() > 0.15 else "%d kg") % roundi(GS.load_kg()), Color("f0a848") if GS.top_heavy() > 0.15 else DIM)
 	var cell := minf(12.0, (r.size.x - 12) / cap)
 	var i := 0
 	for p in GS.cargo:

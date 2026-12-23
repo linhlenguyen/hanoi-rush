@@ -115,6 +115,9 @@ func ride(speed: float, throttle: float, rain: float, active: bool, idling := fa
 		return
 	_engine.pitch_scale = 0.75 + speed * 0.075 + throttle * 0.2
 	_engine.volume_db = lerpf(-19.0, -11.0, throttle) if active else (-27.0 if idling else -80.0)
+	if GS.electric(): # a thin whine
+		_engine.pitch_scale = 1.5 + speed * 0.12
+		_engine.volume_db = lerpf(-34.0, -20.0, clampf(speed / 8.0, 0.0, 1.0)) if active else -80.0
 	_rain.volume_db = lerpf(-30.0, -13.0, rain) if rain > 0.02 else -80.0
 
 func toggle_mute() -> bool:

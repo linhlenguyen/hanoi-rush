@@ -2,9 +2,11 @@ class_name PlayerBike extends Node3D
 ## Arcade scooter handling on the flat collision world.
 
 signal crashed(force: float)
+signal nudged(who: Object, force: float, mine: bool)   ## a light knock; mine: the rider rode into them
 signal bumped(who: Traffic.Agent, force: float)   ## rode into someone
 
 const RADIUS := 0.5
+const WALK_SPEED := 3.2            ## m/s pushing the bike with an empty tank
 var solid: CollisionGrid
 var traffic: Traffic
 var graph: RoadGraph
@@ -21,7 +23,13 @@ var in_brake := 0.0
 var in_slide := false
 var frozen := false
 var loc := {}
+var deck := -1                   ## the flyover being ridden, or -1 on the ground
+var lift := 0.0                  ## metres above the ground on it
+var height := 0.0                ## metres above the flat city
+var slope := 0.0                 ## rise per metre ahead
 var odometer := 0.0
+var wide := 0.0                  ## half width of the load where it sticks out past the bike, else 0
+var sway := 0.0                  ## how far a heavy bike has tipped in a bend: it goes over at 1
 
 var _wedge := 0.0
 var _lean := 0.0
@@ -33,6 +41,10 @@ var _cargo := MeshInstance3D.new()
 var _body := MeshInstance3D.new()
 var _rider := MeshInstance3D.new()
 var _lamp := SpotLight3D.new()
+var pushing := false             ## out of fuel: off the bike and walking it along
+var _walker := Node3D.new()
+var _legs: Array[MeshInstance3D] = []
+var _stride := 0.0
 var _spin := 0.0
 var _y := 0.0
 var water := 0.0                   ## metres of flood under the wheels
@@ -53,6 +65,17 @@ func _ready() -> void:
 	_front.position = Vector3(0, 0.3, -0.62)
 	_rear.position = Vector3(0, 0.3, 0.58)
 	_rider.mesh = Models.hero_rider()
+	for part in ["hero_walker", "hero_leg", "hero_leg"]:
+		var m := MeshInstance3D.new()
+		m.mesh = Models.get_mesh(part)
+		m.material_override = Models.prop_material()
+		_walker.add_child(m)
+		if part == "hero_leg":
+			m.position = Vector3(0.1 if _legs.is_empty() else -0.1, 0.9, 0.12)
+			_legs.append(m)
+	_walker.position = Vector3(-0.62, 0, 0.1) # on the left, like everyone does
+	_walker.visible = false
+	_tilt.add_child(_walker)
 	_lamp.position = Vector3(0, 1.0, -0.7)
 	_lamp.rotation.x = -0.16
 	_lamp.spot_range = 26.0
@@ -105,9 +128,9 @@ func _ready() -> void:
 	refresh_look()
 
 func refresh_look() -> void:
-	var paints := ["c8322d", "2c5b9b", "24262c", "e9e6df", "d98a1f", "7b2fbf"]
-	_body.mesh = Models.hero_body(Color(paints[GS.up.engine]))
-	_cargo.mesh = Models.cargo(GS.up.box, float(GS.used()) / GS.capacity())
+	_body.mesh = Models.hero_body(GS.bike)
+	_cargo.mesh = Models.cargo(Models.rack_size(GS.capacity()), float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return p.slots))
+	wide = GS.girth() if GS.girth() > RADIUS else 0.0
 
 func forward() -> Vector2:
 	return Vector2(sin(heading), -cos(heading))
@@ -117,9 +140,29 @@ func place(p: Vector2, d: Vector2) -> void:
 	heading = atan2(d.x, -d.y)
 	vel = Vector2.ZERO
 	down = 0.0
+	sway = 0.0
 	grace = 1.5
-	loc = graph.locate(pos)
+	deck = -1
+	lift = 0.0
+	_level()
+	loc = _locate()
 	_sync(0.016)
+
+func _locate() -> Dictionary:
+	if deck < 0:
+		return graph.locate(pos)
+	var e := graph.edges[deck]
+	var lat := (pos - e.pa).dot(e.right)
+	return {"edge": deck, "s": clampf((pos - e.pa).dot(e.dir), 0.0, e.length), "dist": absf(lat), "lat": lat}
+
+## How high the road is here, and how steep ahead.
+func _level() -> void:
+	var f := forward() * 0.6
+	var up := graph.height(pos + f, deck)
+	var back := graph.height(pos - f, deck)
+	height = graph.height(pos, deck)
+	lift = graph.edges[deck].lift((pos - graph.edges[deck].pa).dot(graph.edges[deck].dir)) if deck >= 0 else 0.0
+	slope = clampf((up - back) / 1.2, -0.4, 0.4)
 
 func read_input() -> void:
 	in_throttle = Input.get_action_strength("throttle")
@@ -145,19 +188,19 @@ func step(dt: float) -> void:
 		if down <= 0.0:
 			grace = 1.6
 	var wet := GS.weather.wet(GS.minute)
-	water = Weather.depth(Weather.bowl(pos), GS.weather.water(GS.minute))
+	water = Weather.depth(Weather.bowl(pos), GS.weather.water(GS.minute)) if deck < 0 else 0.0
 	wet = maxf(wet, minf(1.0, water * 8.0))
-	var tires: int = GS.up.tires
+	var tires := GS.stat("grip")
 	var top := GS.top_speed()
 	if GS.fuel <= 0.0:
-		top = 3.2 # pushing it home
+		top = WALK_SPEED
 	var on_road: bool = loc.is_empty() or loc.dist < graph.edges[loc.edge].half + 0.3
 	if not on_road:
 		top *= 0.7
 	top *= Weather.wade(water)
 	var f := forward()
 	var v := vel.dot(f)
-	var pull: float = (5.2 + 0.9 * GS.up.engine) * (1.0 - 0.6 * GS.load_drag())
+	var pull: float = GS.stat("pull") * (1.0 - 0.6 * GS.load_drag())
 	if in_throttle > 0.0 and v < top and _cough <= 0.0:
 		vel += f * pull * in_throttle * dt * (1.0 if v < top * 0.6 else lerpf(1.0, 0.25, (v / top - 0.6) / 0.4))
 	if v > top:
@@ -169,13 +212,21 @@ func step(dt: float) -> void:
 			vel -= f * 4.0 * dt
 	if in_throttle == 0.0 and in_brake == 0.0:
 		vel = vel.move_toward(Vector2.ZERO, 1.7 * dt)
+	if absf(slope) > 0.01 and absf(v) > 0.5: # hills cost and give a little speed
+		vel -= f * slope * 4.0 * dt
 	v = vel.dot(f)
+	if GS.fuel > 0.0:
+		pushing = false
+	elif not pushing and v < WALK_SPEED + 0.8: # let it roll to a walk before getting off
+		pushing = true
+		GS.toast.emit("Battery flat! Push it to a petrol station" if GS.electric() else "Out of fuel! Push it to a petrol station", GS.BAD)
 	var bad := _ailing(dt, v)
-	var agility := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.35 * GS.load_drag())
+	var agility := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.35 * GS.load_drag()) * GS.stat("nimble")
 	if in_slide:
 		agility *= 1.45
 	_steer = move_toward(_steer, in_steer + bad, dt * 6.0)
 	heading = wrapf(heading + _steer * agility * clampf(v / 3.0, -1.0, 1.0) * dt, -PI, PI)
+	_tip(absf(_steer) * agility / GS.stat("nimble") * v, wet, dt)
 	f = forward()
 	var side := Vector2(-f.y, f.x)
 	var slip := vel.dot(side)
@@ -189,14 +240,21 @@ func step(dt: float) -> void:
 	var n := maxi(1, ceili(vel.length() * dt / 0.35))
 	for i in n:
 		pos += vel * dt / n
-		var r := solid.push_out(pos, RADIUS)
+		deck = graph.deck_at(pos, deck)
+		var r := solid.push_out(pos, RADIUS) if deck < 0 else _parapet()
 		pos = r[0]
 		if r[1] != Vector2.ZERO:
 			_impact(r[1], -vel.dot(r[1]), 1.0)
+		if deck >= 0:
+			continue
+		if wide > 0.0:
+			_clip_walls()
 		r = train.block(pos, RADIUS)
 		pos = r[0]
 		if r[1] != Vector2.ZERO:
 			_impact(r[1], -vel.dot(r[1]), 0.6)
+	_level()
+	traffic.player_lift = lift
 	var c := traffic.contact(pos, RADIUS - 0.18)
 	if not c.is_empty():
 		var a: Traffic.Agent = c[0]
@@ -210,7 +268,8 @@ func step(dt: float) -> void:
 					bumped.emit(a, closing)
 				_impact(c[1], closing, 0.75 if Traffic.LIGHT[a.kind] else 1.0)
 				a.speed *= 0.3
-			else: # rub along and ride on: no damage, no fall, no hard feelings
+			else: # felt and heard, but no damage and no fall
+				nudged.emit(a, closing, vel.dot(-c[1]) > 0.8)
 				vel += c[1] * closing * 1.02
 				a.speed *= 0.8
 		if in_throttle + in_brake > 0.0 and vel.length() < 1.5:
@@ -220,7 +279,9 @@ func step(dt: float) -> void:
 				traffic.make_way(pos)
 	else:
 		_wedge = maxf(0.0, _wedge - dt * 0.5)
-	if train.hits(pos) and down <= 0.0 and grace <= 0.0:
+		if wide > 0.0:
+			_clip_traffic()
+	if deck < 0 and train.hits(pos) and down <= 0.0 and grace <= 0.0:
 		_crash(16.0)
 		var away := graph.locate(pos)
 		var e := graph.edges[away.edge]
@@ -235,7 +296,7 @@ func step(dt: float) -> void:
 			pos = best.at(clampf(s, 2.0, best.length - 2.0), 0.0)
 			vel = Vector2.ZERO
 	_wade(dt, v)
-	loc = graph.locate(pos)
+	loc = _locate()
 	if loc.dist > 34.0: # keep riders inside the mapped city
 		pos = before
 		vel = -vel * 0.3
@@ -247,6 +308,74 @@ func step(dt: float) -> void:
 	_lean = lerpf(_lean, clampf(_steer * v * 0.055, -0.62, 0.62), 1.0 - exp(-9.0 * dt))
 	_spin += v * dt / 0.3
 	_sync(dt)
+
+## The kerbs of a flyover: [position kept on the deck, normal of the side touched].
+func _parapet() -> Array:
+	var e := graph.edges[deck]
+	var lat := (pos - e.pa).dot(e.right)
+	var most := e.half - maxf(RADIUS, wide)
+	if absf(lat) <= most:
+		return [pos, Vector2.ZERO]
+	return [pos - e.right * (lat - signf(lat) * most), -e.right * signf(lat)]
+
+const CORNER := 0.2                ## the two back corners of a wide load are circles this big
+
+## Where the load sticks out: behind the rider, one corner on each side.
+func corners() -> Array[Vector2]:
+	var f := forward()
+	var out := Vector2(-f.y, f.x) * (wide - CORNER)
+	return [pos - f * 0.76 + out, pos - f * 0.76 - out]
+
+## A wide load catches on walls, poles and stalls that the bike itself would miss. The
+## snag pulls the bike round towards it.
+func _clip_walls() -> void:
+	for i in 2:
+		var c := corners()[i]
+		var r := solid.push_out(c, CORNER)
+		if r[1] == Vector2.ZERO:
+			continue
+		pos += r[0] - c
+		var n: Vector2 = r[1].normalized()
+		var closing := -vel.dot(n)
+		if closing <= 0.0:
+			continue
+		pos += (pos - forward() * 0.76 - c).normalized() * 0.05 # and slides off it, or you would hang there
+		vel += n * closing
+		vel *= 0.93
+		if closing > 1.5 and grace <= 0.0:
+			heading += (0.12 if i == 0 else -0.12) * minf(1.0, closing / 6.0)
+			_impact(n, closing, 0.7)
+
+## Other vehicles only feel it as a knock.
+func _clip_traffic() -> void:
+	for c in corners():
+		var hit := traffic.contact(c, CORNER)
+		if hit.is_empty():
+			continue
+		var a: Traffic.Agent = hit[0]
+		var closing: float = -(vel - a.dir * a.speed).dot(hit[1])
+		pos += hit[1] * minf(hit[2], 0.12)
+		traffic.nudge(a, -hit[1] * minf(hit[2], 0.08))
+		if closing > 0.0:
+			nudged.emit(a, closing, vel.dot(-hit[1]) > 0.8)
+			vel += hit[1] * closing * 0.6
+
+const TIPS_AT := [27.0, 12.5]      ## sideways pull (m/s2) that tips a bike with a light load, and with the heaviest
+
+## A heavy load leans on in a bend. Turn too sharply for too long and the bike goes over.
+func _tip(pull: float, wet: float, dt: float) -> void:
+	var heavy := GS.top_heavy()
+	var most: float = lerpf(TIPS_AT[0], TIPS_AT[1], heavy) * (1.0 + 0.06 * GS.up.reflex) * (1.0 - 0.15 * wet)
+	if heavy <= 0.0 or pull <= most or down > 0.0 or grace > 0.0 or pushing:
+		sway = maxf(0.0, sway - 2.0 * dt)
+		return
+	if sway <= 0.0:
+		Sfx.play("bump", -8.0, 0.7)
+	sway += (0.7 + 3.0 * (pull / most - 1.0)) * dt
+	if sway >= 1.0:
+		sway = 0.0
+		GS.toast.emit("Too heavy for that bend: slow down before you turn", GS.BAD)
+		_crash(4.5)
 
 const HARD_HIT := 7.0              ## m/s (25 km/h): riding into someone more gently than this is just a nudge
 const SQUARE_ON := 0.75            ## and so is a glancing blow: 1 is dead centre, 0 a brush along the side
@@ -327,18 +456,27 @@ func _sync(dt: float) -> void:
 	if not loc.is_empty() and loc.dist > graph.edges[loc.edge].half + 0.2:
 		target = 0.06
 	_y = lerpf(_y, target, minf(1.0, dt * 14.0))
-	position = Vector3(pos.x, 0.03 + _y, pos.y)
+	position = Vector3(pos.x, 0.03 + _y + height, pos.y)
 	rotation.y = -heading
+	rotation.x = lerpf(rotation.x, atan(slope), minf(1.0, dt * 14.0))
 	var fall := 0.0
 	if down > 0.0:
 		fall = clampf(minf(down * 4.0, 1.0), 0.0, 1.0) * 1.35
-	_tilt.rotation.z = -_lean - fall
+	_tilt.rotation.z = -_lean - fall - signf(_steer) * sway * (0.35 + 0.08 * sin(Time.get_ticks_msec() * 0.03))
 	var w := GS.wreck() * clampf(0.25 + vel.length() / 8.0, 0.0, 1.0) # a loose, rattling frame
 	_tilt.position = Vector3(sin(_age * 47.0) * 0.022, absf(sin(_age * 39.0)) * 0.05, 0) * w
 	_tilt.rotation.z += sin(_age * 31.0) * 0.05 * w
 	_front.rotation = Vector3(-_spin, 0, 0)
 	_rear.rotation = Vector3(-_spin, 0, 0)
 	_rider.rotation.z = -_lean * 0.25
+	_rider.visible = not pushing
+	_walker.visible = pushing
+	if pushing:
+		var pace := clampf(vel.length() / WALK_SPEED, 0.0, 1.0)
+		_stride += vel.dot(forward()) * dt * 2.7
+		_legs[0].rotation.x = sin(_stride) * 0.6 * pace
+		_legs[1].rotation.x = -_legs[0].rotation.x
+		_walker.position.y = absf(cos(_stride)) * 0.05 * pace
 	_front.rotation.y = -_steer * 0.3 + sin(_age * 34.0) * 0.16 * w
 
 func set_night(n: float) -> void:

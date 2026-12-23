@@ -32,21 +32,62 @@ const KINDS := {
 
 const LEVELS := [[0, "Rookie"], [15, "Regular"], [45, "Pro"], [90, "Street Ace"], [160, "Hanoi Legend"]]
 
-## Costs in thousand dong, one per level.
+## What you learn and carry, whatever you ride. Costs in thousand dong, one per level.
 const UPGRADES := {
-	"hands":   {"group": "RIDER", "name": "Quick hands", "desc": "Hand parcels over faster", "cost": [90, 220, 480]},
-	"reflex":  {"group": "RIDER", "name": "Street reflexes", "desc": "Take bigger knocks, get up sooner", "cost": [120, 300, 650]},
-	"service": {"group": "RIDER", "name": "Customer charm", "desc": "+8% tip on every on-time drop", "cost": [150, 380, 800]},
-	"stamina": {"group": "RIDER", "name": "Stamina", "desc": "Shift lasts 40 minutes longer", "cost": [200, 500, 1000]},
-	"engine":  {"group": "BIKE", "name": "Engine", "desc": "More top speed and pull", "cost": [150, 340, 700, 1300, 2200]},
-	"tires":   {"group": "BIKE", "name": "Tyres & brakes", "desc": "Grip, braking, wet roads", "cost": [100, 240, 520, 1000]},
-	"tank":    {"group": "BIKE", "name": "Fuel system", "desc": "Bigger tank, burns less", "cost": [80, 200, 440]},
-	"susp":    {"group": "BIKE", "name": "Suspension", "desc": "Fragile cargo takes 25% less", "cost": [110, 280, 600]},
-	"box":     {"group": "CARGO", "name": "Cargo rack", "desc": "Slots: 6 / 9 / 12 / 16 / 20 / 26", "cost": [160, 380, 760, 1400, 2300]},
-	"frame":   {"group": "CARGO", "name": "Stiff frame", "desc": "Heavy loads slow you less", "cost": [120, 320, 700]},
-	"phone":   {"group": "PHONE", "name": "Smart phone", "desc": "1 live jams  2 police map  3 auto-route", "cost": [130, 260, 600]},
-	"eyes":    {"group": "PHONE", "name": "Riders' chat", "desc": "Spot police at 70 / 120 / 180 m", "cost": [90, 210, 450]},
+	"hands":   {"name": "Quick hands", "desc": "Hand over faster", "cost": [90, 220, 480]},
+	"reflex":  {"name": "Street reflexes", "desc": "Fall less, up sooner", "cost": [120, 300, 650]},
+	"service": {"name": "Customer charm", "desc": "+8% on-time tips", "cost": [150, 380, 800]},
+	"stamina": {"name": "Stamina", "desc": "Shift 40 min longer", "cost": [200, 500, 1000]},
+	"phone":   {"name": "Smart phone", "desc": "Shows and plans more", "next": ["Map shows jams", "Map shows police", "Plans stop order"], "cost": [130, 260, 600]},
+	"eyes":    {"name": "Riders' chat", "desc": "Spot police sooner", "cost": [90, 210, 450]},
 }
+
+## The bikes. speed: m/s, pull: acceleration, grip: tyres and brakes, slots: cargo,
+## carry: kg that would weigh it right down, range: metres on a tank, fill: price of one,
+## soft: share of a knock that reaches fragile cargo, tough: share the bike itself takes,
+## nimble: how quickly it turns. Each part gives its numbers once per level.
+const BIKES := {
+	"co50": {"name": "Cò 50", "desc": "Grandad's old moped", "price": 0,
+		"speed": 14.0, "pull": 5.2, "grip": 0.0, "slots": 6, "carry": 130.0, "range": 4200.0, "fill": 45.0, "soft": 1.0, "tough": 1.0, "nimble": 1.0,
+		"parts": [
+			{"name": "Rebuilt engine", "icon": "engine", "desc": "Faster, pulls harder", "cost": [120, 300], "gives": {"speed": 1.2, "pull": 0.8}},
+			{"name": "Bigger rack", "icon": "box", "desc": "+3 cargo slots", "cost": [120, 280], "gives": {"slots": 3}},
+			{"name": "New tyres", "icon": "tires", "desc": "Grip and brakes", "cost": [100], "gives": {"grip": 1.0}}]},
+	"song110": {"name": "Sóng 110", "desc": "Does a bit of everything", "price": 900,
+		"speed": 17.0, "pull": 6.4, "grip": 1.0, "slots": 9, "carry": 145.0, "range": 6500.0, "fill": 50.0, "soft": 0.9, "tough": 0.85, "nimble": 1.0,
+		"parts": [
+			{"name": "Bigger cylinder", "icon": "engine", "desc": "Faster, pulls harder", "cost": [350, 700], "gives": {"speed": 1.3, "pull": 0.8}},
+			{"name": "Delivery box", "icon": "box", "desc": "+4 cargo slots", "cost": [350, 750], "gives": {"slots": 4}},
+			{"name": "Grippy tyres", "icon": "tires", "desc": "Grip and brakes", "cost": [300], "gives": {"grip": 1.0}}]},
+	"lua125": {"name": "Lụa 125", "desc": "Smooth scooter, kind to vases", "price": 1500,
+		"speed": 17.5, "pull": 6.8, "grip": 2.0, "slots": 8, "carry": 140.0, "range": 5600.0, "fill": 55.0, "soft": 0.5, "tough": 1.0, "nimble": 1.15,
+		"parts": [
+			{"name": "Air shocks", "icon": "susp", "desc": "Fragile cargo safer", "cost": [300, 600], "gives": {"soft": -0.18}},
+			{"name": "Seat locker", "icon": "box", "desc": "+4 cargo slots", "cost": [400, 800], "gives": {"slots": 4}},
+			{"name": "Racing belt", "icon": "engine", "desc": "Faster, pulls harder", "cost": [500], "gives": {"speed": 1.4, "pull": 0.9}}]},
+	"dien": {"name": "Điện E1", "desc": "Electric: quick, quiet, cheap to run", "price": 1900, "electric": true,
+		"speed": 17.0, "pull": 9.0, "grip": 1.0, "slots": 8, "carry": 135.0, "range": 3400.0, "fill": 14.0, "soft": 0.85, "tough": 1.0, "nimble": 1.1,
+		"parts": [
+			{"name": "Battery pack", "icon": "tank", "desc": "Goes 1.4 km further", "cost": [300, 650], "gives": {"range": 1400.0}},
+			{"name": "Hub motor", "icon": "engine", "desc": "Faster, pulls harder", "cost": [500, 900], "gives": {"speed": 1.4, "pull": 0.8}},
+			{"name": "Side bags", "icon": "box", "desc": "+4 cargo slots", "cost": [450], "gives": {"slots": 4}}]},
+	"trau150": {"name": "Trâu 150", "desc": "Workhorse: slow, carries a houseful", "price": 2400,
+		"speed": 15.5, "pull": 6.2, "grip": 1.0, "slots": 18, "carry": 260.0, "range": 6500.0, "fill": 70.0, "soft": 0.85, "tough": 0.65, "nimble": 0.85,
+		"parts": [
+			{"name": "Steel panniers", "icon": "box", "desc": "+4 cargo slots", "cost": [600, 1100], "gives": {"slots": 4}},
+			{"name": "Welded frame", "icon": "frame", "desc": "Heavy loads slow it less", "cost": [500], "gives": {"carry": 80.0}},
+			{"name": "Low gears", "icon": "engine", "desc": "Faster, pulls harder", "cost": [600, 1000], "gives": {"speed": 1.3, "pull": 0.9}}]},
+	"gio155": {"name": "Gió 155", "desc": "The fastest thing in the alley", "price": 3200,
+		"speed": 20.5, "pull": 9.2, "grip": 3.0, "slots": 7, "carry": 115.0, "range": 5200.0, "fill": 65.0, "soft": 1.0, "tough": 1.1, "nimble": 1.1,
+		"parts": [
+			{"name": "Race tuning", "icon": "engine", "desc": "Faster, pulls harder", "cost": [900, 1500], "gives": {"speed": 1.2, "pull": 0.7}},
+			{"name": "Tail box", "icon": "box", "desc": "+3 cargo slots", "cost": [500, 900], "gives": {"slots": 3}},
+			{"name": "Soft slicks", "icon": "tires", "desc": "Grip and brakes", "cost": [500], "gives": {"grip": 1.0}}]},
+}
+const FIRST_BIKE := "co50"
+## What the old bike upgrades cost, to pay back anyone whose save still has them.
+const RETIRED := {"engine": [150, 340, 700, 1300, 2200], "tires": [100, 240, 520, 1000], "tank": [80, 200, 440], "susp": [110, 280, 600],
+	"box": [160, 380, 760, 1400, 2300], "frame": [120, 320, 700]}
 ## Pavement food: price, game minutes it takes, what it does and for how many minutes.
 const MENU := {
 	"pho":           {"name": "Phở", "price": 30, "takes": 12.0, "gives": "full", "lasts": 300.0},
@@ -62,7 +103,6 @@ const MENU := {
 const PATCH := 0.2             ## what a pavement mechanic puts back
 const PATCH_UP_TO := 0.6       ## and as good as they can get it; the rest takes a garage
 const PERKS := {"full": "fewer falls, +10% tips", "awake": "+10% speed", "fix": "bike +20%, up to 60%"}
-const SLOTS := [6, 9, 12, 16, 20, 26]
 
 var save_path := "user://save.json"
 var money := 80
@@ -71,6 +111,9 @@ var minute := SHIFT_START
 var rating := 4.5
 var delivered_total := 0
 var up := {}
+var bike := FIRST_BIKE             ## the one being ridden
+var owned := {}                    ## bike -> {lv: level of each part, fuel, condition}; the last two only while parked
+var refund := 0                    ## paid back for upgrades that no longer exist
 var fuel := 1.0
 var condition := 1.0
 var weather := Weather.new()
@@ -103,6 +146,9 @@ func reset() -> void:
 	won = false
 	fuel = 1.0
 	condition = 1.0
+	refund = 0
+	bike = FIRST_BIKE
+	owned = {FIRST_BIKE: _new_bike(FIRST_BIKE)}
 	up.clear()
 	for k in UPGRADES:
 		up[k] = 0
@@ -125,8 +171,25 @@ func level() -> int:
 			l = i
 	return l
 
+func _new_bike(id: String) -> Dictionary:
+	var lv := []
+	lv.resize(BIKES[id].parts.size())
+	lv.fill(0)
+	return {"lv": lv, "fuel": 1.0, "condition": 1.0}
+
+## One of the numbers in BIKES, with the parts fitted.
+func stat(what: String, id := bike) -> float:
+	var v: float = BIKES[id][what]
+	if owned.has(id):
+		for i in BIKES[id].parts.size():
+			v += BIKES[id].parts[i].gives.get(what, 0.0) * owned[id].lv[i]
+	return v
+
+func electric() -> bool:
+	return BIKES[bike].has("electric")
+
 func capacity() -> int:
-	return SLOTS[up.box]
+	return int(stat("slots"))
 
 func used() -> int:
 	var n := 0
@@ -141,14 +204,29 @@ func load_kg() -> float:
 	return n
 
 func load_drag() -> float: ## 0 = empty, 0.5 = badly overloaded
-	return clampf(load_kg() / 130.0 * (1.0 - 0.22 * up.frame), 0.0, 0.5)
+	return clampf(load_kg() / stat("carry"), 0.0, 0.5)
+
+## 0 while the load is easy to handle, 1 when it is so heavy that a sharp turn tips the bike.
+func top_heavy() -> float:
+	return smoothstep(0.1, 0.5, load_kg() / stat("carry"))
+
+const PLAIN_WIDTH := [0.25, 0.31, 0.55, 0.55, 0.55, 0.55]   ## half width of each empty rack, panniers and all
+
+## Half the width of the bike with its load, in metres. Bulky parcels lie across the
+## rack and stick out on both sides, the bigger the further.
+func girth() -> float:
+	var w: float = PLAIN_WIDTH[Models.rack_size(capacity())]
+	for p in cargo:
+		if p.get("kind", "") == "bulky":
+			w = maxf(w, 0.32 + 0.1 * p.slots)
+	return w
 
 func top_speed() -> float:
-	return (14.0 + up.engine * 1.7) * (1.0 - 0.45 * load_drag()) * lerpf(0.55, 1.0, condition) * (1.1 if has_perk("awake") else 1.0)
+	return stat("speed") * (1.0 - 0.45 * load_drag()) * lerpf(0.55, 1.0, condition) * (1.1 if has_perk("awake") else 1.0)
 
 ## How the planner scales road speeds for this bike.
 func pace(at := minute) -> float:
-	return clampf(0.86 + (0.06 if at < perks.awake else 0.0) + up.engine * 0.07 - 0.3 * load_drag(), 0.6, 1.3)
+	return clampf(0.86 + (0.06 if at < perks.awake else 0.0) + (stat("speed") - 14.0) * 0.041 - 0.3 * load_drag(), 0.6, 1.3)
 
 func has_perk(id: String) -> bool:
 	return minute < perks[id]
@@ -204,13 +282,13 @@ func handover_time() -> float:
 	return 2.0 - 0.5 * up.hands
 
 func fuel_price() -> int:
-	return int(ceil((1.0 - fuel) * (45.0 + 12.0 * up.tank)))
+	return int(ceil((1.0 - fuel) * stat("fill")))
 
 func repair_price() -> int:
 	return int(ceil((1.0 - condition) * 110.0))
 
 func burn(metres: float) -> void:
-	fuel = maxf(0.0, fuel - metres / (4200.0 * (1.0 + 0.3 * up.tank)))
+	fuel = maxf(0.0, fuel - metres / stat("range"))
 
 static func clock_text(m: float) -> String:
 	return "%02d:%02d" % [int(m / 60.0) % 24, int(m) % 60]
@@ -244,6 +322,9 @@ func start_day() -> void:
 	running = true
 	cargo_changed.emit()
 	route_changed.emit()
+	if refund > 0:
+		toast.emit("New bikes at the garage! %s back for your old upgrades" % cash(refund), GOOD)
+		refund = 0
 
 func _stock_size() -> int:
 	return 6 + level()
@@ -517,10 +598,10 @@ func deliver(p: Dictionary) -> Dictionary:
 
 ## Knock the bike and shake the cargo. force is impact speed in m/s.
 func hurt(force: float) -> void:
-	condition = maxf(0.0, condition - force * 0.006)
+	condition = maxf(0.0, condition - force * 0.006 * stat("tough"))
 	for p in cargo:
 		if p.frag > 0.0:
-			p.cond = maxf(0.0, p.cond - force * 0.028 * p.frag * (1.0 - 0.25 * up.susp))
+			p.cond = maxf(0.0, p.cond - force * 0.028 * p.frag * stat("soft"))
 
 const FALL_BIKE := [0.15, 0.022]   ## share of the bike a fall costs: fixed, plus per unit of force
 const FALL_CARGO := 0.07           ## damage to a fully fragile parcel per unit of force
@@ -530,9 +611,9 @@ const FALL_STURDY := 0.2           ## how fragile ordinary parcels count as in a
 ## parcel takes some of it.
 func fall(force: float) -> void:
 	var was := condition
-	condition = maxf(0.0, condition - FALL_BIKE[0] - force * FALL_BIKE[1])
+	condition = maxf(0.0, condition - (FALL_BIKE[0] + force * FALL_BIKE[1]) * stat("tough"))
 	for p in cargo:
-		p.cond = maxf(0.0, p.cond - force * FALL_CARGO * maxf(p.frag, FALL_STURDY) * (1.0 - 0.25 * up.susp))
+		p.cond = maxf(0.0, p.cond - force * FALL_CARGO * maxf(p.frag, FALL_STURDY) * stat("soft"))
 	toast.emit("You fell!  Bike -%d%%%s" % [roundi((was - condition) * 100.0), "" if cargo.is_empty() else ", cargo damaged"], BAD)
 
 ## Takes money but never leaves you owing for it, nor wipes out what you owe already.
@@ -593,6 +674,39 @@ func buy(id: String) -> bool:
 	cargo_changed.emit()
 	return true
 
+func part_cost(id: String, i: int) -> int:
+	var c: Array = BIKES[id].parts[i].cost
+	var lv: int = owned[id].lv[i] if owned.has(id) else 0
+	return c[lv] if lv < c.size() else -1
+
+func buy_part(id: String, i: int) -> bool:
+	var c := part_cost(id, i)
+	if not owned.has(id) or c < 0 or money < c:
+		return false
+	money -= c
+	owned[id].lv[i] += 1
+	cargo_changed.emit()
+	return true
+
+func buy_bike(id: String) -> bool:
+	if owned.has(id) or money < BIKES[id].price:
+		return false
+	money -= BIKES[id].price
+	owned[id] = _new_bike(id)
+	return true
+
+## Gets on another of your bikes. The one you leave keeps its fuel and its dents.
+func ride_bike(id: String) -> bool:
+	if id == bike or not owned.has(id) or used() > int(stat("slots", id)):
+		return false
+	owned[bike].fuel = fuel
+	owned[bike].condition = condition
+	bike = id
+	fuel = owned[id].fuel
+	condition = owned[id].condition
+	cargo_changed.emit()
+	return true
+
 func buy_company() -> bool:
 	if won or money < GOAL:
 		return false
@@ -625,8 +739,8 @@ func save_game() -> void:
 		return
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"v": 1, "money": money, "day": day, "rating": rating, "total": delivered_total,
-			"up": up, "fuel": fuel, "condition": condition, "won": won}))
+		f.store_string(JSON.stringify({"v": 2, "money": money, "day": day, "rating": rating, "total": delivered_total,
+			"up": up, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won}))
 
 func has_save() -> bool:
 	return FileAccess.file_exists(save_path)
@@ -648,4 +762,20 @@ func load_game() -> bool:
 	for k in d.up:
 		if up.has(k):
 			up[k] = clampi(int(d.up[k]), 0, UPGRADES[k].cost.size())
+		elif RETIRED.has(k): # a save from before there were bikes to choose from
+			for i in mini(int(d.up[k]), RETIRED[k].size()):
+				refund += RETIRED[k][i]
+	money += refund
+	var kept = d.get("owned")
+	if kept is Dictionary:
+		for id in kept:
+			if not BIKES.has(id):
+				continue
+			owned[id] = _new_bike(id)
+			for i in mini(kept[id].lv.size(), owned[id].lv.size()):
+				owned[id].lv[i] = clampi(int(kept[id].lv[i]), 0, BIKES[id].parts[i].cost.size())
+			owned[id].fuel = float(kept[id].fuel)
+			owned[id].condition = float(kept[id].condition)
+		if owned.has(d.get("bike", "")):
+			bike = d.bike
 	return true

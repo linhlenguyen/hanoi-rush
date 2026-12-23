@@ -30,7 +30,16 @@ static func _ground(b: CityBuilder) -> void:
 	for i in pts.size() - 1:
 		var p := pts[i]
 		var q := pts[i + 1]
-		k.quad(b.v3(Vector2(CityData.dyke(p.y) + 12.4, p.y), 0.008), b.v3(p, 0.008), b.v3(q, 0.008), b.v3(Vector2(CityData.dyke(q.y) + 12.4, q.y), 0.008), Vector3.UP, Color("8d7a5c"))
+		var n := maxi(1, ceili((q.y - p.y) / 5.0))
+		for j in n:
+			for m in 14: # small steps down the foot of the dyke, then one stretch to the water
+				var c := []
+				for u in [Vector2(j, m), Vector2(j, m + 1), Vector2(j + 1, m + 1), Vector2(j + 1, m)]:
+					var on := p.lerp(q, u.x / n)
+					var from := CityData.dyke(on.y) + 12.4
+					var at := Vector2(minf(from + u.y * 2.0, on.x) if u.y < 14 else on.x, on.y)
+					c.append(b.v3(at, 0.008 + Terrain.h(at)))
+				k.quad(c[0], c[1], c[2], c[3], Vector3.UP, Color("8d7a5c"))
 		var out := (q - p).orthogonal().normalized()
 		if out.x < 0.0:
 			out = -out
@@ -55,7 +64,7 @@ static func _ground(b: CityBuilder) -> void:
 
 ## Cửa khẩu: openings in the dyke wall, with steel posts and a name over the top.
 static func _gates(b: CityBuilder) -> void:
-	for e in b.graph.edges:
+	for e in b.graph.streets:
 		if not here(e):
 			continue
 		for n in [e.a, e.b]:
@@ -118,6 +127,7 @@ static func shack(b: CityBuilder, c: Vector2, out: Vector2, w: float, depth: flo
 	var hh := rng.randf_range(2.4, 2.9) + (2.4 if storeys == 2 else 0.0)
 	b._reserved.add(c, along, Vector2(w * 0.5, depth * 0.5))
 	b.solid.add(c, along, Vector2(w * 0.5, depth * 0.5), hh)
+	CityBuilder.Batch.level = b._level(c + out * depth * 0.5, c, out, w, depth)
 	b._claim(c, out, w, depth, hh)
 	var col := b._pick(EARTH)
 	b.put("house", c, hh * 0.5, Vector3(w, hh, depth), out, Color(col.r, col.g, col.b, 10.0 + rng.randf_range(0.05, 0.95)))
@@ -139,6 +149,7 @@ static func shack(b: CityBuilder, c: Vector2, out: Vector2, w: float, depth: flo
 		b.block(c + along * w * 0.3, hh + 2.4, Vector3(1.0, 0.05, 0.05), out, Color("b9bcc2"))
 		b.block(c + along * w * 0.3, hh + 2.15, Vector3(0.7, 0.05, 0.05), out, Color("b9bcc2"))
 	CityBuilder.Batch.owner = -1
+	CityBuilder.Batch.level = NAN
 
 static func _roof(b: CityBuilder, c: Vector2, out: Vector2, w: float, depth: float, hh: float) -> void:
 	var rng := b.rng

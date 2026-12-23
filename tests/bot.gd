@@ -22,6 +22,7 @@ var results := []
 var crashes := 0
 var worst_ms := 0.0
 var _path := PackedVector2Array()
+var _ids := []
 var _repath := 0.0
 var _wary := 0.0
 var _ms := 0.0
@@ -124,7 +125,9 @@ func _physics_process(dt: float) -> void:
 	if _repath <= 0.0:
 		_repath = 0.4
 		var x := GS.graph.explore(game.player_loc(), GS.minute, GS.pace(), true)
-		_path = GS.graph.path_to(x, target).points
+		var way := GS.graph.path_to(x, target)
+		_path = way.points
+		_ids = way.edges
 	_every += 1
 	if _every % 60 == 0:
 		_stand += game.traffic.standing()
@@ -206,8 +209,9 @@ func _steer(pl: PlayerBike, target: Dictionary, dt: float) -> void:
 				var d := (_path[i] - at).normalized()
 				at = at + d * left
 				var lane := Vector2(-d.y, d.x)
-				var e := GS.graph.edges[GS.graph.locate(at).edge]
-				aim = at + lane * ([0.5, 2.6, 4.6][e.type] if at.distance_to(stop) > 12.0 else 0.0)
+				var ids: Array = _ids
+				var e := GS.graph.edges[ids[i - 1] if i - 1 < ids.size() and GS.graph.decks.size() > 0 and (GS.graph.edges[ids[i - 1]].deck or GS.graph.edges[ids[i - 1]].inner > 0.0) else GS.graph.locate(at).edge]
+				aim = at + lane * ((1.7 if e.deck else 6.0 if e.inner > 0.0 else [0.5, 2.6, 4.6][e.type]) if at.distance_to(stop) > 12.0 else 0.0)
 				break
 			left -= l
 			at = _path[i]
@@ -224,13 +228,15 @@ func _steer(pl: PlayerBike, target: Dictionary, dt: float) -> void:
 	_wary = maxf(0.0, _wary - dt)
 	_near.clear()
 	for a in game.traffic.agents:
-		if a.pos.distance_squared_to(pl.pos) < 500.0:
+		if a.pos.distance_squared_to(pl.pos) < 500.0 and absf(a.lift - pl.lift) < 2.2:
 			_near.append(a)
 	for off in [0.0, 1.1, -1.1, 2.2, -2.2, 3.4, -3.4, 4.8, -4.8]:
 		var o: Vector2 = side * off
 		var free := reach
 		for sg in [-0.52, 0.0, 0.52]:
 			var p0: Vector2 = pl.pos + side * sg
+			if pl.deck >= 0:
+				break
 			free = minf(free, game.city.solid.ray(p0, p0 + tf * 3.0 + o, 0.0) * 3.4)
 			if free > 3.0:
 				free = minf(reach, 3.4 + game.city.solid.ray(p0 + tf * 3.0 + o, p0 + tf * reach + o, 0.0) * reach)
@@ -253,6 +259,7 @@ func _steer(pl: PlayerBike, target: Dictionary, dt: float) -> void:
 	want = minf(want, maxf(1.6, gap * 0.9))
 	if straight < 26.0:
 		want = minf(want, maxf(0.0, (straight - 1.8) * 0.75))
+	want = minf(want, lerpf(20.0, 6.5, GS.top_heavy() * clampf(absf(ang) * 2.2, 0.0, 1.0))) # ease a heavy load round
 	var red := _red_ahead(pl)
 	want = minf(want, red)
 	pl.in_slide = false
@@ -326,7 +333,7 @@ func _tour() -> void:
 		["truc_bach", Vector2(-120, -380), Vector2(0, -1), 640, false], ["dong_da", Vector2(-180, 400), Vector2(0, 1), 700, false],
 		["cau_giay", Vector2(-548, -150), Vector2(0, 1), 700, false], ["metro_night", Vector2(-615, 200), Vector2(0.1, 1), 1145, false],
 		["tra_da", Vector2.ZERO, Vector2.ZERO, 560, false], ["banh_mi", Vector2.ZERO, Vector2.ZERO, 560, false], ["fruit_cart", Vector2.ZERO, Vector2.ZERO, 620, false],
-		["sua_xe", Vector2.ZERO, Vector2.ZERO, 560, false], ["cafe", Vector2.ZERO, Vector2.ZERO, 560, false], ["pho", Vector2.ZERO, Vector2.ZERO, 450, false], ["banh_mi_stand", Vector2.ZERO, Vector2.ZERO, 450, false],
+		["petrol_a", Vector2(-1, 0), Vector2.ZERO, 560, false], ["petrol_b", Vector2(-2, 0), Vector2.ZERO, 600, false], ["petrol_c", Vector2(-3, 0), Vector2.ZERO, 1130, false], ["sua_xe", Vector2.ZERO, Vector2.ZERO, 560, false], ["cafe", Vector2.ZERO, Vector2.ZERO, 560, false], ["pho", Vector2.ZERO, Vector2.ZERO, 450, false], ["banh_mi_stand", Vector2.ZERO, Vector2.ZERO, 450, false],
 		["cafe_night", Vector2.ZERO, Vector2.ZERO, 1130, false], ["pho_night", Vector2.ZERO, Vector2.ZERO, 1130, false],
 		["baskets", Vector2.ZERO, Vector2.ZERO, 560, false], ["flower_bike", Vector2.ZERO, Vector2.ZERO, 560, false], ["balloons", Vector2.ZERO, Vector2.ZERO, 620, false], ["tra_da_night", Vector2.ZERO, Vector2.ZERO, 1130, false],
 		["river_gate", Vector2(232, 32), Vector2(1, 0), 600, false], ["river_lane", Vector2(262, 0), Vector2(0, 1), 640, false], ["river_mid", Vector2(290, 0), Vector2(0, -1), 640, false], ["river_shore", Vector2(326, 80), Vector2(0, -1), 1040, false], ["river_night", Vector2(290, 60), Vector2(0, -1), 1180, false],
@@ -340,6 +347,10 @@ func _tour() -> void:
 	GS.up.stamina = 3
 	for s in stops:
 		var stall: String = s[0].trim_suffix("_night")
+		if stall.begins_with("petrol"): # across the road from a station
+			var st: Forecourt.Station = game.forecourt.stations[int(-s[1].x) - 1]
+			s[1] = st.at(-4.5, st.kerb + 1.2)
+			s[2] = (st.at(1.5, 1.5) - s[1]).normalized()
 		if s[1] == Vector2.ZERO: # pull up beside a stall of that kind
 			for mi in game.city._b[stall].nodes:
 				var x: Transform3D = mi.multimesh.get_instance_transform(0)
@@ -593,13 +604,100 @@ func _ui() -> void:
 	await _frames(5)
 	await _tap(KEY_F)
 	_expect(game.shop.visible, "F opens the garage")
-	for h in game.shop.hot.duplicate():
-		if h[0].position.y < 60:
-			await _mouse(h[0].get_center(), true, true)
-			break
-	_expect(GS.up.hands == 1, "buying an upgrade works")
+	await _mouse(game.shop.labels[GS.cash(150)].get_center(), true, true)
+	_expect(GS.up.service == 1, "buying an upgrade works")
 	await _snap("garage")
+	GS.money = 5000
+	for id in ["trau150", "lua125"]:
+		for h in game.shop.hot.duplicate():
+			if h[2] == id:
+				await _mouse(h[0].get_center(), true, true)
+		await _snap("garage_" + id)
+	await _frames(3)
+	await _mouse(game.shop.labels["Buy " + GS.cash(1500)].get_center(), true, true)
+	_expect(GS.bike == "lua125" and GS.money == 3500 and is_equal_approx(GS.condition, 1.0), "buying a bike puts you on it")
+	await _frames(3)
+	await _mouse(game.shop.labels[GS.cash(300)].get_center(), true, true)
+	_expect(GS.owned.lua125.lv[0] == 1, "and its own parts can be fitted")
+	await _snap("garage_owned")
+	for h in game.shop.hot.duplicate():
+		if h[2] == "co50":
+			await _mouse(h[0].get_center(), true, true)
+	await _frames(3)
+	await _mouse(game.shop.labels["Ride"].get_center(), true, true)
+	_expect(GS.bike == "co50" and is_equal_approx(GS.condition, 0.6), "the old one is as you left it")
 	await _tap(KEY_F)
+	# over a flyover, then along the street below it
+	var over: RoadGraph.Edge = GS.graph.decks[0]
+	pl.place(over.at(-6.0, 1.6), over.dir)
+	var peak := 0.0
+	for i in 900:
+		game.traffic.agents.clear()
+		Input.action_press("throttle")
+		await _ticks(1)
+		peak = maxf(peak, pl.height)
+		if (pl.pos - over.pa).dot(over.dir) > over.length + 3.0:
+			break
+	Input.action_release("throttle")
+	_expect(peak > 4.8 and pl.deck == -1 and pl.height < 0.1, "a flyover carries you over the junction (%.1f m)" % peak)
+	pl.place(over.at(over.length * 0.5) - over.right * 9.0, over.right)
+	for i in 240:
+		game.traffic.agents.clear()
+		pl.vel = over.right * 5.0
+		await _ticks(1)
+	_expect((pl.pos - over.pa).dot(over.right) > 8.0 and pl.height < 0.1 and pl.down <= 0.0, "and the street below runs underneath")
+	# a heavy, wide load: over in a sharp bend, fine in a gentle one, and it catches on things
+	var was_cargo := GS.cargo
+	var was_route := GS.route
+	GS.route = []
+	GS.fuel = 1.0
+	GS.condition = 1.0
+	var tar: RoadGraph.Edge = null
+	for e in GS.graph.streets:
+		if e.type == CityData.AVENUE and e.inner == 0.0 and not e.high and (tar == null or e.length > tar.length):
+			tar = e
+	for load_case in [[0, 1.0, false], [3, 0.25, false], [3, 1.0, true]]:
+		GS.cargo = []
+		for i in load_case[0]:
+			GS.cargo.append({"id": 900 + i, "edge": 0, "s": 1.0, "stop": Vector2(9999, 9999), "kind": "bulky", "slots": 6, "kg": 34.0, "frag": 0.0, "cond": 1.0})
+		pl.refresh_look()
+		pl.place(tar.at(tar.length * 0.5, 0.0), tar.dir)
+		pl.grace = 0.0
+		pl.vel = pl.forward() * 11.0
+		var fell := false
+		for i in 70:
+			game.traffic.agents.clear()
+			var h0: Vector2 = tar.at(tar.length * 0.5, 0.0)
+			pl.pos = h0 # turning on the spot, so that only the bend can bring it down
+			pl.vel = pl.forward() * 11.0 if pl.down <= 0.0 else Vector2.ZERO
+			Input.action_press("right", load_case[1])
+			await _ticks(1)
+			fell = fell or pl.down > 0.0
+		Input.action_release("right")
+		_expect(fell == load_case[2], "%d kg at 40 km/h, steering %d%%: %s" % [load_case[0] * 34, load_case[1] * 100, "over it goes" if load_case[2] else "stays up"])
+		if load_case[0] == 3 and load_case[2]:
+			_expect(pl.wide > 0.85, "a big load is wide: %.2f m" % (pl.wide * 2.0))
+			await _snap("heavy")
+	pl.down = 0.0
+	var thin: int = game.city.solid.add(tar.at(tar.length * 0.5, 0.78), tar.dir, Vector2(0.1, 0.1), 2.0)
+	for loaded in [false, true]:
+		if not loaded:
+			GS.cargo = []
+		else:
+			GS.cargo = [{"id": 900, "edge": 0, "s": 1.0, "stop": Vector2(9999, 9999), "kind": "bulky", "slots": 6, "kg": 20.0, "frag": 0.0, "cond": 1.0}]
+		pl.refresh_look()
+		pl.place(tar.at(tar.length * 0.5 - 4.0, 0.0), tar.dir)
+		for i in 60:
+			game.traffic.agents.clear()
+			pl.vel = pl.forward() * 6.0
+			await _ticks(1)
+		var off: float = absf((pl.pos - tar.pa).dot(tar.right))
+		_expect((off > 0.03) == loaded, "a post %s: pushed %.2f m" % ["catches the wide load" if loaded else "that the bare bike clears", off])
+	game.city.solid.h[thin] = Vector2.ZERO
+	GS.cargo = was_cargo
+	GS.route = was_route
+	pl.refresh_look()
+	GS.condition = 1.0
 	# red light in front of an officer
 	var law: Trouble = game.trouble
 	var cop: int = GS.graph.police.keys()[0]
@@ -672,10 +770,58 @@ func _ui() -> void:
 	Engine.time_scale = 1.0
 	_expect(law.hunted() != null and law.hunted().why == "block", "blocking the traffic brings the police (after %d s)" % (waited / 60))
 	law.clear()
+	# an empty tank: off the bike and push
+	var road: RoadGraph.Edge = av
+	pl.place(road.at(road.length * 0.3, 4.0), road.dir)
+	game.traffic.agents.clear()
+	pl.vel = road.dir * 10.0
+	GS.fuel = 0.0
+	game._cam_pos = Vector3.INF
+	await _ticks(3)
+	_expect(not pl.pushing and pl._rider.visible, "the bike rolls on when the tank runs dry")
+	Input.action_press("throttle")
+	for i in 200:
+		game.traffic.agents.clear()
+		await _ticks(1)
+	_expect(pl.pushing and pl._walker.visible and not pl._rider.visible and absf(pl.vel.length() - 3.2) < 0.3, "then the rider walks it at the old speed (%.1f m/s)" % pl.vel.length())
+	await _snap("pushing")
+	pl.place(road.at(road.length * 0.3, 4.0), -road.dir.rotated(0.9))
+	for i in 25:
+		game.traffic.agents.clear()
+		await _ticks(1)
+	await _snap("pushing_side")
+	GS.fuel = 1.0
+	Input.action_release("throttle")
+	await _ticks(2)
+	_expect(not pl.pushing and pl._rider.visible, "and gets back on after filling up")
+	# bikes and cars come in to fill up, and go again
+	var fc: Forecourt = game.forecourt
+	_expect(fc.stations.size() == CityData.FUELS.size() and fc.stations.all(func(q): return q.bikes) and fc.stations.filter(func(q): return q.cars).size() >= 7, "the pumps can be reached (cars: %d of %d)" % [fc.stations.filter(func(q): return q.cars).size(), fc.stations.size()])
+	var pumps: Forecourt.Station = fc.stations[2]
+	pl.place(pumps.at(-3.0, pumps.kerb + 6.5), pumps.f)
+	pl.frozen = true
+	game.traffic.player_pos = pl.pos
+	game.traffic.refill()
+	fc.served = 0
+	Engine.time_scale = 4.0
+	for i in 90:
+		await _ticks(60)
+		if fc.served >= 2:
+			break
+	Engine.time_scale = 1.0
+	pl.frozen = false
+	_expect(fc.served >= 2, "vehicles from the traffic fill up and leave (%d)" % fc.served)
+	law.clear()
 	# hit someone on foot, then have them, and a rider, come after you
 	var ped: Traffic.Walker = game.traffic.walkers[0]
 	ped.alert = false
 	var bruised: float = GS.condition
+	var fines: int = GS.day_log.fines
+	var watcher = law._officer(av.at(av.length * 0.5 + 12.0, 7.0), -av.dir)
+	law._calm = 0.0
+	law._tutted = 0.0
+	law._nudge = 0.0
+	var calm_state = watcher.state
 	for pace in [5.0, 10.0]: # out on the open road, gently first
 		ped.edge = av
 		ped.s = av.length * 0.5
@@ -692,8 +838,13 @@ func _ui() -> void:
 			if ped.fallen > 0.0:
 				break
 		if pace == 5.0:
-			_expect(ped.fallen <= 0.0 and law.shouts.is_empty() and GS.condition == bruised, "nudging a pedestrian does no harm")
+			_expect(ped.fallen <= 0.0 and law.shouts.size() == 1 and GS.condition == bruised, "nudging a pedestrian gets a yell and does no harm")
+			_expect(watcher in law.cops and watcher.state == calm_state and GS.day_log.fines == fines, "an officer looking on lets a light knock go")
+			for h in law.angry.duplicate():
+				law._let_go(h)
+			law.angry.clear()
 	_expect(ped.fallen > 0.0 and law.shouts.size() > 0, "a pedestrian you hit goes down and yells")
+	_expect(watcher.state != calm_state, "but the same officer comes after you for a hard hit")
 	await _ticks(12)
 	game._cam_pos = Vector3.INF
 	await _frames(4)
@@ -701,7 +852,11 @@ func _ui() -> void:
 	law.clear()
 	# the same with a car: a nudge and a brush are nothing, riding straight into it is
 	var hurts := []
-	for way in [[5.0, 0.0], [11.0, 1.15], [11.0, 0.0]]: # speed, how far off centre
+	var felt := []
+	var feel := func(_a, _f, _m): felt[-1] += 1
+	pl.nudged.connect(feel)
+	for way in [[5.0, 0.0], [11.0, 1.05], [11.0, 0.0]]: # speed, how far off centre
+		felt.append(0)
 		GS.condition = 1.0
 		pl.place(av.at(av.length * 0.5, 4.0), av.dir)
 		pl.down = 0.0
@@ -729,7 +884,9 @@ func _ui() -> void:
 				pl.vel = av.dir * way[0]
 			await _ticks(1)
 		hurts.append(1.0 - GS.condition)
-	print("car hits: ", hurts)
+	pl.nudged.disconnect(feel)
+	print("car hits: ", hurts, " felt ", felt)
+	_expect(felt[0] > 0 and felt[1] > 0, "a nudge and a brush are felt")
 	_expect(hurts.size() == 3 and hurts[0] == 0.0 and hurts[1] == 0.0 and hurts[2] > 0.1, "only riding hard and straight into a car hurts")
 	GS.condition = 1.0
 	law.clear()
