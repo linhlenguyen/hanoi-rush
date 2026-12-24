@@ -21,7 +21,7 @@ Open `project.godot` in Godot 4.6 or 4.7 and press F5.
 | Tab | Route planner (pauses the clock) |
 | H | Horn: riders ahead move over |
 | V | Switch between the chase and isometric cameras |
-| Mouse wheel | Zoom in and out (each camera remembers its own zoom) |
+| Mouse wheel | Zoom in and out (each camera remembers its own zoom); over the phone's map, zoom the map |
 | Q, E | Turn the camera gradually (hold) |
 | C | Look back; in the isometric view, turn it a quarter |
 | R | Radio: next station, then off (d-pad up on a gamepad). Volume is in the settings |
@@ -116,7 +116,9 @@ Pixel size: the interface is laid out on a 640x360 grid and scaled up by whole n
 
 Water: `shaders/water.gdshader` mirrors whatever is on the screen in the lakes, ponds and river. The two numbers in `mirror` set how strongly, and the first number in `slope(...) * (...)` how rippled.
 
-Rice: `shaders/rice.gdshader` draws the stalks on plain upright cards, rolls the gusts over the field and parts the crop round the rider. `strength` is how far a gust bends the tips, `speed` how fast it travels; flooded paddies are the water shader with `shallow` at 1.
+Village ponds have `shaders/pond.gdshader`; `cover` is how much of them the duckweed hides.
+
+Rice: `shaders/rice.gdshader` draws the stalks on long upright planes, one to a row (`ROW` in `scripts/far_bank.gd` is the distance between them, `FIELD_SIZE` how big the fields are), rolls the gusts over the field and parts the crop round the rider. `strength` is how far a gust bends the tips, `speed` how fast it travels; flooded paddies are the water shader with `shallow` at 1.
 
 Isometric view: houses that would hide a road are cut down to size (`cut_for_view` in `scripts/city_builder.gd`), and when something really hides the rider, only that turns see-through, in a circle (`rider_hidden` and `BUBBLE` in `scripts/main.gd`, `shaders/bubble.gdshaderinc`). Settings > Buildings switches this: lowered (both), see-through (circle only) or whole (neither; an arrow marks the bike). Settings > Hiding makes this gradual or instant. Zoom is `ISO_SIZE` in `scripts/main.gd`.
 

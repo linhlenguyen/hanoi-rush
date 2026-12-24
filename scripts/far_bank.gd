@@ -4,8 +4,8 @@ class_name FarBank
 
 const DISTRICT := 8
 const EDGE := 430.0                ## everything east of this is the far bank
-const BLOCK := 48.0                ## the paddies are cut out of squares this big, see _cut
-const FIELD_SIZE := [110.0, 560.0]  ## square metres
+const BLOCK := 84.0                ## the paddies are cut out of squares this big, see _cut
+const FIELD_SIZE := [900.0, 2600.0] ## square metres
 const TREES := ["areca", "bamboo", "jackfruit", "longan", "kapok", "banyan", "papaya"]
 const TRUNK := {"areca": 0.18, "bamboo": 0.8, "jackfruit": 0.3, "longan": 0.35, "kapok": 0.6, "banyan": 1.4, "papaya": 0.18}
 const LATERITE := ["a5583a", "93492f", "b0654a", "9c5a40"]
@@ -13,6 +13,9 @@ const GATES := [["Ngõ Đình", "LÀNG NGỌC THỤY"], ["Xóm Lò Gốm", "LÀN
 const TILE := ["a8513a", "9c4732", "b5603f", "8d4a3a", "7c4a3e"]
 const LIME := ["e8d9a8", "d9c48e", "e6dcc4", "cfd8c0", "d8b48a", "c9cfc4"]
 const RICE := ["6fae3a", "7fbb42", "5d9c38", "a9b545", "d3b34a", "c9a63e"]
+const ROW := 0.28                  ## metres between rows of rice; WET_ROW in flooded paddies, where the water shows
+const WET_ROW := 0.42
+const ROW_PIECE := 14.0            ## a row longer than this is made of several planes end to end
 const BRICK := Color("a5654a")
 
 static func here(e: RoadGraph.Edge) -> bool:
@@ -47,7 +50,7 @@ static func _ground(b: CityBuilder) -> void:
 		k.quad(b.v3(Vector2(shore(z0), z0)), b.v3(Vector2(shore(z0) - 4.0, z0), -1.0), b.v3(Vector2(shore(z1) - 4.0, z1), -1.0), b.v3(Vector2(shore(z1), z1)), Vector3.UP, Color("7d6a48"))
 	_ground_mesh(b, k)
 	for i in 40: # hamlets and tree lines far off
-		var p := Vector2(b.rng.randf_range(860, 1150), b.rng.randf_range(-700, 700))
+		var p := Vector2(b.rng.randf_range(955, 1200), b.rng.randf_range(-700, 700))
 		if i % 2:
 			b.landmark(p, 2.5, Vector3(b.rng.randf_range(20, 60), 5, 8), Vector2.RIGHT, Color("4f7538"))
 		else:
@@ -324,11 +327,13 @@ static func _banana(b: CityBuilder, p: Vector2) -> void:
 	b._b.banana.add(Transform3D(Basis(Vector3.UP, b.rng.randf() * TAU).scaled(Vector3.ONE * b.rng.randf_range(0.85, 1.25)), b.v3(p)), Color.WHITE)
 	b.solid.add(p, Vector2.RIGHT, Vector2(0.3, 0.3), 2.0)
 
-## A pond with a brick rim and lotus on it.
+## A pond with a brick rim, duckweed (shaders/pond.gdshader) and lotus on it.
 static func pool(b: CityBuilder, p: Vector2, along: Vector2, half: Vector2, lotus: int) -> void:
 	var out := along.orthogonal()
 	b.block(p, 0.05, Vector3(half.x * 2.0, 0.1, half.y * 2.0), out, Color("8a6a52"))
-	b.block(p, 0.08, Vector3(half.x * 2.0 - 0.5, 0.1, half.y * 2.0 - 0.5), out, Color("4f7470"))
+	var x := along * (half.x - 0.25)
+	var y := out * (half.y - 0.25)
+	b.pools.quad(b.v3(p - x - y, 0.13), b.v3(p + x - y, 0.13), b.v3(p + x + y, 0.13), b.v3(p - x + y, 0.13), Vector3.UP, Color.WHITE)
 	b.solid.add(p, along, half, 0.4)
 	for i in lotus:
 		var at := p + along * b.rng.randf_range(-0.7, 0.7) * half.x + out * b.rng.randf_range(-0.65, 0.65) * half.y
@@ -471,14 +476,15 @@ static func infill(b: CityBuilder) -> void:
 	for spot in KILNS:
 		_kiln(b, Vector2(spot[0], spot[1]))
 	var ponds := MeshKit.new()
-	for gx in 7:
-		for gz in range(-8, 9):
-			var o := Vector2(500.0 + gx * BLOCK, gz * BLOCK)
+	for gx in 5:
+		for gz in 10:
+			var o := Vector2(500.0 + gx * BLOCK, -396.0 + gz * BLOCK)
 			for part in _cut(rng, PackedVector2Array([o, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK)])):
 				for f in _fit(b, _bend(part)):
 					_paddy(b, k, ponds, f)
 	_ground_mesh(b, k)
 	b._water(ponds.build(), Vector3.ZERO, Color("6f7a5c"), 1.0)
+	b._water(b.pools.build(), Vector3.ZERO, Color("456655"), 0.0, "pond")
 
 static func area(p: PackedVector2Array) -> float:
 	var sum := 0.0
@@ -558,8 +564,14 @@ static func _fit(b: CityBuilder, p: PackedVector2Array) -> Array:
 		var next := []
 		for q in parts:
 			var cut := Geometry2D.clip_polygons(q, t)
-			if not cut.any(func(r): return Geometry2D.is_polygon_clockwise(r)): # a hole in the middle: leave the field out
-				next.append_array(cut)
+			if cut.any(func(r): return Geometry2D.is_polygon_clockwise(r)): # a hole in the middle: a bund runs through it
+				cut = []
+				var mid: Vector2 = (t[0] + t[t.size() / 2]) * 0.5
+				for s: float in [-1.0, 1.0]:
+					var side := PackedVector2Array([mid + Vector2(0, -400), mid + Vector2(400 * s, -400), mid + Vector2(400 * s, 400), mid + Vector2(0, 400)])
+					for r in Geometry2D.intersect_polygons(q, side):
+						cut.append_array(Geometry2D.clip_polygons(r, t).filter(func(w): return not Geometry2D.is_polygon_clockwise(w)))
+			next.append_array(cut)
 		parts = next
 	var out := []
 	for q in parts:
@@ -594,12 +606,6 @@ static func _patch(b: CityBuilder, p: Vector2) -> void:
 	elif r < 0.88:
 		b.plant(p, b.rng.randf_range(0.5, 0.85))
 
-static func _within(f: PackedVector2Array, p: Vector2, x: Vector2, y: Vector2, half: float) -> bool:
-	for q: Vector2 in [Vector2(half, half), Vector2(-half, half), Vector2(half, -half), Vector2(-half, -half)]:
-		if not Geometry2D.is_point_in_polygon(p + x * q.x + y * q.y, f):
-			return false
-	return true
-
 static func _paddy(b: CityBuilder, k: MeshKit, ponds: MeshKit, f: PackedVector2Array) -> void:
 	var rng := b.rng
 	var c := Vector2.ZERO
@@ -618,27 +624,34 @@ static func _paddy(b: CityBuilder, k: MeshKit, ponds: MeshKit, f: PackedVector2A
 	var col := Color(RICE[clampi(int((phase + 2.0) / 3.3 * RICE.size()), 0, RICE.size() - 1)])
 	var tris := Geometry2D.triangulate_polygon(f)
 	for i in range(0, tris.size(), 3):
-		(ponds if flooded else k).tri(b.v3(f[tris[i]], 0.03), b.v3(f[tris[i + 1]], 0.03), b.v3(f[tris[i + 2]], 0.03), Vector3.UP, Color.WHITE if flooded else col.darkened(0.32))
+		(ponds if flooded else k).tri(b.v3(f[tris[i]], 0.03), b.v3(f[tris[i + 1]], 0.03), b.v3(f[tris[i + 2]], 0.03), Vector3.UP, Color.WHITE if flooded else col.darkened(0.25))
 	var shoots := Color("8cc84e") if flooded else col
 	var x := long.normalized()
 	var y := x.orthogonal()
-	var n := ceili(box.size.length() * 0.5 / 2.9)
-	for i in range(-n, n + 1):
-		for j in range(-n, n + 1):
-			var p := c + x * i * 2.9 + y * j * 2.9
-			var tall := 0.55 if flooded else 1.15
-			var paint := Color(shoots.r, shoots.g, shoots.b, 0)
-			if _within(f, p, x, y, 1.25):
-				b.put("rice", p, 0.0, Vector3(1, tall, 1), y, paint)
+	var far := box.size.length()
+	var tall := 0.6 if flooded else 1.15
+	var gap := WET_ROW if flooded else ROW
+	for i in range(-ceili(far / gap), ceili(far / gap) + 1):
+		var at := c + y * i * gap
+		for bit in Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([at - x * far, at + x * far]), f): # ends where the field does
+			var from: Vector2 = bit[0]
+			var to: Vector2 = bit[-1]
+			var long_way := from.distance_to(to)
+			if long_way < 0.3:
 				continue
-			for q: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]: # smaller pieces along the edge
-				var at := p + (x * q.x + y * q.y) * 0.725
-				if _within(f, at, x, y, 0.5):
-					b.put("rice", at, 0.0, Vector3(0.5, tall, 0.5), y, paint)
+			var n := ceili(long_way / ROW_PIECE)
+			for j in n:
+				b.put("rice", from.lerp(to, (j + 0.5) / n), 0.0, Vector3(long_way / n, tall, 1), y, Color(shoots.r, shoots.g, shoots.b, posmod(i, 2)))
+	for i in ceili(area(f) / 500.0):
+		_life(b, f, c)
+
+## Somebody at work, or something grazing.
+static func _life(b: CityBuilder, f: PackedVector2Array, c: Vector2) -> void:
+	var rng := b.rng
 	var r := rng.randf()
 	var spot := func() -> Vector2:
 		for i in 8:
-			var p := c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6))
+			var p := c + Vector2(rng.randf_range(-20, 20), rng.randf_range(-20, 20))
 			if Geometry2D.is_point_in_polygon(p, f):
 				return p
 		return f[0]

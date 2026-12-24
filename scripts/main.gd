@@ -644,7 +644,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 	elif e is InputEventMouseButton and e.pressed and state == RIDE and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var k := 1 if _iso_on else 0
-		zoom[k] = clampf(zoom[k] * (1.12 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 1.0 / 1.12), ZOOM_MIN[k], ZOOM_MAX[k])
+		if not hud.zoom_map(e.position, e.button_index == MOUSE_BUTTON_WHEEL_UP):
+			zoom[k] = clampf(zoom[k] * (1.12 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 1.0 / 1.12), ZOOM_MIN[k], ZOOM_MAX[k])
 		_zoom_dirty = 0.6
 	elif e is InputEventMouseButton and e.pressed and state == RIDE and e.button_index == MOUSE_BUTTON_LEFT:
 		if hud.fold_tab().grow(3).has_point(e.position):
@@ -1180,6 +1181,7 @@ func _load_settings() -> void:
 		instant = bool(f.get_value("view", "instant", instant))
 		menus.instant = instant
 		hud.folded = bool(f.get_value("view", "phone_down", false))
+		hud._mini.zoom = clampf(float(f.get_value("view", "zoom_phone", Hud.Minimap.ZOOM)), Hud.Minimap.FAR, Hud.Minimap.NEAR)
 		Sfx.radio.tune_to(int(f.get_value("radio", "station", 0)))
 		Sfx.radio.set_level(int(f.get_value("radio", "level", 1)))
 		for k in 2:
@@ -1200,6 +1202,7 @@ func _save_settings() -> void:
 		f.set_value("view", "phone_down", hud.folded)
 		f.set_value("view", "zoom_chase", zoom[0])
 		f.set_value("view", "zoom_iso", zoom[1])
+		f.set_value("view", "zoom_phone", hud._mini.zoom)
 		f.set_value("radio", "station", Sfx.radio.station)
 		f.set_value("radio", "level", Sfx.radio.level)
 		f.save(SETTINGS)

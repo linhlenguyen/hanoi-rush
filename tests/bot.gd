@@ -433,12 +433,12 @@ func _call_train(row: int, spot: Vector2, short: float) -> void:
 		d = Train.length() - d
 	GS.minute = t[0] + (d - short) / Train.KINDS[t[2]].speed * GS.MIN_PER_SEC
 
-func _wheel(button: MouseButton, clicks: int) -> void:
+func _wheel(button: MouseButton, clicks: int, at := Vector2.INF) -> void:
 	for i in clicks:
 		var e := InputEventMouseButton.new()
 		e.button_index = button
 		e.pressed = true
-		e.position = Vector2(get_window().size) * 0.5
+		e.position = at if at.is_finite() else Vector2(get_window().size) * 0.5
 		Input.parse_input_event(e)
 		var up := e.duplicate()
 		up.pressed = false
@@ -703,7 +703,18 @@ func _people() -> void:
 	var shop: Dictionary = GS.city.pois.filter(func(q): return q.kind == "warehouse")[0]
 	pl.place(shop.stop + shop.out * 2.0 + shop.out.orthogonal() * 45.0, pl.forward())
 	await _ticks(3)
+	# the wheel over it zooms it, and nothing else; the pointer still finds the right spot
+	var cams: Array = game.zoom.duplicate()
+	var over: Vector2 = game.get_viewport().get_screen_transform() * (mini.position + mini.size * 0.5)
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 14, over)
+	_expect(is_equal_approx(mini.zoom, mini.NEAR) and absf(mini.k - mini.NEAR) < 0.02 and game.zoom == cams, "the wheel zooms the phone's map in, up to a limit")
+	await _snap("phone_near")
+	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 24, over)
+	_expect(is_equal_approx(mini.zoom, mini.FAR) and game.zoom == cams, "and out, up to another")
+	await _snap("phone_far")
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 3, over)
 	await _mouse(mini.position + mini.spot(shop.stop), true, true)
+	mini.zoom = mini.ZOOM
 	await _ticks(2)
 	_expect(GS.route.size() == 1 and GS.route[0].has("poi") and GS.route[0] != GS.MARK, "a click on a shop makes it the next stop")
 	GS.route.clear()
@@ -1671,10 +1682,13 @@ func _fields() -> void:
 	var total := 0
 	for mi: MultiMeshInstance3D in game.city._b.rice.nodes:
 		for i in mi.multimesh.instance_count:
-			var o := mi.position + mi.multimesh.get_instance_transform(i).origin
+			var xf := mi.multimesh.get_instance_transform(i)
 			total += 1
-			if not game.city._off_road(Vector2(o.x, o.z), 0.5):
-				stray += 1
+			for j in range(-4, 5): # all along the row
+				var o := mi.position + xf * Vector3(j / 8.0, 0, 0)
+				if not game.city._off_road(Vector2(o.x, o.z), 0.4):
+					stray += 1
+					break
 	_expect(total > 1000 and stray == 0, "no rice grows on a road (%d of %d)" % [stray, total])
 
 func _on_foot() -> void:

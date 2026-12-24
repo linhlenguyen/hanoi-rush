@@ -22,13 +22,18 @@ const GLASS := Color(0.06, 0.07, 0.095, 0.86)   ## dark plates over the road
 const PERK_COL := {"full": Color("ff9152"), "awake": Color("7fd6e8")}
 
 class Minimap extends PixelUI:
-	const ZOOM := 0.42
+	const ZOOM := 0.42         ## pixels to a metre, before the wheel
+	const NEAR := 1.3
+	const FAR := 0.19           ## further out the icons cover the streets; the planner has the whole city
+	var zoom := ZOOM
+	var k := ZOOM               ## the same, eased
 	var hud: Hud
 	func _draw() -> void:
 		var g := GS.graph
 		var pl: PlayerBike = hud.game.player
 		var c := (size * 0.5).floor()
-		var k := ZOOM
+		var sight := size.length() * 0.5 / k
+		var thick := clampf(k / ZOOM, 0.45, 2.2)
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.1, 0.14, 0.88))
 		var live := GS.live_traffic()
 		for t in 4:
@@ -37,25 +42,25 @@ class Minimap extends PixelUI:
 					continue
 				var a := (e.pa - pl.pos)
 				var b := (e.pb - pl.pos)
-				if minf(a.length(), b.length()) > 170.0 + e.length:
+				if minf(a.length(), b.length()) > sight + e.length:
 					continue
 				var col: Color = MapView.ROAD[t] if t < 3 else MapView.DECK
 				if t == 3:
-					draw_line(c + a * k, c + b * k, INK, 5.0)
+					draw_line(c + a * k, c + b * k, INK, 5.0 * thick)
 				if live and t > 0 and t < 3:
 					col = col.lerp(MapView.jam_color(g.congestion(e, GS.minute)), 0.75)
 				if g.flooded(e, GS.minute) > 0.04:
 					col = MapView.WATER
 				if e.shut:
 					col = Color("ff9ec4")
-				draw_line(c + a * k, c + b * k, col, [2.0, 3.0, 5.0, 3.0][t])
+				draw_line(c + a * k, c + b * k, col, maxf(1.0, [2.0, 3.0, 5.0, 3.0][t] * thick))
 		var path: PackedVector2Array = hud.game.path_points
 		for i in path.size() - 1:
 			draw_line(c + (path[i] - pl.pos) * k, c + (path[i + 1] - pl.pos) * k, Color("35e07c"), 2.0)
 		for i in Train.LINE.size() - 1:
 			draw_dashed_line(c + (Train.LINE[i] - pl.pos) * k, c + (Train.LINE[i + 1] - pl.pos) * k, Color("e8e4da"), 1.0, 4.0)
 		for s in GS.city.seller_marks(): # places to eat and drink; not the alley ones, they are everywhere
-			if s[0].distance_squared_to(pl.pos) < 22500.0:
+			if k > 0.28 and s[0].distance_to(pl.pos) < sight: # from further out they would cover the streets
 				Glyphs.put(self, Glyphs.STALL[s[1]], c + (s[0] - pl.pos) * k - Vector2(4, 4))
 		for w in hud.game.fares.people:
 			_call(c + (w.spot.stop - pl.pos) * k, "face", w == hud.game.fares.request and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35)
@@ -99,7 +104,7 @@ class Minimap extends PixelUI:
 		text_mid(Vector2(size.x - 8, 1), "N", Color.WHITE)
 	## Where a place in the city is drawn.
 	func spot(at: Vector2) -> Vector2:
-		return (size * 0.5).floor() + (at - hud.game.player.pos) * ZOOM
+		return (size * 0.5).floor() + (at - hud.game.player.pos) * k
 	func _call(p: Vector2, icon: String, lit := false) -> void:
 		p = p.floor()
 		Glyphs.bare(self, icon, p - Vector2(4, 4), GOLD if lit else Color(0, 0, 0, 0.75))
@@ -180,6 +185,7 @@ func _process(dt: float) -> void:
 		var ph := phone_rect()
 		_mini.size = Vector2(ph.size.x - 12, 106)
 		_mini.position = ph.position + Vector2(6, 64)
+		_mini.k = lerpf(_mini.k, _mini.zoom, 1.0 - exp(-14.0 * get_process_delta_time()))
 		_mini.queue_redraw()
 		queue_redraw()
 
@@ -377,8 +383,15 @@ func tap_map(p: Vector2) -> bool:
 	elif not best.is_empty():
 		GS.go_next(best)
 	else:
-		GS.set_mark(game.player.pos + (p - _mini.position - (_mini.size * 0.5).floor()) / Minimap.ZOOM)
+		GS.set_mark(game.player.pos + (p - _mini.position - (_mini.size * 0.5).floor()) / _mini.k)
 	Sfx.play("click")
+	return true
+
+## The wheel over the phone's map: `closer` than now or further out. False when it is elsewhere.
+func zoom_map(p: Vector2, closer: bool) -> bool:
+	if not raised() or not _mini.visible or not Rect2(_mini.position, _mini.size).has_point(p):
+		return false
+	_mini.zoom = clampf(_mini.zoom * (1.2 if closer else 1.0 / 1.2), Minimap.FAR, Minimap.NEAR)
 	return true
 
 ## The person whose face on the phone's map is at `p`, or null.

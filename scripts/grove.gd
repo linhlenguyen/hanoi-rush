@@ -174,25 +174,20 @@ static func gate(k: MeshKit) -> void:
 	swept(k, Vector3(0, 5.2, 0), Vector3(6.0, 0.7, 2.6), Color("8d4a35"))
 	swept(k, Vector3(0, 6.3, 0), Vector3(4.8, 1.3, 2.4), Color("99482f"))
 
-## A square of planted rice, 2.9 m each way: upright cards in zigzag rows, on which
-## shaders/rice.gdshader draws the stalks. Zigzag, so that no side shows only their edges
-## and no grid shows from above.
+## A row of rice: one upright plane, a metre long before FarBank stretches it, on which
+## shaders/rice.gdshader draws the stalks. Cut along its length only so that it can bend.
 const RICE_TALL := 0.68
-static func rice_mesh() -> ArrayMesh:
+const ROW_PARTS := 12
+static func rice_row() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rows := 7
-	var step := 2.9 / rows
-	for n in rows:
-		var z := (n - (rows - 1) * 0.5) * step
-		for x in 4:
-			for y in 2:
-				for q: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
-					var u := (x + q.x) * 0.25
-					var v := (y + q.y) * 0.5
-					var side := 0.21 if (x + int(q.x) + n) % 2 else -0.21
-					st.set_normal(Vector3.UP)
-					st.set_uv(Vector2(u * 3.3, v))
-					st.set_uv2(Vector2(n, 0))
-					st.add_vertex(Vector3((u - 0.5) * 2.9, v * RICE_TALL, z + side))
+	for x in ROW_PARTS:
+		for y in 2:
+			for q: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+				var u := (x + q.x) / ROW_PARTS
+				var v := (y + q.y) * 0.5
+				st.set_normal(Vector3.UP)
+				st.set_uv(Vector2(u, v))
+				st.add_vertex(Vector3(u - 0.5, v * RICE_TALL, 0))
+	st.index()
 	return st.commit()

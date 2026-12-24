@@ -172,7 +172,7 @@ func _settings(s: Rect2) -> void:
 	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
 
 const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"], ["F", "enter, buy"], ["Tab", "route planner"], ["Q E", "turn the camera"],
-	["C", "look back, quarter turn"], ["V", "chase or isometric"], ["Wheel", "zoom"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
+	["C", "look back, quarter turn"], ["V", "chase or isometric"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
 
 func _controls(s: Rect2) -> void:
 	text(s.position + Vector2(1, 0), "Controls", Color.WHITE)

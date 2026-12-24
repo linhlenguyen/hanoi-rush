@@ -128,7 +128,7 @@ func build(g: RoadGraph) -> void:
 	_b.stools = Batch.new(Models.get_mesh("stools"), pm, 100.0)
 	for k in ["farmer", "buffalo", "hen", "egret"]:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 150.0, false)
-	_b.rice = Batch.new(Grove.rice_mesh(), Models.rice_material(), 130.0, false)
+	_b.rice = Batch.new(Grove.rice_row(), Models.rice_material(), 130.0, false)
 	for k in FarBank.TREES:
 		_b[k] = Batch.new(Models.get_mesh(k), Models.leaf_material(), 230.0)
 	for k in ["well", "hip", "dinh", "cong_lang"]:
@@ -1904,11 +1904,14 @@ func give_address(c: Vector2, door: Vector2, out: Vector2, what: String) -> void
 func _flat(c: Vector2, half: Vector2, y: float, col: Color) -> void:
 	landmark(c, y - 0.5, Vector3(half.x * 2, 1.0, half.y * 2), Vector2.DOWN, col)
 
-func _water(mesh: Mesh, at: Vector3, tint: Color, shallow := 0.0) -> void:
+var pools := MeshKit.new() # the surfaces of the village ponds, laid by FarBank.infill
+
+func _water(mesh: Mesh, at: Vector3, tint: Color, shallow := 0.0, look := "water") -> void:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/water.gdshader")
+	m.shader = load("res://shaders/%s.gdshader" % look)
 	m.set_shader_parameter("tint", tint)
-	m.set_shader_parameter("shallow", shallow)
+	if look == "water":
+		m.set_shader_parameter("shallow", shallow)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = m

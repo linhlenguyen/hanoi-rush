@@ -1,14 +1,15 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
-// Rice. The mesh is only a grid of upright cards (Grove.rice_mesh); the stalks are drawn on
-// them here, gusts roll over the whole field, and the crop parts round the rider.
-// UV: metres along the card, and 0 at the root to 1 at the tip. UV2.x: which card.
+// Rice. Each row is one upright plane (Grove.rice_row); the stalks are drawn on it here,
+// gusts roll over the whole field, and the crop parts round the rider.
+// UV: 0 to 1 along the row, and 0 at the root to 1 at the tip.
 #include "res://shaders/linear.gdshaderinc"
 global uniform vec2 wind;       // direction times strength
 global uniform vec3 rider;
 global uniform float wetness;
 uniform float strength = 0.2;   // how far a gust bends the tips, in metres
 uniform float speed = 2.2;
+uniform float lean = 0.13;      // rows tip a little to either side, so that none is ever seen edge on
 uniform float push_radius = 1.7;
 uniform float push_strength = 0.6;
 const float STALK = 0.15;       // metres from one to the next
@@ -24,7 +25,7 @@ void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 o = MODEL_MATRIX[3].xyz;
 	paint = lin(INSTANCE_CUSTOM.rgb);
-	seed = floor(h1(dot(o.xz, vec2(0.731, 1.137))) * 64.0) + UV2.x * 71.0;
+	seed = floor(h1(dot(o.xz, vec2(0.731, 1.137))) * 64.0);
 	at = vec2(UV.x * length(MODEL_MATRIX[0].xyz), UV.y);
 	float blow = length(wind);
 	vec2 dir = blow > 0.05 ? wind / blow : vec2(0.85, 0.52);
@@ -39,6 +40,7 @@ void vertex() {
 	float far = length(away);
 	float push = (1.0 - smoothstep(0.2, push_radius, far)) * (1.0 - smoothstep(0.0, 1.5, abs(w.y - rider.y)));
 	bend += (far > 0.001 ? away / far : vec2(1.0, 0.0)) * push * push_strength;
+	bend += normalize(MODEL_MATRIX[2].xz) * (INSTANCE_CUSTOM.a * 2.0 - 1.0) * lean;
 	bend *= UV.y * UV.y; // stiff at the root
 	w.xz += bend;
 	w.y -= length(bend) * 0.4 * UV.y;
