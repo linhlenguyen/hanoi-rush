@@ -21,8 +21,26 @@ func _ready() -> void:
 	print("city built in %d ms" % (Time.get_ticks_msec() - t_build))
 	GS.attach(g, city)
 	ok(g.reachable_count() == g.nodes.size(), "road network is one piece: %d of %d" % [g.reachable_count(), g.nodes.size()])
+	var zebras := 0
+	for n in g.signals:
+		if g.big.has(n):
+			zebras += 1
+			ok(Array(g.node_edges[n]).any(func(ei): return g.stop_back(n, g.edges[ei]) >= RoadGraph.ZEBRA), "traffic waits behind the zebra")
+		else:
+			ok(Array(g.node_edges[n]).all(func(ei): return g.stop_back(n, g.edges[ei]) == g.free_of(n, g.edges[ei])), "no zebra at a small junction")
+	print("junctions with lights %d, with zebra crossings %d; %d lines from passengers" % [g.signals.size(), zebras, Chatter.count()])
+	ok(zebras > 3 and zebras < g.signals.size() * 0.6, "zebra crossings only at the big ones")
+	ok(Chatter.count() > 100, "passengers have plenty to say")
+	for t in Fares.TEMPERS.values():
+		ok(Chatter.TALK.has(t.tag), "lines for " + t.tag)
 	print("nodes %d edges %d signals %d addresses %d solids %d" % [g.nodes.size(), g.edges.size(), g.signals.size(), city.addresses.size(), city.solid.c.size()])
-	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size(), "all lots placed: %d" % city.pois.size())
+	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size(), "all lots placed: %d" % city.pois.size())
+	_junctions(city.graph)
+	var flats := CityData.BUILDINGS.filter(func(b): return b.kind == "tap_the")
+	ok(flats.size() == TapThe.ESTATES.size() and city.left_out.buildings.is_empty(), "%d housing blocks stand" % flats.size())
+	for b in flats:
+		var doors := city.addresses.filter(func(a): return "TT " in a.label and a.door.distance_to(Vector2(b.at[0], b.at[1])) < 16.0)
+		ok(doors.size() == 3, "parcels go to %s (%d doors)" % [TapThe.estate(Vector2(b.at[0], b.at[1])), doors.size()])
 	for p in city.pois:
 		var want := Vector2(p.data.at[0], p.data.at[1])
 		ok(p.stop.distance_to(want) < 60.0, "%s is near its authored spot (%d m)" % [p.name, p.stop.distance_to(want)])
@@ -48,6 +66,7 @@ func _ready() -> void:
 	ok(g.islands.is_empty() and city.left_out.buildings.is_empty(), "nothing is left off the built-in map")
 	_heights(g, city)
 	_far_bank(g, city)
+	_dead_ends(g, city)
 	_ba_dinh(g, city)
 	_editing()
 	_lakes(g, city)
@@ -67,7 +86,8 @@ func _ready() -> void:
 					var at := lane.at(8.0 + i * 0.25 if lane.a == n else lane.length - 8.0 - i * 0.25)
 					free = free and not city.solid.overlaps(at, lane.dir, Vector2(0.5, 0.5))
 				ok(free, "gate open: " + lane.name)
-	ok(gates == 5, "five gates through the dyke: %d" % gates)
+	ok(gates == 9, "nine gates through the dyke: %d" % gates)
+	_under_bridges(g, city)
 	var wet := 0
 	for a in city.addresses:
 		if a.district == Riverside.DISTRICT and a.stop.x > Riverside.shore(a.stop.y) - 3.0:
@@ -106,7 +126,7 @@ func _ready() -> void:
 				in_road += 1
 				break
 	print("stalls in alleys ", in_alley)
-	ok(in_alley > 900, "alleys are packed: %d" % in_alley)
+	ok(in_alley > 800 and in_alley < 1700, "alleys are lively, not packed: %d" % in_alley)
 	ok(in_road == 0, "%d stalls stick out into a road" % in_road)
 	for kind in ["cafe", "pho", "banh_mi_stand"]:
 		ok(city.stalls.get(kind, 0) >= 40, "plenty of %s: %d" % [kind, city.stalls.get(kind, 0)])
@@ -234,6 +254,23 @@ func _ready() -> void:
 			if city.stall_near(spot, ei).is_empty() or g.locate(spot).edge != ei:
 				unreachable += 1
 	ok(unreachable == 0, "%d stalls cannot be ordered from at the kerb" % unreachable)
+	# after ten most sellers go home, with their stalls, and come back at dawn
+	var early: Array = city.stall_spots.filter(func(s): return city._going.has(s[0]))
+	print("stalls %d, home after 22:00: %d" % [city.stall_spots.size(), early.size()])
+	ok(early.size() > city.stall_spots.size() * 0.6 and early.size() < city.stall_spots.size() * 0.9, "most sellers go home at night")
+	var marks := city.seller_marks().size()
+	city.keep_hours(1319.0, Vector2.INF, true)
+	ok(city.shut.is_empty(), "all open until 22:00")
+	var shop: Array = early.filter(func(s): return GS.MENU.has(s[2]) and g.edges[s[3]].type > 0)[0]
+	for i in 600:
+		city.keep_hours(1330.0, shop[0])
+	ok(not city.shut.has(shop[0]) and city.shut.size() > 100, "nobody vanishes in front of you")
+	city.keep_hours(1330.0, Vector2.INF, true)
+	ok(city.shut.size() == city._going.size() and city.seller_marks().size() < marks, "then they are gone, also from the map")
+	ok(city.solid.first_hit(shop[0], shop[1], Vector2(0.2, 0.2)) < 0, "and out of the way")
+	ok(city.stall_near(shop[0], shop[3]).is_empty() or city.stall_near(shop[0], shop[3])[0] != shop[0], "and sell nothing")
+	city.keep_hours(301.0, Vector2.INF, true)
+	ok(city.shut.is_empty() and city.solid.off.is_empty() and city.solid.first_hit(shop[0], shop[1], Vector2(0.2, 0.2)) >= 0, "open again at five")
 	GS.start_day()
 	ok(GS.perks.full == 0.0, "a new day starts hungry")
 	# weather: a mix of days, and water only where the ground is low
@@ -461,6 +498,69 @@ func _bikes() -> void:
 	GS.condition = was[4]
 	GS.cargo = was[5]
 
+## Wide roads must not run into each other on their way into a junction.
+func _junctions(g: RoadGraph) -> void:
+	var worst := 0.0
+	for n in g.nodes.size():
+		var arms: Array = Array(g.node_edges[n]).map(func(i): return g.edges[i]).filter(func(e): return e.type > 0 and not e.deck)
+		for a in arms:
+			for b in arms:
+				var t: float = absf((a.dir if a.a == n else -a.dir).angle_to(b.dir if b.a == n else -b.dir))
+				if a != b and t < PI * 0.5:
+					worst = maxf(worst, (b.half + a.half * cos(t)) / sin(t) - g.node_trim[n])
+	ok(worst < 5.0, "roads part soon after a junction (%.1f m)" % worst)
+
+## Renting, buying, being put out, and passing out.
+func _homes() -> void:
+	GS.reset()
+	GS.money = 10000
+	GS.start_day()
+	ok(GS.rent() == CityData.home(CityData.FIRST_HOME).rent, "you begin in a rented room")
+	for h in CityData.HOMES:
+		ok(not GS.poi(h.id).is_empty() and Vector2(h.at[0], h.at[1]).distance_to(GS.poi(h.id).stop) < 60.0, "%s stands in its own district" % h.name)
+	var far := GS.effort(1000.0)
+	GS.money = GS.deposit("hotay") - 1
+	ok(not GS.rent_home("hotay") and GS.home == CityData.FIRST_HOME, "no deposit, no room")
+	GS.money = 10000
+	ok(GS.rent_home("hotay") and GS.money == 10000 - GS.deposit("hotay") and GS.effort(1000.0) < far, "a better bed takes you further")
+	var before := GS.money
+	ok(GS.buy_home("vuon") and GS.home == "vuon" and GS.money == before - CityData.home("vuon").price and GS.rent() == 0, "bought: no more rent")
+	ok(not GS.buy_home("vuon"), "once is enough")
+	GS.rent_home("phoco")
+	GS.money = 5
+	GS.go_home()
+	GS.close_day()
+	ok(GS.home == "vuon" and GS.money == 0 and GS.day_log.note != "", "cannot pay: back to your own place")
+	GS.homes = {}
+	GS.home = "phoco"
+	GS.start_day()
+	GS.go_home()
+	GS.close_day()
+	ok(GS.home == CityData.CHEAPEST, "or to the cheapest room")
+	GS.start_day()
+	var p := GS.make_parcel("parcel", CityData.WAREHOUSES[0])
+	GS.cargo = [p]
+	GS.home_dist = 1000.0
+	GS.energy = GS.home_need() + 0.2
+	ok(not GS.should_head_home(), "still time to work")
+	GS.energy = GS.home_need()
+	ok(GS.should_head_home(), "time to turn for home")
+	GS.tire(9000.0)
+	GS.advance(0.1)
+	ok(not GS.running and GS.groggy and GS.day_log.passed_out, "out of stamina, you pass out, parcels or not")
+	GS.close_day()
+	ok(GS.day_log.failed == 1 and is_equal_approx(GS.energy, GS.GROGGY), "the parcel is lost and tomorrow is short")
+	GS.homes = {"lang": true}
+	GS.save_game()
+	GS.reset()
+	ok(GS.load_game() and GS.homes.has("lang") and GS.home == CityData.CHEAPEST and GS.groggy, "all of it is saved")
+	GS.start_day()
+	ok(is_equal_approx(GS.energy, GS.GROGGY), "you start the next day short of stamina")
+	GS.go_home()
+	GS.close_day()
+	GS.start_day()
+	ok(GS.energy == 1.0, "and a night in bed puts it right")
+
 ## The dyke is up, the rest is flat, and the flyovers can be ridden over and under.
 func _heights(g: RoadGraph, city: CityBuilder) -> void:
 	ok(is_equal_approx(Terrain.h(Vector2(245, 60)), Terrain.TALL), "the dyke road is raised")
@@ -538,6 +638,40 @@ func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
 	var gas := city.stall_spots.filter(func(s): return s[2] == "xang_le")
 	ok(gas.size() > 15, "%d petrol sellers" % gas.size())
 	print("across the river: %d homes; petrol sellers: %d" % [homes.size(), gas.size()])
+
+## The lanes on the river bank run under all three bridges, and people live there.
+func _under_bridges(g: RoadGraph, city: CityBuilder) -> void:
+	for z in [-290.0, Riverside.LONG_BIEN, 322.0]:
+		var lanes := g.streets.filter(func(e): return Riverside.here(e) and minf(e.pa.y, e.pb.y) < z - 3.0 and maxf(e.pa.y, e.pb.y) > z + 3.0 or Riverside.here(e) and (absf(e.pa.y - z) < 1.0 or absf(e.pb.y - z) < 1.0))
+		ok(lanes.size() >= 2, "%d stretches of lane under the bridge at %d" % [lanes.size(), z])
+		for e in lanes:
+			var p: Vector2 = e.at(clampf((z - e.pa.y) / e.dir.y, 1.0, e.length - 1.0))
+			ok(Riverside.room(city, p, 2.0) > 2.8 and not city.solid.overlaps(p, e.dir, Vector2(1.0, 1.0)), "%s passes under at %s, %.1f m" % [e.name, p.round(), Riverside.room(city, p, 2.0)])
+	var north := city.addresses.filter(func(a): return a.district == Riverside.DISTRICT and a.stop.y < -216.0).size()
+	var south := city.addresses.filter(func(a): return a.district == Riverside.DISTRICT and a.stop.y > 304.0).size()
+	ok(north > 30 and south > 60, "homes past the old ends: %d north, %d south" % [north, south])
+	print("riverside homes: %d north of the old quarter, %d south" % [north, south])
+
+## Dead ends stay dead, can be turned round in, and people live there.
+func _dead_ends(g: RoadGraph, city: CityBuilder) -> void:
+	var tips := range(g.nodes.size()).filter(func(n): return g.blind(n) and not Riverside.here(g.edges[g.node_edges[n][0]]) and not FarBank.here(g.edges[g.node_edges[n][0]]))
+	ok(tips.size() == 46, "%d dead ends" % tips.size())
+	var there := {}
+	for n in tips:
+		var e := g.edges[g.node_edges[n][0]]
+		there[e.name] = true
+		var on := e.dir if e.b == n else -e.dir
+		ok(city.solid.ray(g.nodes[n] - on, g.nodes[n] + on * 2.0, 0.0) < 1.0, "%s is closed at the end" % e.name)
+		ok(city.solid.push_out(g.nodes[n] - on * 2.2, 1.35)[1] == Vector2.ZERO, "room to turn round in %s" % e.name)
+	var homes := city.addresses.filter(func(a): return there.has(g.edges[a.edge].name))
+	ok(homes.size() > 150, "%d homes up dead ends" % homes.size())
+	var tight := 0
+	for e in g.streets:
+		if e.narrow():
+			for i in int(e.length): # the widest load must get through
+				tight += int(city.solid.push_out(e.at(i + 0.5), 1.0)[1] != Vector2.ZERO)
+	ok(tight == 0, "narrow lanes are clear: %d" % tight)
+	print("dead ends: %d, homes there: %d" % [tips.size(), homes.size()])
 
 ## Petrol by the bottle, and a gale.
 func _bottles_and_wind() -> void:
@@ -700,27 +834,63 @@ func _calendar() -> void:
 	money = GS.money
 	GS.deliver(GS.passenger())
 	ok(good > 40 and GS.money - money < good, "a happy passenger tips (%d, shaken %d)" % [good, GS.money - money])
-	# the late shift
+	# no closing time: the day lasts as long as your stamina
 	GS.befriend("Tuấn")
-	GS.close_day()
-	var day := GS.day
-	money = GS.money
-	GS.start_day(true)
-	ok(GS.minute == GS.NIGHT_START and GS.fee_factor() >= GS.NIGHT_PAY and GS.date() == day - 1, "the night shift pays more and belongs to the day before")
+	var ended := [0]
+	var bell := func(): ended[0] += 1
+	GS.shift_over.connect(bell)
+	GS.reset()
+	GS.friends["Tuấn"] = true
+	GS.start_day()
+	GS.advance(900.0) # 22:00
+	ok(ended[0] == 0 and GS.night and GS.fee_factor() >= GS.NIGHT_PAY, "still open at 22:00, and better paid")
 	for w in GS.offers:
+		ok(GS.offers[w].size() > 0, "%s has stock at night" % w)
 		for p in GS.offers[w]:
 			ok(p.due > GS.minute + p.direct, "feasible at night: %s" % p.name)
-	GS.minute = 1530.0
+	var hold := GS.make_parcel("parcel", CityData.WAREHOUSES[0])
+	hold.due = GS.minute + 600.0
+	GS.cargo = [hold]
+	var left: float = hold.due - GS.minute
+	money = GS.money
+	GS.advance(500.0) # 06:20
+	ok(ended[0] == 0 and GS.day == 2 and GS.minute < 420.0 and not GS.night, "the date changes under way (day %d, %s)" % [GS.day, GS.clock_text(GS.minute)])
+	ok(absf(hold.due - GS.minute - left + 500.0) < 0.01, "deadlines carry over midnight")
+	ok(GS.money == maxi(0, money - GS.rent()) and GS.day_log.rent == GS.rent(), "the rent still falls due")
+	GS.tire(GS.STAMINA_RANGE * 0.5)
+	var half := GS.energy
+	ok(half < 0.5 and half > 0.4 and GS.tired() == 0.0, "riding tires you (%.2f)" % half)
+	GS.finish_meal("pho")
+	var first := GS.energy - half
+	GS.finish_meal("pho")
+	ok(first > 0.3 and GS.energy - half - first < first, "a meal helps, the next one less")
+	GS.energy = 0.05
+	GS.perks.awake = 0.0
 	var weary := GS.tired()
 	GS.perks.awake = GS.minute + 60.0
-	ok(weary > 0.5 and GS.tired() < 0.2, "coffee keeps you awake (%.2f, %.2f)" % [weary, GS.tired()])
-	GS.perks.awake = 0.0
+	ok(weary > 0.5 and GS.tired() < weary * 0.5, "coffee keeps you steady (%.2f, %.2f)" % [weary, GS.tired()])
+	GS.cargo.clear()
+	GS.go_home()
+	ok(ended[0] == 1 and not GS.groggy, "in bed, the day is over")
 	GS.close_day()
-	ok(GS.day == day and GS.money == money, "no rent and no new day after it")
+	ok(GS.day == 2 and absf(GS.minute + GS.SLEEP - GS.wake) < 3.0 and GS.energy == 1.0, "home in the morning: up again the same day, rested")
+	_homes()
 	GS.reset()
-	ok(GS.load_game() and GS.slept_late and GS.friends.get("Tuấn", false), "friends and the short night are saved")
+	GS.day = 2
+	GS.friends["Tuấn"] = true
+	GS.wake = 900.0
+	GS.save_game()
+	GS.reset()
+	ok(GS.load_game() and GS.wake > 800.0 and GS.friends.get("Tuấn", false), "friends and the short night are saved")
 	GS.start_day()
-	ok(GS.minute == GS.LATE_START and not GS.night, "and the next day starts late")
+	ok(GS.minute > 800.0, "and the day starts late")
+	GS.minute = 1100.0
+	GS.close_day()
+	GS.start_day(true)
+	ok(GS.day == 3 and GS.minute == GS.EVENING, "or sleep in and start in the evening")
+	GS.up.stamina = 2
+	ok(GS.effort(1000.0) < 1000.0 / GS.STAMINA_RANGE * 0.75, "the stamina upgrade makes a difference")
+	GS.shift_over.disconnect(bell)
 	GS.reset()
 	GS.start_day()
 

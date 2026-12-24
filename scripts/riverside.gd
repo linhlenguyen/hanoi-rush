@@ -4,6 +4,7 @@ class_name Riverside
 ## sampans on the water. The roads are in CityData, like any others.
 
 const DISTRICT := 7
+const DYKE_ROADS := ["Trần Quang Khải", "Trần Khánh Dư"]
 const EARTH := ["a08a68", "8d7a5e", "b59b74", "7f8a78", "9aa39a", "a7785c", "6f8792"]
 const ROOF := ["8a4f35", "a0603c", "7c7f80", "94989a", "6d4a3a", "b07a4e", "5f7480"]
 const CLOTH := ["d8574a", "f0ead8", "3f78c2", "e0b04a", "7fae8a", "d98ac0", "4a4e5c"]
@@ -21,8 +22,41 @@ static func shore(z: float) -> float:
 
 static func build(b: CityBuilder) -> void:
 	_ground(b)
+	_under_bridges(b)
 	_gates(b)
 	_waterfront(b)
+
+## Piers stand on dry land here, and the old railway bridge comes ashore.
+static func _under_bridges(b: CityBuilder) -> void:
+	for e in b.graph.decks:
+		if not e.bridge:
+			continue
+		var s := 12.0
+		while e.at(s).x < shore(e.pa.y) + 3.0:
+			for side: float in [-1.0, 1.0]:
+				b.solid.add(e.at(s, 2.6 * side), e.dir, Vector2(0.8, 0.8), 4.0)
+				b._reserved.add(e.at(s, 2.6 * side), e.dir, Vector2(1.1, 1.1))
+			s += 27.0
+		s = 0.0
+		while room(b, e.at(s + 1.0)) < 2.9: # where it is too low to live
+			b._reserved.add(e.at(s + 1.0), e.dir, Vector2(1.0, e.half + 0.5))
+			s += 2.0
+	var steel := Color("6e5a4e")
+	b.landmark(Vector2(275.5, LONG_BIEN), 6.6, Vector3(19, 0.7, 7), Vector2.DOWN, steel)
+	b.landmark(Vector2(267.5, LONG_BIEN), 3.0, Vector3(3, 6.6, 7), Vector2.DOWN, Color("9b927f"))
+	for x: float in [267.5, 285.0, 323.0]:
+		b.solid.add(Vector2(x, LONG_BIEN), Vector2.RIGHT, Vector2(1.6, 3.6), 6.0)
+		b._reserved.add(Vector2(x, LONG_BIEN), Vector2.RIGHT, Vector2(1.8, 3.8))
+
+const LONG_BIEN := -232.0
+## How high something at p may be before it touches a bridge.
+static func room(b: CityBuilder, p: Vector2, margin := 0.0) -> float:
+	if absf(p.y - LONG_BIEN) < 3.8 + margin and p.x > 266.0:
+		return 6.2 - Terrain.h(p)
+	for e in b.graph.decks:
+		if e.bridge and absf(p.y - e.pa.y) < e.half + 0.5 + margin and p.x > e.pa.x - 2.0:
+			return e.lift(maxf(0.0, p.x - e.pa.x - margin)) - 1.3 - Terrain.h(p)
+	return 99.0
 
 static func _ground(b: CityBuilder) -> void:
 	var k := MeshKit.new()
@@ -87,7 +121,7 @@ static func gate_road(g: RoadGraph, n: int) -> RoadGraph.Edge:
 	var lane := false
 	var road: RoadGraph.Edge = null
 	for ei in g.node_edges[n]:
-		if g.edges[ei].name == "Trần Quang Khải":
+		if g.edges[ei].name in DYKE_ROADS:
 			road = g.edges[ei]
 		elif here(g.edges[ei]):
 			lane = true
@@ -104,7 +138,7 @@ static func frontage(b: CityBuilder, e: RoadGraph.Edge, side: int) -> void:
 		for depth: float in [b.rng.randf_range(5.0, 7.5), 4.0, 2.8]:
 			var set_back := b.rng.randf_range(0.0, 0.35)
 			var c := e.at(s + w * 0.5, (line + set_back + depth * 0.5) * side)
-			if c.x + 2.0 > shore(c.y) or b._reserved.overlaps(c, e.dir, Vector2(w * 0.5 - 0.03, depth * 0.5 - 0.03)):
+			if c.x + 2.0 > shore(c.y) or room(b, c, 3.0) < 2.9 or b._reserved.overlaps(c, e.dir, Vector2(w * 0.5 - 0.03, depth * 0.5 - 0.03)):
 				continue
 			shack(b, c, out, w, depth)
 			var key := e.name + str(side)
@@ -123,8 +157,9 @@ static func frontage(b: CityBuilder, e: RoadGraph.Edge, side: int) -> void:
 static func shack(b: CityBuilder, c: Vector2, out: Vector2, w: float, depth: float) -> void:
 	var rng := b.rng
 	var along := out.orthogonal()
-	var storeys := 2 if rng.randf() < 0.3 else 1
-	var hh := rng.randf_range(2.4, 2.9) + (2.4 if storeys == 2 else 0.0)
+	var head := room(b, c, maxf(w, depth) * 0.5)
+	var storeys := 2 if rng.randf() < 0.3 and head > 7.0 else 1
+	var hh := minf(rng.randf_range(2.4, 2.9) + (2.4 if storeys == 2 else 0.0), head - 0.8)
 	b._reserved.add(c, along, Vector2(w * 0.5, depth * 0.5))
 	b.solid.add(c, along, Vector2(w * 0.5, depth * 0.5), hh)
 	CityBuilder.Batch.level = b._level(c + out * depth * 0.5, c, out, w, depth)
@@ -144,7 +179,7 @@ static func shack(b: CityBuilder, c: Vector2, out: Vector2, w: float, depth: flo
 			b.block(front + out * 0.68 + along * w * (i - 1.5) * 0.28, 2.8, Vector3(0.06, 0.5, 0.06), out, Color("7d6242"))
 			if rng.randf() < 0.5:
 				b.block(front + out * 0.72 + along * w * (i - 1.5) * 0.26, 2.72, Vector3(0.42, 0.55, 0.04), out, b._pick(CLOTH))
-	if rng.randf() < 0.25: # aerial on a bamboo pole
+	if rng.randf() < 0.25 and head > 9.0: # aerial on a bamboo pole
 		b.block(c + along * w * 0.3, hh + 1.3, Vector3(0.07, 2.6, 0.07), out, Color("a68f58"))
 		b.block(c + along * w * 0.3, hh + 2.4, Vector3(1.0, 0.05, 0.05), out, Color("b9bcc2"))
 		b.block(c + along * w * 0.3, hh + 2.15, Vector3(0.7, 0.05, 0.05), out, Color("b9bcc2"))
@@ -184,13 +219,15 @@ static func _washing(b: CityBuilder, e: RoadGraph.Edge, s: float) -> void:
 ## Shacks, plots and heaps in the ground between the lanes.
 static func infill(b: CityBuilder) -> void:
 	var rng := b.rng
-	for gz in range(-212, 292, 7):
+	for gz in range(-360, 556, 7):
 		for gx in range(258, 356, 7):
 			var p := Vector2(gx + rng.randf_range(-1.2, 1.2), gz + rng.randf_range(-1.2, 1.2))
 			var edge := shore(p.y)
 			if CityData.district_of(p) != DISTRICT or p.x > edge - 4.5:
 				continue
 			var e := b.graph.edges[b.graph.locate(p).edge]
+			if room(b, p, 3.0) < 2.9:
+				continue
 			var half := Vector2(rng.randf_range(1.8, 2.8), rng.randf_range(1.8, 2.8))
 			if b._reserved.overlaps(p, e.dir, half + Vector2(0.2, 0.2)):
 				half = Vector2(1.2, 1.2)
@@ -224,9 +261,12 @@ static func _yard(b: CityBuilder, p: Vector2, dir: Vector2, half: Vector2) -> vo
 ## Stilt houses along the shore, then rafts and sampans further out.
 static func _waterfront(b: CityBuilder) -> void:
 	var rng := b.rng
-	var z := -205.0
-	while z < 285.0:
+	var z := -330.0
+	while z < 535.0:
 		var x := shore(z)
+		if room(b, Vector2(x, z), 4.0) < 9.0: # the next pier stands there
+			z += 3.0
+			continue
 		if rng.randf() < 0.62:
 			var w := rng.randf_range(3.4, 5.0)
 			_on_water(b, Vector2(x + 4.2, z), w, 4.6, 0.55, true)
@@ -234,9 +274,11 @@ static func _waterfront(b: CityBuilder) -> void:
 		else:
 			_boat(b, Vector2(x + 7.0, z + 2.0))
 			z += rng.randf_range(6.0, 9.0)
-	for i in 26:
-		var at := Vector2(0, rng.randf_range(-195.0, 285.0))
+	for i in 48:
+		var at := Vector2(0, rng.randf_range(-320.0, 530.0))
 		at.x = shore(at.y) + rng.randf_range(17.0, 40.0)
+		if room(b, at, 4.0) < 9.0:
+			continue
 		if i % 2 == 0:
 			_on_water(b, at, rng.randf_range(4.0, 6.0), rng.randf_range(4.0, 5.5), -0.1, false)
 		else:

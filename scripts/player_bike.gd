@@ -314,6 +314,7 @@ func step(dt: float) -> void:
 	var moved := pos.distance_to(before)
 	odometer += moved
 	GS.burn(moved)
+	GS.tire(moved)
 	GS.day_log.metres += moved
 	_lean = lerpf(_lean, clampf(_steer * v * 0.055, -0.62, 0.62), 1.0 - exp(-9.0 * dt))
 	_spin += v * dt / 0.3

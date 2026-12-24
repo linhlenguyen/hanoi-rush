@@ -1,7 +1,7 @@
 class_name Mates extends Node3D
 ## Other riders. Help one who has broken down and they owe you: they pass on
-## where the police are, and may turn up when you are out of fuel or barely
-## rolling. Late at night, street racers come through too.
+## where the police are, and may turn up when the tank is empty or the bike has
+## broken down completely. Late at night, street racers come through too.
 
 const WANTED := 2                  ## how many are stuck somewhere near
 const REACH := 3.8
@@ -19,8 +19,7 @@ const COMES_ANYWAY := 0.35         ## and when nobody does, but you have friends
 const CALL_AFTER := 6.0            ## seconds in trouble before you ring round
 const CALL_AGAIN := 55.0
 const LEND_FUEL := 0.25
-const LEND_FIX := [0.2, 0.45]      ## how much they put right, and up to where
-const BROKEN := 0.2                ## bike health that counts as broken down
+const LEND_FIX := 0.2            ## bike health they get you back to
 const RACE_FROM := 1380.0          ## 23:00
 
 class Stuck:
@@ -46,7 +45,7 @@ var _path_wait := 0.0
 var _wait := 0.0
 var _look_out := 0.0
 var _race := 40.0
-var _hinted := false
+var _from := 1.0                   ## how far off they started
 var _going := false                ## the friend has finished and is off
 var rng := RandomNumberGenerator.new()
 
@@ -69,11 +68,14 @@ func clear() -> void:
 	_ask = 0.0
 	_wait = 0.0
 	_race = 40.0
-	_hinted = false
 
 func new_day() -> void:
 	clear()
 	rng.seed = hash("mates%d%s" % [GS.day, GS.night])
+
+func new_date() -> void:
+	for s in stuck:
+		s.until -= GS.DAY
 
 func step(dt: float) -> void:
 	_wait -= dt
@@ -168,10 +170,42 @@ func _tip_off() -> void:
 			return
 
 # ---------------------------------------------------------------- being helped
+## Friends come only when a bar is empty, not when it is low.
 func need() -> String:
-	if GS.fuel <= 0.0 and player.pushing:
+	if GS.fuel <= 0.0:
 		return "fuel"
-	return "bike" if GS.condition < BROKEN else ""
+	return "bike" if GS.condition <= 0.001 else ""
+
+## Beside you and ready to help.
+func ready_to_help() -> bool:
+	return saviour != null and not _going and need() != "" and saviour.pos.distance_to(player.pos) < 4.5
+
+func ask_help() -> String:
+	var flat := GS.fuel <= 0.0
+	var worn := GS.condition <= 0.001
+	var what := ("swap your battery" if GS.electric() else "fill your tank") + " +%d%%" % roundi(LEND_FUEL * 100.0) if flat else ""
+	if worn:
+		what += (" and " if flat else "") + "fix your bike +%d%%" % roundi(LEND_FIX * 100.0)
+	return "[F] Let %s %s" % [saviour_name, what]
+
+## For the phone: {} unless you are stuck. Whether anyone is coming, and how far off they are.
+func status() -> Dictionary:
+	var what := need()
+	if what == "" or _going:
+		return {}
+	var title := ("Battery flat" if GS.electric() else "Out of fuel") if what == "fuel" else "Broken down"
+	if saviour != null:
+		var d := saviour.pos.distance_to(player.pos)
+		if game.busy():
+			return {"bad": false, "icon": "mate", "title": "%s is helping" % saviour_name, "text": "Hold on, nearly done.", "bar": -1.0}
+		if ready_to_help():
+			return {"bad": false, "icon": "mate", "title": "%s is here" % saviour_name, "text": "Stop and press F to let them help.", "bar": -1.0}
+		return {"bad": false, "icon": "mate", "title": "%s is coming" % saviour_name, "text": "%d m away. Wait here, they will find you." % maxi(5, roundi(d / 5.0) * 5), "bar": clampf(1.0 - d / maxf(1.0, _from), 0.0, 1.0)}
+	if GS.friends.is_empty():
+		return {"bad": true, "icon": "help", "title": title, "text": "No friends to call. Help stuck riders and they will help you.", "bar": -1.0}
+	if _ask > 0.0:
+		return {"bad": true, "icon": "help", "title": title, "text": "No friend is free. Calling again in %d s." % ceili(_ask), "bar": 1.0 - _ask / CALL_AGAIN}
+	return {"bad": true, "icon": "help", "title": title, "text": "Calling your friends...", "bar": minf(1.0, _since / CALL_AFTER)}
 
 func _call_for_help(dt: float) -> void:
 	_ask = maxf(0.0, _ask - dt)
@@ -187,14 +221,10 @@ func _call_for_help(dt: float) -> void:
 		return
 	_ask = CALL_AGAIN
 	if GS.friends.is_empty():
-		if not _hinted:
-			_hinted = true
-			GS.toast.emit("Nobody to call. Riders you help will remember it", GS.INFO)
 		return
 	var owing := GS.friends.keys().filter(func(n): return GS.friends[n])
 	var odds := COMES_IF_OWED if owing.size() else COMES_ANYWAY
 	if rng.randf() > odds:
-		GS.toast.emit("You ring round: nobody can come right now", GS.INFO)
 		return
 	var pool: Array = owing if owing.size() else GS.friends.keys()
 	come(pool[rng.randi() % pool.size()])
@@ -211,6 +241,8 @@ func come(who: String) -> void:
 	_going = false
 	saviour = _rider("mate_%d" % (maxi(0, NAMES.find(who)) % 4), from)
 	_path_wait = 0.0
+	_from = from.distance_to(player.pos)
+	Sfx.play("ding")
 	GS.toast.emit("%s heard you're stuck and is on the way" % who, GS.GOOD)
 
 func _rider(mesh: String, at: Vector2) -> Trouble.Hunter:
@@ -256,20 +288,28 @@ func _arrive(dt: float) -> void:
 					h.path.remove_at(0)
 			trouble._follow_path(h, dt, 13.0)
 		_show(h, clampf((d - 4.0) * 0.3, 0.0, 1.8))
-	elif not game.busy() and trouble.stopped <= 0.0 and player.down <= 0.0:
-		var what := need()
+	elif not h.called: # pulled up beside you: they say so once, then wait for F
+		h.called = true
 		trouble.shout(h, HERE[rng.randi() % HERE.size()], Color("ffd98a"))
-		game.start_task("%s is helping you out" % saviour_name, 2.6, 4.0, func():
-			if what == "fuel":
-				GS.fuel = maxf(GS.fuel, LEND_FUEL)
-				GS.toast.emit("%s gave you %s" % [saviour_name, "a spare battery" if GS.electric() else "some fuel"], GS.GOOD)
-			else:
-				GS.condition = maxf(GS.condition, minf(LEND_FIX[1], GS.condition + LEND_FIX[0]))
-				GS.toast.emit("%s patched up your bike: now %d%%" % [saviour_name, roundi(GS.condition * 100.0)], GS.GOOD)
-			if GS.friends.has(saviour_name):
-				GS.friends[saviour_name] = false
-			Sfx.play("rank", -6.0)
-			_leave())
+		Sfx.play("bell", -6.0)
+
+## F, with a friend beside you.
+func accept_help() -> void:
+	var flat := GS.fuel <= 0.0
+	var worn := GS.condition <= 0.001
+	Sfx.play("load")
+	game.start_task("%s is %s" % [saviour_name, ("swapping your battery" if GS.electric() else "filling your tank") if flat else "fixing your bike"], 2.6, 4.0, func():
+		if flat:
+			GS.fuel = maxf(GS.fuel, LEND_FUEL)
+			GS.toast.emit("%s gave you %s: +%d%%" % [saviour_name, "a spare battery" if GS.electric() else "fuel", roundi(LEND_FUEL * 100.0)], GS.GOOD)
+		if worn:
+			GS.condition = maxf(GS.condition, LEND_FIX)
+			GS.toast.emit("%s fixed your bike: now %d%%" % [saviour_name, roundi(GS.condition * 100.0)], GS.GOOD)
+		if GS.friends.get(saviour_name, false):
+			GS.friends[saviour_name] = false
+			GS.toast.emit("You and %s are even now" % saviour_name, GS.INFO)
+		Sfx.play("rank", -6.0)
+		_leave())
 
 func _leave() -> void:
 	_going = true

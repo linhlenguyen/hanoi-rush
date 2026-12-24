@@ -3,7 +3,7 @@ class_name Glyphs
 ## files. One letter per pixel, see PAL. Used on shop signs, maps and the HUD.
 
 const PAL := {"K": "23262e", "W": "f6f3ea", "w": "c3cad4", "g": "8a8f9c", "R": "d8432e", "r": "8f2a22", "O": "f08a3c", "Y": "ffd35c", "y": "c08a24",
-	"G": "3fb062", "d": "23703f", "B": "4a8fd8", "b": "274f8a", "C": "8fd8ee", "N": "8a5a34", "n": "cf9d62", "P": "f08ab0", "V": "9a6fc0"}
+	"G": "3fb062", "d": "23703f", "B": "4a8fd8", "b": "274f8a", "C": "8fd8ee", "N": "8a5a34", "n": "cf9d62", "s": "f5c890", "P": "f08ab0", "V": "9a6fc0"}
 
 const ART := {
 	# food and drink
@@ -14,6 +14,7 @@ const ART := {
 	"beer": [".wwwww...", "wwwwwww..", "yYYwYYww.", "yYYYYYy.y", "yYyYyYy.y", "yYyYyYy.y", "yYyYyYyy.", "yYYYYYy..", "yyyyyyy.."],
 	"bread": [".........", ".....yyy.", "...yyYyyN", "..yyYyyyN", ".yGRGyyN.", "yGRGyyN..", "yyyyyN...", ".NNNN....", "........."],
 	"grill": [".........", "gNNrNNrNg", ".........", "grNNrNNrg", ".........", ".R.O.R.O.", "KKKKKKKKK", ".K.....K.", ".K.....K."],
+	"buncha": [".........", ".WW..NN..", "WWWWNrrN.", "WwWWNNrNG", "WWwNNNNGG", "BBBBBBBBB", "BWBWBWBWB", ".BBBBBBB.", "..BBBBB.."], # noodles, grilled patties and herbs
 	"steamer": ["..g..g...", "...g..g..", "nnnnnnnnn", "NnNnNnNnN", "nnnnnnnnn", "NnNnNnNnN", "nnnnnnnnn", "ggggggggg", ".ggggggg."],
 	"fish": [".........", ".........", "..BBB...B", ".BBBBB.BB", "BKBbBBBB.", "BBBbBBBB.", ".BBBBB.BB", "..BBB...B", "........."],
 	"shrimp": ["..OOOO...", ".OKOOOO..", ".OO..OOO.", "......OO.", ".....OOO.", "..OOOOO..", ".OO.OO...", "O.O......", "........."],
@@ -54,10 +55,13 @@ const ART := {
 	"keys": [".........", "wwwwwwwww", "wKwKwKwKw", "wwwwwwwww", "wwKwKwKww", "wwwwwwwww", "wwKKKKKww", "wwwwwwwww", "........."],
 	"speaker": ["....W....", "...WW..C.", "WWWWW.C.C", "WWWWW..CC", "WWWWW..CC", "WWWWW..CC", "WWWWW.C.C", "...WW..C.", "....W...."],
 	"silent": ["....w....", "...ww....", "wwwww.R.R", "wwwww.R.R", "wwwww..R.", "wwwww.R.R", "wwwww.R.R", "...ww....", "....w...."],
+	"house": ["....w....", "...www...", "..wwwww..", ".wwwwwww.", "wwwwwwwww", ".wwwwwww.", ".ww...ww.", ".ww...ww.", ".ww...ww."],
 	"door": ["NNNNNN...", "NnnnnN...", "NnnnnN.Y.", "NnnnnN.YY", "NnnYnYYYY", "NnnnnN.YY", "NnnnnN.Y.", "NnnnnN...", "NNNNNN..."],
 	"radio": ["......g..", ".....g...", "....g....", "NNNNNNNNN", "NKKKNYYYN", "NKgKNNNNN", "NKKKNRNRN", "NNNNNNNNN", "........."],
 	# people on the road, and days to remember
 	"person": ["...KKK...", "..KnnnK..", "...nnn...", "..CCCCC..", ".CCCCCCC.", ".CCCCCCC.", ".n.CCC.n.", "...K.K...", "...K.K..."],
+	"mark": ["..K......", "..KRRRR..", "..KRRRRRR", "..KRRRRR.", "..KRRR...", "..K......", "..K......", "..K......", ".KKK....."],   # a spot of your own choosing
+	"face": ["..NNNNN..", ".NNNNNNN.", "NNsssssNN", "NsssssssN", "NsKsssKsN", ".sssssss.", ".sRsssRs.", "..sRRRs..", "...sss..."], # someone who wants a ride
 	"help": [".........", "....R....", "...RRR...", "...RWR...", "..RRWRR..", "..RRWRR..", ".RRRRRRR.", ".RRRWRRR.", "RRRRRRRRR"],
 	"mate": [".........", ".RR...RR.", "RRRR.RRRR", "RRRRRRRRR", "RRRRRRRRR", ".RRRRRRR.", "..RRRRR..", "...RRR...", "....R...."],
 	"ball": ["..WWWWW..", ".WWKKKWW.", "WWWKKKWWW", "KWWWKWWWK", "KKWWWWWKK", "KWWWWWWWK", "WWKKWKKWW", ".WKKWKKW.", "..WWWWW.."],
@@ -77,15 +81,15 @@ const ART := {
 }
 
 ## What a sign says -> what is sold there. The first match wins.
-const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "grill"], ["BÚN", "bowl"], ["CƠM", "bowl"], ["CHÁO", "bowl"], ["CÀ PHÊ", "cup"], ["NÂU ĐÁ", "cup"], ["BIA", "beer"], ["RƯỢU", "wine"],
+const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "buncha"], ["BÚN", "bowl"], ["CƠM", "bowl"], ["CHÁO", "bowl"], ["CÀ PHÊ", "cup"], ["NÂU ĐÁ", "cup"], ["BIA", "beer"], ["RƯỢU", "wine"],
 	["TRÀ SỮA", "milktea"], ["NƯỚC MÍA", "milktea"], ["TRÀ", "glass"], ["BÁNH MÌ", "bread"], ["BÁNH CUỐN", "steamer"], ["XÔI", "steamer"], ["CHÈ", "icecream"], ["KEM", "icecream"],
 	["CHẢ CÁ", "fish"], ["BÁNH TÔM", "shrimp"], ["ỐC", "snail"], ["LẨU", "grill"], ["NEM", "grill"], ["TẠP HÓA", "basket"], ["SỬA XE", "wrench"], ["VÁ XĂM", "wrench"], ["BƠM VÁ", "wrench"], ["CẮT TÓC", "scissors"],
 	["NHÀ THUỐC", "cross"], ["THUỐC NAM", "leaf"], ["NHA KHOA", "tooth"], ["KHÁCH SẠN", "bed"], ["QUẦN ÁO", "shirt"], ["GIẶT", "shirt"], ["GIÀY", "shoe"], ["VÀNG", "ring"],
 	["ĐIỆN THOẠI", "phone"], ["LAPTOP", "laptop"], ["NET", "laptop"], ["VĂN PHÒNG", "book"], ["SÁCH", "book"], ["HOA", "flower"], ["KARAOKE", "mic"], ["PHOTOCOPY", "printer"],
 	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["GA ", ""]]
 ## Sellers you can order from, and the places that keep a rider going.
-const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "grill", "tra_da": "glass", "sua_xe": "patch", "xang_le": "jerry"}
-const PLACE := {"warehouse": "box", "garage": "wrench", "fuel": "pump"}
+const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "buncha", "tra_da": "glass", "sua_xe": "patch", "xang_le": "jerry"}
+const PLACE := {"warehouse": "box", "garage": "wrench", "fuel": "pump", "fare": "face", "mark": "mark", "home": "house"}
 
 static var _made := {}
 
@@ -112,6 +116,24 @@ static func trade(sign_text: String) -> String:
 
 static func sky(kind: String, minute: float) -> String:
 	return "moon" if kind == "sunny" and (minute > 1110.0 or minute < 330.0) else kind
+
+## The same with a thin outline and nothing behind it, to stand on its own over streets and maps.
+static func bare(ci: CanvasItem, id: String, p: Vector2, line := Color(0, 0, 0, 0.75)) -> void:
+	var t := tex(id)
+	for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		ci.draw_texture_rect(shape(id), Rect2(p.floor() + d, t.get_size()), false, line)
+	ci.draw_texture_rect(t, Rect2(p.floor(), t.get_size()), false)
+
+## Its outline filled with white, to be tinted.
+static var _shapes := {}
+static func shape(id: String) -> ImageTexture:
+	if not _shapes.has(id):
+		var img := tex(id).get_image()
+		for y in img.get_height():
+			for x in img.get_width():
+				img.set_pixel(x, y, Color(1, 1, 1, img.get_pixel(x, y).a))
+		_shapes[id] = ImageTexture.create_from_image(img)
+	return _shapes[id]
 
 ## Draws one at a whole number of times its size.
 static func put(ci: CanvasItem, id: String, p: Vector2, times := 1) -> void:

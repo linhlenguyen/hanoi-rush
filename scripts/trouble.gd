@@ -14,6 +14,7 @@ const RIDER_SPEED := 12.0
 const WALKER_SPEED := 5.2
 const CATCH := 2.6               ## this close, and they have you
 const POSTS_ON_ROADS := 9        ## officers away from junctions, on top of RoadGraph.CHECKPOINTS
+const AT_NIGHT := [3, 1]         ## how many are left after 21:00: at junctions, and along the roads
 const BLOCK_NAG := 6.0           ## seconds of holding people up before they shout
 const BLOCK_CALL := 13.0         ## and before somebody fetches the police
 const YELLS := ["Đi đứng kiểu gì thế!", "Mắt để đâu đấy?", "Ê! Nhìn đường đi!", "Trời ơi là trời!", "Mù à?!", "Có biết đi xe không?", "Ối giời ơi!", "Đi ẩu thế!", "Vội đi đâu đấy?!", "Ơ hay nhỉ!"]
@@ -95,20 +96,30 @@ func clear() -> void:
 	_trail = PackedVector2Array([player.pos])
 	_trail_from = 0
 
+var _few := false
+
+## Changes the guard after dark and at dawn, when nobody is looking.
+func _change_guard() -> void:
+	if GS.night != _few and hunted() == null and stopped <= 0.0 and spotted().is_empty():
+		new_day()
+
 ## Puts the day's officers out: at the marked junctions, and here and there along the roads.
 func new_day() -> void:
 	clear()
 	rng.seed = hash("police%d%s" % [GS.day, GS.night])
-	var few := GS.night             # fewer of them on the late shift
+	var few := GS.night             # fewer of them after dark
+	_few = few
+	graph.manned.clear()
 	for n in graph.police:
-		if few and rng.randf() < 0.5:
-			continue
+		if few and graph.manned.size() >= AT_NIGHT[0]:
+			break
+		graph.manned[n] = true
 		var e := graph.edges[graph.node_edges[n][0]]
 		var out := e.dir if e.a == n else -e.dir
 		var side := Vector2(-out.y, out.x)
 		_post(graph.nodes[n] + (out + side).normalized() * (graph.node_trim[n] * 1.25), -(out + side).normalized())
 	var tries := 300
-	var left := POSTS_ON_ROADS / 2 if few else POSTS_ON_ROADS
+	var left: int = AT_NIGHT[1] if few else POSTS_ON_ROADS
 	while left > 0 and tries > 0:
 		tries -= 1
 		var e := graph.edges[rng.randi() % graph.edges.size()]
@@ -159,6 +170,8 @@ func _place(h: Hunter) -> void:
 # ---------------------------------------------------------------- each tick
 func step(dt: float) -> void:
 	_tick += 1
+	if _tick % 60 == 0:
+		_change_guard()
 	_calm = maxf(0.0, _calm - dt)
 	_bump = maxf(0.0, _bump - dt)
 	_nudge = maxf(0.0, _nudge - dt)
@@ -170,7 +183,7 @@ func step(dt: float) -> void:
 			_trail_from += 60
 	for i in range(shouts.size() - 1, -1, -1):
 		shouts[i][2] += dt
-		if shouts[i][2] > 2.4:
+		if shouts[i][2] > reading(shouts[i][1]):
 			shouts.remove_at(i)
 	if stopped > 0.0:
 		_at_roadside(dt)
@@ -205,6 +218,10 @@ func spotted() -> Array[Hunter]:
 		if h.state == HUNT or h.tipped or h.pos.distance_to(player.pos) < GS.spot_range():
 			out.append(h)
 	return out
+
+## Seconds a line stays up, by its length.
+static func reading(line: String) -> float:
+	return maxf(2.4, 1.1 + line.length() * 0.06)
 
 func shout(who: Object, line: String, col := Color("ffe9c4")) -> void:
 	for s in shouts:
@@ -473,6 +490,7 @@ func _walkers() -> void:
 			traffic._dodge(w, player.pos)
 			continue
 		w.hop = (player.vel.normalized() + away).normalized() * minf(2.4, 0.8 + v * 0.15)
+		w.aside = Vector2.ZERO
 		w.fallen = 2.2
 		player.vel *= 0.6
 		Sfx.play("bump")
@@ -502,6 +520,8 @@ func enrage(who: Object) -> void:
 func _chase_angrily(h: Hunter, dt: float) -> bool:
 	h.wait -= dt
 	if h.wait > 0.0:
+		if h.who is Traffic.Walker and h.who.fallen > 0.0: # still sliding along the road
+			h.pos = h.who.pos
 		return true
 	h.time += dt
 	var afoot := h.who is Traffic.Walker

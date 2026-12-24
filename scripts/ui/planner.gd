@@ -9,6 +9,9 @@ var map := MapView.new()
 var plan := []                ## GS.simulate result
 var hover = null              ## parcel under the mouse
 var spot = null               ## the one whose dot on the map is under the mouse
+var caller: Fares.Waiting = null   ## or the person waiting for a ride
+var chosen: Fares.Waiting = null   ## whose job card stays open
+var _trip := []                     ## [who, way to them, their ride]
 var _shown_spot = null
 var loaded := 0
 var drag := -1
@@ -23,6 +26,7 @@ func open(id: String) -> void:
 	wid = id
 	loaded = 0
 	_scroll = 0
+	chosen = game.fares.booked
 	show()
 	replan()
 	_take_notes()
@@ -120,7 +124,44 @@ func _dot_under(m: Vector2):
 		if d < least and map.shows(p.stop):
 			least = d
 			best = p
+	caller = null
+	for w in game.fares.people:
+		var d := map.to_map(w.spot.stop).distance_to(m)
+		if d < least and map.shows(w.spot.stop):
+			least = d
+			best = null
+			caller = w
+	for p in GS.city.pois: # a shop icon in front
+		if (best != null or caller != null) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) < least:
+			best = null
+			caller = null
 	return best
+
+## What a click on a parcel's dot does: [words for it, whether it can be done, the deed].
+func _dot_click(p: Dictionary) -> Array:
+	if not GS.cargo.any(func(q): return is_same(q, p)):
+		return ["click to load", true, take.bind(p)] if GS.can_load(p) else ["no room for it", false, take.bind(p)]
+	if wid != "" and p.from == wid and p.kind != "fare":
+		return ["click to take it off", true, give_back.bind(p)]
+	var at := GS.route.find_custom(func(s): return s.has("pkg") and s.pkg == p.id)
+	if at <= 0:
+		return ["next stop", true, func(): pass]
+	return ["click to go there next", true, func(): GS.move_stop(at, 0); replan()]
+
+## A click on a face opens their card, a click anywhere else on the map closes it.
+func _choose(w: Fares.Waiting) -> void:
+	chosen = w
+	Sfx.play("click")
+	queue_redraw()
+
+func _fetch(w: Fares.Waiting) -> void:
+	if game.fares.is_booked(w):
+		GS.toggle_poi(game.fares._stop_of(w).poi)
+	elif GS.passenger().is_empty():
+		game.fares.book(w)
+	else:
+		Sfx.play("deny")
+	replan()
 
 func _due_col(p: Dictionary, eta: float) -> Color:
 	var spare: float = p.due - eta
@@ -137,8 +178,8 @@ func _draw() -> void:
 	var purse := GS.cash(GS.money)
 	text_right(Vector2(size.x - 8, 3), purse, GOLD if GS.money >= 0 else RED)
 	Glyphs.put(self, "coin", Vector2(size.x - 21 - width(purse), 6))
-	text_right(Vector2(size.x - 30 - width(purse), 3), "%s %d  %s" % ["Night" if GS.night else "Day", GS.date(), GS.clock_text(GS.minute)], TEXT)
-	Glyphs.put(self, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(size.x - 47 - width(purse) - width("%s %d  %s" % ["Night" if GS.night else "Day", GS.date(), GS.clock_text(GS.minute)]), 4))
+	text_right(Vector2(size.x - 30 - width(purse), 3), "Day %d  %s" % [GS.day, GS.clock_text(GS.minute)], TEXT)
+	Glyphs.put(self, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(size.x - 47 - width(purse) - width("Day %d  %s" % [GS.day, GS.clock_text(GS.minute)]), 4))
 	_draw_left(Rect2(6, 22, LEFT, size.y - 28))
 	_draw_map(_map_rect())
 	_draw_route(Rect2(size.x - RIGHT - 6, 22, RIGHT, size.y - 28))
@@ -227,6 +268,13 @@ func _draw_map(r: Rect2) -> void:
 			var c := map.to_map(p.stop).floor()
 			draw_rect(Rect2(c - Vector2(2, 2), Vector2(5, 5)), INK)
 			draw_rect(Rect2(c - Vector2(1, 1), Vector2(3, 3)), Color(GS.KINDS[p.kind].col))
+	if chosen != null and not chosen in game.fares.people:
+		chosen = null
+	var who := caller if caller != null else chosen
+	if chosen != null:
+		hit(r, _choose.bind(null))
+	if who != null:
+		_draw_trip(who)
 	map.sellers(self)
 	map.calls(self, game)
 	for p in GS.city.pois:
@@ -244,30 +292,97 @@ func _draw_map(r: Rect2) -> void:
 		if s.has("pkg"):
 			badge(c, str(i + 1), CityData.DISTRICT_COLORS[GS.parcel(s.pkg).district])
 			hit(Rect2(c - Vector2(7, 7), Vector2(14, 14)), func(): GS.move_stop(GS.route.find(s), 0); replan())
+	if GS.route.has(GS.MARK):
+		map._pin(self, GS.poi("mark").stop, "mark")
 	if map.shows(game.player.pos):
 		map.player(self, game.player.pos, game.player.heading)
-	if hover != null and map.shows(hover.stop):
+	if spot != null: # last, so that it wins the click from whatever lies under it
+		hit(Rect2(map.to_map(spot.stop) - Vector2(8, 8), Vector2(16, 16)), _dot_click(spot)[2])
+	if caller != null:
+		var c := map.to_map(caller.spot.stop).floor()
+		hit(Rect2(c - Vector2(8, 8), Vector2(16, 16)), _choose.bind(caller))
+	if who != null:
+		_job_card(r, who)
+	elif hover != null and map.shows(hover.stop):
 		var c := map.to_map(hover.stop).floor()
 		draw_rect(Rect2(c - Vector2(9, 9), Vector2(19, 19)), GOLD if spot != null else Color.WHITE, false, 2.0 if spot != null else 1.0)
 		var label: String = ("%s  %s  " % [hover.name, GS.cash(hover.fee)] if spot != null else "") + hover.label + ("  (%s)" % GS.KINDS[hover.kind].rule if GS.KINDS[hover.kind].has("rule") else "")
-		var tx := clampf(c.x - width(label) * 0.5, r.position.x + 2, r.end.x - width(label) - 4)
-		var ty := c.y + 11 if c.y < r.end.y - 28 else c.y - 26
-		draw_rect(Rect2(tx - 2, ty, width(label) + 4, 14), INK)
-		text(Vector2(tx, ty), label, TEXT)
+		var act := _dot_click(spot) if spot != null else ["", true]
+		_map_label(r, c, label, act[0], act[1])
 	else:
 		for p in GS.city.pois:
 			if Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
-				var tip: String = p.name + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
+				var tip: String = ("Home: " if p.id == GS.home else "To let: " if p.kind == "home" else "") + p.name + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
 				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
 				text(r.position + Vector2(6, 3), tip, TEXT)
 	_draw_notes(Rect2(r.position.x, r.end.y + 2, r.size.x, _notes.size() * 14.0 + 18.0))
 
-## Weather, trains and events, in a panel of their own below the map: [text, colour].
+## Where a passenger stands, where they are going, and the way there.
+func _draw_trip(w: Fares.Waiting) -> void:
+	if _trip.is_empty() or _trip[0] != w:
+		var g := GS.graph
+		var there := g.explore(game.player_loc(), GS.minute, GS.pace(), GS.live_traffic())
+		var ride := g.explore({"edge": w.spot.edge, "s": w.spot.s}, GS.minute, GS.pace(), GS.live_traffic())
+		_trip = [w, g.path_to(there, w.spot), g.path_to(ride, w.to)]
+	map.path(self, _trip[2].points, INK, 5.0)
+	map.path(self, _trip[2].points, RIDE_COL, 3.0)
+	for i in 2:
+		var p: Vector2 = [w.spot.stop, w.to.stop][i]
+		if map.shows(p):
+			var c := map.to_map(p).floor()
+			if i == 0:
+				draw_rect(Rect2(c - Vector2(9, 9), Vector2(19, 19)), GOLD, false, 2.0)
+			else: # a flag where they get off
+				draw_rect(Rect2(c - Vector2(1, 12), Vector2(3, 14)), INK)
+				draw_rect(Rect2(c - Vector2(0, 11), Vector2(1, 12)), Color.WHITE)
+				draw_rect(Rect2(c + Vector2(1, -12), Vector2(10, 8)), INK)
+				draw_rect(Rect2(c + Vector2(1, -11), Vector2(9, 6)), RIDE_COL)
+
+const RIDE_COL := Color("56c8ff")
+
+## Everything about a passenger job, in the corner of the map away from them, with a button to take it.
+func _job_card(r: Rect2, w: Fares.Waiting) -> void:
+	var mine: bool = game.fares.is_booked(w)
+	var free: bool = GS.passenger().is_empty()
+	var s := Vector2(minf(214, r.size.x - 8), 122)
+	var c := map.to_map(w.spot.stop)
+	var at := Vector2(r.position.x + 4 if c.x > r.get_center().x else r.end.x - s.x - 4, r.position.y + 4 if c.y > r.get_center().y else r.end.y - s.y - 4)
+	var q := Rect2(at, s)
+	hit(q, func(): pass)
+	box(q, PANEL, RIDE_COL)
+	Glyphs.put(self, "face", at + Vector2(7, 6), 2)
+	text(at + Vector2(31, 3), "%s (%s)" % [w.name, Fares.TEMPERS[w.temper].tag], TEXT)
+	text_right(Vector2(q.end.x - 7, at.y + 3), GS.cash(w.fee), GOLD)
+	text(at + Vector2(31, 17), "waits until " + GS.clock_text(w.until), DIM)
+	var ways := [["From", w.spot, _trip[1]], ["To", w.to, _trip[2]]]
+	for i in 2:
+		var y := at.y + 36 + i * 29
+		text(Vector2(at.x + 7, y), ways[i][0], GOLD if i == 0 else RIDE_COL)
+		text(Vector2(at.x + 38, y), fit(ways[i][1].label, s.x - 44), TEXT)
+		text(Vector2(at.x + 38, y + 13), "%s %s, %d min" % ["%.1f km" % (ways[i][2].dist / 1000.0) if ways[i][2].dist >= 100.0 else "%d m" % (ceili(ways[i][2].dist / 10.0) * 10), "away" if i == 0 else "ride", maxi(1, ceili(ways[i][2].time * GS.MIN_PER_SEC))], DIM)
+	var b := Rect2(at + Vector2(6, s.y - 24), Vector2(s.x - 12, 19))
+	if mine:
+		button(b, "Cancel this job", _fetch.bind(w), true, Color("a83a30"))
+	else:
+		button(b, "Take this job" if free else "Your seat is taken", _fetch.bind(w), free)
+
+## A line or two beside a dot on the map: what it is, and what a click does.
+func _map_label(r: Rect2, c: Vector2, label: String, act: String, can: bool) -> void:
+	var w := minf(maxf(width(label), width(act)), r.size.x - 8)
+	var tall := 28.0 if act != "" else 14.0
+	var tx := clampf(c.x - w * 0.5, r.position.x + 4, r.end.x - w - 4)
+	var ty := c.y + 11 if c.y < r.end.y - tall - 14 else c.y - 12 - tall
+	draw_rect(Rect2(tx - 2, ty, w + 4, tall), INK)
+	text(Vector2(tx, ty), fit(label, w + 1), TEXT)
+	if act != "":
+		text(Vector2(tx, ty + 14), act, LIME if can else RED)
+
+## Weather and events, in a panel of their own below the map: [text, colour].
 var _notes: Array = []
 func _take_notes() -> void:
 	_notes = []
 	var days := Calendar.names(GS.events)
-	var soon := Calendar.ahead(GS.date())
+	var soon := Calendar.ahead(GS.day)
 	days += ("   " if days != "" and soon != "" else "") + soon
 	if days != "":
 		_notes.append([days, Color("ff9ec4")])
@@ -276,9 +391,6 @@ func _take_notes() -> void:
 		_notes.append(["Low streets are flooded" if wet_at <= GS.minute else "Floods likely from " + GS.clock_text(wet_at), Color("8fc7ee")])
 	var sky: String = game.forecast()
 	_notes.append([sky[0].to_upper() + sky.substr(1), TEXT])
-	var next := Train.upcoming(GS.minute, 2)
-	if not next.is_empty():
-		_notes.append(["Trains: " + ", ".join(next.map(func(t): return "%s %s" % [GS.clock_text(t[0]), "north" if t[1] else "south"])), TEXT])
 
 func _draw_notes(r: Rect2) -> void:
 	box(r)
@@ -293,7 +405,6 @@ func _draw_notes(r: Rect2) -> void:
 	if GS.weather.water(GS.minute) > 0.1:
 		draw_rect(Rect2(lx, y + 5, 5, 5), MapView.WATER)
 		text(Vector2(lx + 8, y), "flood", DIM)
-	text_right(Vector2(r.end.x - 6, y), "wheel: zoom", DIM)
 
 func _draw_route(r: Rect2) -> void:
 	box(r)
@@ -333,7 +444,7 @@ func _draw_route(r: Rect2) -> void:
 					text_right(rr.position + Vector2(rr.size.x - 15, -1), GS.clock_text(eta), _due_col(p, eta))
 			else:
 				var p := GS.poi(s.poi)
-				place_badge(rr.position + Vector2(9, floorf(rh * 0.5) - 1), p.kind, MapView.POI_COL[p.kind])
+				place_badge(rr.position + Vector2(9, floorf(rh * 0.5) - 1), p.kind, MapView.poi_col(p))
 				text(rr.position + Vector2(21, -1 if rh < 20 else 0), fit(p.name, 100 if rh < 20 else 118), TEXT)
 				if rh >= 20:
 					text(rr.position + Vector2(21, 12), GS.clock_text(eta), DIM)
@@ -363,9 +474,12 @@ func _draw_route(r: Rect2) -> void:
 	text(Vector2(r.position.x + 54, by + 2), "til " + GS.clock_text(plan[-1].eta) if n > 0 else "", DIM)
 	text_right(Vector2(r.end.x - 6, by + 2), GS.cash(fees), GOLD)
 	if late > 0:
-		text(Vector2(r.position.x + 6, by + 15), "%d stop%s will be late" % [late, "" if late == 1 else "s"], RED)
+		text(Vector2(r.position.x + 6, by + 15), "%d late" % late, RED)
 	elif n > 0:
-		text(Vector2(r.position.x + 6, by + 15), "All on time", LIME)
+		text(Vector2(r.position.x + 6, by + 15), "On time", LIME)
+	if n > 0: # what the ride takes out of you
+		var toll := GS.effort(dist)
+		text_right(Vector2(r.end.x - 6, by + 15), "stamina -%d%%" % roundi(toll * 100.0), RED if toll > GS.energy else DIM)
 	var can_auto: bool = GS.up.phone >= 3
 	button(Rect2(r.position.x + 5, r.end.y - 41, 78, 17), "Auto-route" if can_auto else "Auto (ph.3)", _auto, can_auto and n > 1, Color("4a8fd8"))
 	button(Rect2(r.position.x + 86, r.end.y - 41, r.size.x - 91, 17), "Reverse", _reverse, n > 1, Color("7a7f92"))

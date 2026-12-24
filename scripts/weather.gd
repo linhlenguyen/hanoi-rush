@@ -56,6 +56,12 @@ func force(what: String, water_now := -1.0) -> void:
 	if water_now >= 0.0:
 		_water.fill(water_now)
 
+## Lets the sky of the night before turn into the new day's instead of jumping.
+func carry_on(was: String, minute: float) -> void:
+	plan[0][0] = minute
+	plan.push_front([0.0, was])
+	_fill(0.0)
+
 func _fill(start: float) -> void:
 	_water.resize(COUNT)
 	_wet.resize(COUNT)

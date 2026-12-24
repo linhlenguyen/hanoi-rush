@@ -2,7 +2,12 @@ class_name MapView
 ## Draws the city map into any PixelUI screen.
 
 const ROAD := [Color("4b5163"), Color("6d748a"), Color("969db3")]
-const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d")}
+const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "mark": Color("e8463a"), "home": Color("7a7f92")}
+const OWN_HOME := Color("35c96f")   ## the one you live in; the others are grey
+
+static func poi_col(p: Dictionary) -> Color:
+	return OWN_HOME if p.kind == "home" and p.id == GS.home else POI_COL[p.kind]
+
 const DECK := Color("f2ead2")        ## flyovers
 const WATER := Color("3f8fe0")
 const WORLD := CityData.WORLD
@@ -75,7 +80,8 @@ func _area(ui: PixelUI, pts: PackedVector2Array, col: Color) -> void:
 		shape.append(to_map(p))
 	var frame := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
 	for part in Geometry2D.intersect_polygons(shape, frame):
-		ui.draw_colored_polygon(part, col)
+		if not Geometry2D.triangulate_polygon(part).is_empty(): # slivers at the edge of the map
+			ui.draw_colored_polygon(part, col)
 
 func to_map(p: Vector2) -> Vector2:
 	return origin + p * scale
@@ -129,7 +135,7 @@ func base(ui: PixelUI) -> void:
 		for j in n:
 			seg(ui, a.lerp(b, (j + 0.25) / n), a.lerp(b, (j + 0.75) / n), Color("e8e4da"), 1.0)
 	if GS.up.phone >= 2:
-		for n in g.police:
+		for n in g.manned:
 			if not shows(g.nodes[n]):
 				continue
 			ui.police_sign(to_map(g.nodes[n]))
@@ -138,15 +144,13 @@ func base(ui: PixelUI) -> void:
 func calls(ui: PixelUI, game: Node) -> void:
 	for w in game.fares.people:
 		if shows(w.spot.stop):
-			_pin(ui, w.spot.stop, "person")
+			_pin(ui, w.spot.stop, "face")
 	for s in game.mates.stuck:
 		if shows(s.spot.stop):
 			_pin(ui, s.spot.stop, "help")
 
 func _pin(ui: PixelUI, p: Vector2, icon: String) -> void:
-	var c := to_map(p).floor()
-	ui.draw_rect(Rect2(c - Vector2(6, 6), Vector2(13, 13)), PixelUI.INK)
-	Glyphs.put(ui, icon, c - Vector2(4, 4))
+	Glyphs.bare(ui, icon, to_map(p).floor() - Vector2(4, 4))
 
 func path(ui: PixelUI, pts: PackedVector2Array, col: Color, w := 2.0) -> void:
 	for i in pts.size() - 1:
@@ -154,20 +158,21 @@ func path(ui: PixelUI, pts: PackedVector2Array, col: Color, w := 2.0) -> void:
 
 func poi(ui: PixelUI, p: Dictionary, bright := false) -> void:
 	var c := to_map(p.stop).floor()
-	var col: Color = POI_COL[p.kind]
+	var col := poi_col(p)
 	if bright:
 		ui.draw_rect(Rect2(c - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
 	ui.place_badge(c, p.kind, col)
 	if p.kind == "warehouse" and GS.has_job(p.id):
 		Glyphs.put(ui, "star", c + Vector2(3, -11))
 
-## Where to eat and drink, once the map is close enough to tell them apart.
+## Pavement mechanics and petrol sellers, once the map is close enough to tell them apart.
 func sellers(ui: PixelUI) -> void:
 	if scale < 0.42:
 		return
 	for s in GS.city.seller_marks():
 		if shows(s[0]):
-			Glyphs.put(ui, Glyphs.STALL[s[1]], to_map(s[0]) - Vector2(4, 4))
+			if GS.MENU[s[1]].gives in ["fix", "gas"]: # food and drink only show on the phone
+				Glyphs.put(ui, Glyphs.STALL[s[1]], to_map(s[0]) - Vector2(4, 4))
 
 func player(ui: PixelUI, p: Vector2, heading: float) -> void:
 	var c := to_map(p)

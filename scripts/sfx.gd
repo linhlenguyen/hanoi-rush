@@ -28,6 +28,7 @@ func _ready() -> void:
 	_bank.truck = _make(0.55, func(t): return (_sq(t * 220.0) + _sq(t * 277.0)) * 0.2 * minf(1.0, (0.55 - t) * 20.0))
 	_bank.cash = _make(0.42, func(t): return sin(TAU * t * (988.0 if t < 0.09 else 1319.0)) * 0.4 * exp(-t * 6.0))
 	_bank.late = _make(0.4, func(t): return _sq(t * (330.0 if t < 0.16 else 247.0)) * 0.16 * exp(-t * 4.0))
+	_bank.ring = _make(0.7, func(t): return sin(TAU * t * (1175.0 if fmod(t, 0.16) < 0.08 else 880.0)) * 0.26 * (1.0 if fmod(t, 0.36) < 0.24 else 0.0) * minf(1.0, (0.7 - t) * 12.0))
 	_bank.click = _make(0.05, func(t): return _sq(t * 900.0) * 0.16 * exp(-t * 70.0))
 	_bank.load = _make(0.14, func(t): return sin(TAU * t * (190.0 - 500.0 * t)) * 0.6 * exp(-t * 22.0))
 	_bank.deny = _make(0.16, func(t): return _sq(t * 150.0) * 0.18)

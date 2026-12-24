@@ -4,7 +4,12 @@ class_name FarBank
 
 const DISTRICT := 8
 const EDGE := 430.0                ## everything east of this is the far bank
-const FIELD := 15.0                ## metres from one dyke between the paddies to the next
+const BLOCK := 48.0                ## the paddies are cut out of squares this big, see _cut
+const FIELD_SIZE := [110.0, 560.0]  ## square metres
+const TREES := ["areca", "bamboo", "jackfruit", "longan", "kapok", "banyan", "papaya"]
+const TRUNK := {"areca": 0.18, "bamboo": 0.8, "jackfruit": 0.3, "longan": 0.35, "kapok": 0.6, "banyan": 1.4, "papaya": 0.18}
+const LATERITE := ["a5583a", "93492f", "b0654a", "9c5a40"]
+const GATES := [["Ngõ Đình", "LÀNG NGỌC THỤY"], ["Xóm Lò Gốm", "LÀNG BÁT TRÀNG"], ["Ngõ Gốm Sứ", "LÀNG GIANG CAO"]]
 const TILE := ["a8513a", "9c4732", "b5603f", "8d4a3a", "7c4a3e"]
 const LIME := ["e8d9a8", "d9c48e", "e6dcc4", "cfd8c0", "d8b48a", "c9cfc4"]
 const RICE := ["6fae3a", "7fbb42", "5d9c38", "a9b545", "d3b34a", "c9a63e"]
@@ -23,6 +28,9 @@ static func shore(z: float) -> float:
 static func build(b: CityBuilder) -> void:
 	_ground(b)
 	_bank(b)
+	for spot in SHRINES:
+		_shrine(b, Vector2(spot[0], spot[1]))
+	_gates(b)
 	for e in b.graph.decks:
 		if e.bridge:
 			_bridge(b, e)
@@ -177,17 +185,35 @@ static func _plot(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, c: Vec
 	var along := out.orthogonal()
 	b._reserved.add(c, along, Vector2(w * 0.5, depth * 0.5))
 	var front := c + out * depth * 0.5
-	var hw := minf(rng.randf_range(6.5, 9.5), w - 3.0)
-	var hd := rng.randf_range(4.2, 5.4)
+	var kind := "old" if rng.randf() < 0.62 else ("flat" if rng.randf() < 0.45 else "new")
+	var hw := minf(rng.randf_range(8.5, 11.0) if kind == "old" else rng.randf_range(5.4, 7.0), w - 2.4)
+	var hd := rng.randf_range(4.2, 5.0) if kind == "old" else rng.randf_range(5.0, 6.4)
+	if depth < 12.0:
+		hd = minf(hd, 4.4)
 	var shift := (w - hw) * 0.5 * rng.randf_range(-0.8, 0.8)
 	var home := c - out * (depth * 0.5 - hd * 0.5 - 0.8) + along * shift
-	house(b, home, out, hw, hd, 2 if rng.randf() < 0.16 else 1)
+	if kind == "old":
+		house(b, home, out, hw, hd)
+	else:
+		town_house(b, home, out, hw, hd, kind == "new")
 	# the brick yard in front of it, where rice is dried
 	var yard := depth - hd - 2.6
 	var yc := home + out * (hd * 0.5 + yard * 0.5)
-	b.block(yc, 0.02, Vector3(minf(5.5, hw), 0.05, yard), out, BRICK)
-	if rng.randf() < 0.35:
-		b.block(yc + along * 0.6, 0.06, Vector3(2.6, 0.05, 2.4), out, Color("e0bd58"))
+	var broad := minf(5.5, hw)
+	b.block(yc, 0.02, Vector3(broad, 0.05, yard), out, BRICK)
+	if rng.randf() < 0.4: # paddy spread out to dry, raked in rows
+		b.block(yc + along * 0.6, 0.06, Vector3(2.8, 0.05, 2.6), out, Color("e0bd58"))
+		for i in 4:
+			b.block(yc + along * (0.6 + (i - 1.5) * 0.65), 0.09, Vector3(0.12, 0.05, 2.5), out, Color("c9a245"))
+	# the side house, at right angles to the main one: kitchen, tools and the pig
+	var annex := 0.0
+	for f: float in ([1.0, -1.0] if rng.randf() < 0.5 else [-1.0, 1.0]):
+		var spare := (w * 0.5 - 0.7) - f * shift - broad * 0.5 - 0.3
+		if yard > 6.5 and spare > 2.5 and rng.randf() < 0.8:
+			var l := minf(rng.randf_range(3.6, 5.2), yard - 2.6)
+			_annex(b, home + out * (hd * 0.5 + 1.5 + l * 0.5) + along * f * (broad * 0.5 + 0.3 + 1.2), -along * f, l, 2.4)
+			annex = f
+			break
 	# hedge or wall along the lane, with a gate opposite the door
 	var gate := along * shift
 	var key := e.name + str(side)
@@ -195,7 +221,9 @@ static func _plot(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, c: Vec
 	var gs := s + gate.dot(e.dir)
 	b.addresses.append({"edge": e.id, "s": gs, "side": side, "no": b._numbers[key], "label": "%d %s" % [b._numbers[key], e.name],
 		"stop": e.at(gs, (e.half - (1.3 if e.type > 0 else 1.0)) * side), "door": e.at(gs, (line + 0.1) * side), "out": out, "district": DISTRICT})
-	var walled := rng.randf() < 0.35
+	var fence := rng.randf()
+	var walled := fence < 0.6
+	var stone := b._pick(LATERITE) if fence < 0.38 else b._pick(LIME)
 	for f: float in [-1.0, 1.0]:
 		var from := gate.dot(along) + 1.5 * f
 		var to := w * 0.5 * f
@@ -203,8 +231,11 @@ static func _plot(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, c: Vec
 		if l > 0.6:
 			var mid := front - out * 0.35 + along * (from + to) * 0.5
 			if walled:
-				b.block(mid, 0.6, Vector3(l, 1.2, 0.22), out, Color("c9b48c"))
-				b.block(mid, 1.24, Vector3(l + 0.1, 0.1, 0.34), out, Color("9c5236"))
+				b.block(mid, 0.6, Vector3(l, 1.2, 0.26), out, stone)
+				if fence < 0.38: # courses of laterite blocks
+					for i in 3:
+						b.block(mid, 0.28 + i * 0.36, Vector3(l + 0.02, 0.04, 0.3), out, stone.darkened(0.25))
+				b.block(mid, 1.24, Vector3(l + 0.1, 0.1, 0.38), out, Color("8d4a35"))
 			else:
 				b.block(mid, 0.55, Vector3(l, 1.1, 0.7), out, b._pick(["4c7a36", "5a8a3c", "436b30"]))
 			b.solid.add(mid, along, Vector2(l * 0.5, 0.3), 1.2)
@@ -213,13 +244,26 @@ static func _plot(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, c: Vec
 		b.solid.add(post, along, Vector2(0.2, 0.2), 1.9)
 		b.block(c + along * w * 0.5 * f, 0.45, Vector3(0.45, 0.9, depth - 0.8), out, b._pick(["4c7a36", "5a8a3c", "436b30"])) # and down the sides
 		b.solid.add(c + along * w * 0.5 * f, along, Vector2(0.2, depth * 0.5 - 0.4), 1.0)
-	garden(b, c, out, w, depth, home, hw)
+	var top := front - out * 0.35 + along * shift
+	if walled: # a small tiled roof over the gate, and its two wooden leaves standing open
+		b.block(top, 2.2, Vector3(3.5, 0.34, 0.42), out, stone.lightened(0.1))
+		var tile := b._pick(TILE)
+		b._b.gable.add(Transform3D((CityBuilder.facing(out) * Basis(Vector3.UP, PI / 2)).scaled_local(Vector3(1.2, 0.55, 3.9)), b.v3(top, 2.34)), Color(tile.r, tile.g, tile.b, 0))
+		for f: float in [-1.0, 1.0]:
+			b.block(top + along * 1.25 * f - out * 0.65, 0.95, Vector3(0.07, 1.8, 1.1), out, Color("6b4630"))
+	garden(b, c, out, w, depth, home, hw, annex)
 
-## Beds, bananas, fruit trees, a pond, a haystack: whatever fits round the yard.
-static func garden(b: CityBuilder, c: Vector2, out: Vector2, w: float, depth: float, home: Vector2, hw: float) -> void:
+## Plants one of TREES, or anything else that has a mesh and a trunk.
+static func tree(b: CityBuilder, kind: String, p: Vector2, size := 1.0) -> void:
+	b._b[kind].add(Transform3D(Basis(Vector3.UP, b.rng.randf() * TAU).scaled(Vector3.ONE * size * b.rng.randf_range(0.88, 1.12)), b.v3(p)), Color.WHITE)
+	b.solid.add(p, Vector2.RIGHT, Vector2.ONE * TRUNK[kind] * size, 2.0)
+
+## "Chuối sau, cau trước": bananas behind, areca palms in front. Then beds, fruit trees, a pond.
+static func garden(b: CityBuilder, c: Vector2, out: Vector2, w: float, depth: float, home: Vector2, hw: float, annex: float) -> void:
 	var rng := b.rng
 	var along := out.orthogonal()
 	var lane := (home - c).dot(along)
+	var ponded := false
 	for f: float in [-1.0, 1.0]: # the ground left and right of the yard
 		var x0 := lane + 3.0 * f
 		var x1 := (w * 0.5 - 0.6) * f
@@ -227,54 +271,197 @@ static func garden(b: CityBuilder, c: Vector2, out: Vector2, w: float, depth: fl
 		if room < 1.2:
 			continue
 		var mid := (x0 + x1) * 0.5
+		if rng.randf() < 0.6: # palms in a row along the yard
+			for i in rng.randi_range(2, 4):
+				var p := c + along * (x0 + 0.35 * f) + out * (depth * 0.5 - 1.6 - i * 1.9)
+				if annex != f or i < 2:
+					tree(b, "areca", p, rng.randf_range(0.75, 1.05))
 		var y := depth * 0.5 - 2.4
-		while y > -depth * 0.5 + 6.5:
+		while y > -depth * 0.5 + (12.0 if annex == f else 6.5):
 			var p := c + along * mid + out * y
 			var r := rng.randf()
-			if r < 0.42:
+			if r < 0.34:
 				b.block(p, 0.05, Vector3(room, 0.1, 2.4), out, Color("5d4a34"))
 				for i in 3:
 					b.block(p + out * (i - 1) * 0.8, 0.2, Vector3(room - 0.3, 0.26, 0.42), out, b._pick(["5fa03a", "7dbb45", "3f7d34", "8fbf5a"]))
-			elif r < 0.62:
-				b._b.banana.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.85, 1.25)), b.v3(p)), Color.WHITE)
-				b.solid.add(p, along, Vector2(0.3, 0.3), 2.0)
-			elif r < 0.82:
-				b.plant(p, rng.randf_range(0.4, 0.62))
-			elif r < 0.9 and room > 2.6:
-				b.block(p, 0.03, Vector3(room, 0.06, 2.6), out, Color("55757a"))
-				b.block(p + along * 0.4, 0.07, Vector3(0.7, 0.03, 0.7), out, Color("5fa03a"))
+			elif r < 0.44:
+				_banana(b, p)
+			elif r < 0.6:
+				tree(b, "longan", p, rng.randf_range(0.6, 0.85))
+			elif r < 0.7:
+				tree(b, "jackfruit", p, rng.randf_range(0.75, 1.0))
+			elif r < 0.78:
+				tree(b, "papaya", p + along * 0.5)
+				tree(b, "papaya", p - along * 0.6 + out * 0.5, 0.8)
+			elif r < 0.92 and room > 2.6 and not ponded:
+				ponded = true
+				pool(b, p, along, Vector2(room * 0.5, 1.7), 3)
+				y -= 1.0
 			else: # a haystack round its pole
-				b.put("cone", p, 1.1, Vector3(1.9, 2.4, 1.9), out, Color(0.85, 0.71, 0.36, 0))
-				b.solid.add(p, along, Vector2(0.7, 0.7), 2.0)
+				b.put("cone", p, 1.5, Vector3(2.3, 1.6, 2.3), out, Color(0.85, 0.71, 0.36, 0))
+				b.put("tank", p, 0.4, Vector3(1.9, 0.8, 1.9), out, Color(0.8, 0.66, 0.33, 0))
+				b.block(p, 1.7, Vector3(0.09, 3.4, 0.09), out, Color("8a6a42"))
+				b.solid.add(p, along, Vector2(0.8, 0.8), 2.0)
 			y -= rng.randf_range(2.8, 3.8)
+	var back := (w - hw) * 0.5
+	if back > 1.6: # behind and beside the house
+		_banana(b, home + along * (-1.0 if lane > 0.0 else 1.0) * (hw * 0.5 + 0.9))
 	var q := home + out * 3.4 + along * hw * 0.36
 	b.put("tank", q, 0.5, Vector3(0.9, 1.0, 0.9), out, Color(0.42, 0.27, 0.18, 0)) # water jar
-	if rng.randf() < 0.3:
+	if rng.randf() < 0.35: # washing on a bamboo pole
+		var at := home + out * 4.6
+		for f: float in [-1.0, 1.0]:
+			b.block(at + along * 1.7 * f, 0.85, Vector3(0.07, 1.7, 0.07), out, Color("a68f58"))
+		b.block(at, 1.66, Vector3(3.5, 0.05, 0.05), out, Color("a68f58"))
+		for i in 5:
+			b.block(at + along * (i - 2) * 0.62, 1.34, Vector3(0.46, 0.6, 0.04), out, b._pick(Riverside.CLOTH))
+	elif rng.randf() < 0.5:
 		b.put("folk_hat", home + out * 5.0 - along * 1.2, 0.0, Vector3.ONE, out.rotated(rng.randf()), Color(0, 0, 0, rng.randf()))
 	for i in rng.randi_range(0, 4): # hens
 		b.put("hen", home + out * rng.randf_range(3.4, 6.0) + along * rng.randf_range(-2.0, 2.0), 0.0, Vector3.ONE, Vector2.from_angle(rng.randf() * TAU), Color(0, 0, 0, 0))
 
-## A low village house: three bays, a deep porch and a tiled roof.
-static func house(b: CityBuilder, c: Vector2, out: Vector2, w: float, d: float, storeys: int) -> void:
+static func _banana(b: CityBuilder, p: Vector2) -> void:
+	b._b.banana.add(Transform3D(Basis(Vector3.UP, b.rng.randf() * TAU).scaled(Vector3.ONE * b.rng.randf_range(0.85, 1.25)), b.v3(p)), Color.WHITE)
+	b.solid.add(p, Vector2.RIGHT, Vector2(0.3, 0.3), 2.0)
+
+## A pond with a brick rim and lotus on it.
+static func pool(b: CityBuilder, p: Vector2, along: Vector2, half: Vector2, lotus: int) -> void:
+	var out := along.orthogonal()
+	b.block(p, 0.05, Vector3(half.x * 2.0, 0.1, half.y * 2.0), out, Color("8a6a52"))
+	b.block(p, 0.08, Vector3(half.x * 2.0 - 0.5, 0.1, half.y * 2.0 - 0.5), out, Color("4f7470"))
+	b.solid.add(p, along, half, 0.4)
+	for i in lotus:
+		var at := p + along * b.rng.randf_range(-0.7, 0.7) * half.x + out * b.rng.randf_range(-0.65, 0.65) * half.y
+		b.put("tank", at, 0.16, Vector3(0.8, 0.04, 0.8), out, Color(0.34, 0.56, 0.27, 0))
+		if i % 2 == 0:
+			b.put("cone", at + along * 0.2, 0.5, Vector3(0.34, -0.36, 0.34), out, Color(0.93, 0.5, 0.66, 0))
+			b.block(at + along * 0.2, 0.26, Vector3(0.04, 0.3, 0.04), out, Color("4f7a3a"))
+
+## Ba gian hai chái: three open bays between two closed ones under a long, low tiled roof.
+static func house(b: CityBuilder, c: Vector2, out: Vector2, w: float, d: float) -> void:
 	var rng := b.rng
 	var along := out.orthogonal()
-	var hh := 2.9 if storeys == 1 else 6.0
+	var hh := 2.7
 	b.solid.add(c, along, Vector2(w * 0.5, d * 0.5), hh)
 	b._claim(c, out, w, d, hh)
 	var wall := b._pick(LIME)
-	b.block(c, hh * 0.5, Vector3(w, hh, d), out, wall)
-	var roof := b._pick(TILE)
-	var turn := CityBuilder.facing(out) * Basis(Vector3.UP, PI / 2) # the ridge runs along the front
-	b._b.gable.add(Transform3D(turn.scaled_local(Vector3(d + 2.0, 1.9, w + 0.8)), b.v3(c + out * 0.35, hh - 0.15)), Color(roof.r, roof.g, roof.b, 0))
-	var f := c + out * (d * 0.5 + 0.02)
-	for i in 3:
-		var at := f + along * w * 0.3 * (i - 1)
-		b.block(at, 1.05, Vector3(1.3, 2.1, 0.08), out, Color("6b4630") if i != 1 else Color("54382a"))
-		b.block(at, 2.3, Vector3(1.3, 0.22, 0.08), out, Color("e8c98a"), 0.5)
-	for x: float in [-0.48, -0.16, 0.16, 0.48]:
-		b.block(f + out * 0.95 + along * w * x, 1.3, Vector3(0.18, 2.6, 0.18), out, Color("e6dcc4"))
-	b.block(f + out * 0.6, 0.1, Vector3(w, 0.2, 1.4), out, Color("b98a6a"))
+	var wood := b._pick(["5a3826", "6b4630", "4c3022"])
+	var tile := b._pick(TILE)
+	b.block(c + out * 0.7, 0.15, Vector3(w + 0.6, 0.3, d + 1.9), out, Color("a87058")) # brick plinth with a step
+	b.block(c + out * (d * 0.5 + 1.85), 0.08, Vector3(2.6, 0.16, 0.5), out, Color("b98a6a"))
+	b.block(c, hh * 0.5 + 0.1, Vector3(w, hh, d), out, wall)
+	var f := c + out * (d * 0.5 + 0.03)
+	var bay := w * 0.2
+	for i in 3: # panelled doors that fold away, with a lattice over them
+		var at := f + along * bay * (i - 1)
+		b.block(at, 1.35, Vector3(bay - 0.16, 2.1, 0.1), out, wood)
+		for j in 4:
+			b.block(at + along * (bay - 0.3) * ((j + 0.5) / 4.0 - 0.5) + out * 0.04, 1.25, Vector3(0.05, 1.8, 0.08), out, wood.darkened(0.35))
+		b.block(at + out * 0.04, 2.24, Vector3(bay - 0.3, 0.2, 0.08), out, Color("e8c98a"), 0.5)
+	for x: float in [-0.4, 0.4]: # the closed end bays
+		b.block(f + along * w * x, 1.6, Vector3(0.8, 0.9, 0.08), out, wood.lightened(0.05))
+		for j in 3:
+			b.block(f + along * (w * x + (j - 1) * 0.22) + out * 0.05, 1.6, Vector3(0.05, 0.8, 0.05), out, Color("d8c69a"))
+	for i in 4:
+		var at := f + out * 1.15 + along * bay * (i - 1.5)
+		b.block(at, 1.4, Vector3(0.17, 2.4, 0.17), out, wood.lightened(0.08))
+		b.block(at, 0.36, Vector3(0.32, 0.14, 0.32), out, Color("c9c2b2"))
+	b.block(f + out * 1.15, 2.5, Vector3(bay * 3.2, 0.18, 0.16), out, wood)
+	var r := c + out * 0.55
+	var span := Vector3(w + 1.0, 2.1, d + 2.9)
+	if rng.randf() < 0.5: # hipped
+		b._b.hip.add(Transform3D(CityBuilder.facing(out).scaled_local(span), b.v3(r, hh - 0.22)), Color(tile.r, tile.g, tile.b, 0))
+		b.block(r, hh + 1.9, Vector3(w * 0.62, 0.2, 0.26), out, tile.darkened(0.3))
+	else: # between gable walls that step up over the tiles
+		b._b.gable.add(Transform3D((CityBuilder.facing(out) * Basis(Vector3.UP, PI / 2)).scaled_local(Vector3(span.z, span.y, w + 0.1)), b.v3(r, hh - 0.22)), Color(tile.r, tile.g, tile.b, 0))
+		b.block(r, hh + 1.9, Vector3(w + 0.2, 0.2, 0.26), out, tile.darkened(0.3))
+		for x: float in [-0.5, 0.5]:
+			var end := r + along * (w + 0.2) * x
+			for st in [[0.0, 0.8, 2.3], [0.95, 0.8, 1.65], [-0.95, 0.8, 1.65], [1.9, 0.8, 1.0], [-1.9, 0.8, 1.0]]:
+				b.block(end + out * st[0], hh - 0.3 + st[2] * 0.5, Vector3(0.28, st[2], st[1] + 0.16), out, wall.darkened(0.06))
+			b.block(end, hh + 2.1, Vector3(0.36, 0.5, 0.36), out, wall)
+	var line := tile.darkened(0.18) # rows of tiles
+	var tilt := atan2(span.y, span.z * 0.5)
+	for side: float in [-1.0, 1.0]:
+		for t: float in [0.25, 0.5, 0.75]:
+			var at := r + out * side * span.z * 0.5 * (1.0 - t)
+			b._b.cube.add(Transform3D((CityBuilder.facing(out) * Basis(Vector3.RIGHT, tilt * side)).scaled_local(Vector3(w * (0.98 - 0.28 * t), 0.05, 0.1)), b.v3(at, hh - 0.2 + span.y * t)), Color(line.r, line.g, line.b, 0))
 	CityBuilder.Batch.owner = -1
+
+## Nhà ngang: low and plain, with the kitchen smoke seeping out of the tiles.
+static func _annex(b: CityBuilder, c: Vector2, out: Vector2, w: float, d: float) -> void:
+	var along := out.orthogonal()
+	b.solid.add(c, along, Vector2(w * 0.5, d * 0.5), 2.2)
+	b._claim(c, out, w, d, 2.2)
+	var wall := b._pick(["b98a6a", "a5654a", "cbb890", "9c8468"])
+	var tile := b._pick(TILE).darkened(0.12)
+	b.block(c, 1.05, Vector3(w, 2.1, d), out, wall)
+	var f := c + out * (d * 0.5 + 0.03)
+	b.block(f - along * w * 0.22, 0.95, Vector3(0.9, 1.8, 0.08), out, Color("2f241d"))
+	b.block(f + along * w * 0.2, 1.3, Vector3(0.9, 0.6, 0.08), out, Color("4a382b"))
+	b._b.gable.add(Transform3D((CityBuilder.facing(out) * Basis(Vector3.UP, PI / 2)).scaled_local(Vector3(d + 0.9, 1.2, w + 0.5)), b.v3(c, 2.0)), Color(tile.r, tile.g, tile.b, 0))
+	for i in 4: # firewood under the eaves
+		b.block(f + along * (w * 0.2 + (i - 1.5) * 0.24) + out * 0.2, 0.25, Vector3(0.2, 0.5, 0.36), out, Color("8a6a42"))
+	if b.rng.randf() < 0.5:
+		b._b.steam.add(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 1.6), b.v3(c - along * w * 0.2, 3.0)), Color())
+	CityBuilder.Batch.owner = -1
+
+## What people build now: two floors under a steep roof, or one under a flat one with a balustrade.
+static func town_house(b: CityBuilder, c: Vector2, out: Vector2, w: float, d: float, tall: bool) -> void:
+	var rng := b.rng
+	var along := out.orthogonal()
+	var hh := 6.3 if tall else 3.5
+	b.solid.add(c, along, Vector2(w * 0.5, d * 0.5), hh)
+	b._claim(c, out, w, d, hh)
+	var wall := b._pick(["efe3c2", "f0cf8a", "d5e3d0", "f1d3c4", "d3dfe8"])
+	var trim := Color("f7f3e8")
+	b.block(c, hh * 0.5, Vector3(w, hh, d), out, wall)
+	b.block(c + out * 0.5, 0.15, Vector3(w + 0.3, 0.3, d + 1.5), out, Color("b8a894"))
+	var f := c + out * (d * 0.5 + 0.03)
+	for fl in (2 if tall else 1):
+		var y := fl * 3.1
+		b.block(f - along * w * 0.2, y + 1.35, Vector3(w * 0.36, 2.2, 0.1), out, Color("6b4630") if fl == 0 else Color("47637a"))
+		b.block(f + along * w * 0.25, y + 1.6, Vector3(w * 0.26, 1.2, 0.1), out, Color("ffe2a0"), 0.45)
+		for x: float in [-1.0, 1.0]:
+			b.block(c + (along * w * 0.5 + along * 0.02) * x, y + 1.6, Vector3(0.1, 1.1, 1.1), out, Color("47637a"))
+	for x: float in [-0.46, 0.46]:
+		b.block(f + out * 1.0 + along * w * x, 1.6, Vector3(0.26, 3.0, 0.26), out, trim)
+	b.block(f + out * 0.55, 3.15, Vector3(w + 0.2, 0.2, 1.3), out, trim)
+	if tall:
+		b.block(f + out * 1.12, 4.05, Vector3(w + 0.1, 0.1, 0.1), out, trim)
+		for i in 9:
+			b.block(f + out * 1.12 + along * w * ((i + 0.5) / 9.0 - 0.5), 3.65, Vector3(0.1, 0.8, 0.1), out, trim)
+		var tile := b._pick(["a03a2c", "8a2f2a", "3f5f86", "6d4038"])
+		b._b.gable.add(Transform3D((CityBuilder.facing(out) * Basis(Vector3.UP, PI / 2)).scaled_local(Vector3(d + 1.2, 2.6, w + 0.9)), b.v3(c, hh - 0.05)), Color(tile.r, tile.g, tile.b, 0))
+		b._b.gable.add(Transform3D(CityBuilder.facing(out).scaled_local(Vector3(w * 0.5, 2.1, d * 0.6 + 1.0)), b.v3(c - along * w * 0.2 + out * (d * 0.2 + 0.6), hh)), Color(tile.r, tile.g, tile.b, 0))
+	else:
+		b.block(c, hh + 0.08, Vector3(w + 0.7, 0.2, d + 0.7), out, trim)
+		for i in 10:
+			b.block(f + along * w * ((i + 0.5) / 10.0 - 0.5), hh + 0.45, Vector3(0.13, 0.6, 0.13), out, trim)
+		b.block(f, hh + 0.8, Vector3(w + 0.1, 0.12, 0.2), out, trim)
+		b.block(f, hh + 1.1, Vector3(1.8, 0.7, 0.16), out, wall.darkened(0.1)) # the year it was built goes here
+		b.put("tank", c - out * d * 0.25 + along * w * 0.25, hh + 1.0, Vector3(1.1, 1.5, 1.1), out, Color(0.8, 0.82, 0.85, 0))
+	CityBuilder.Batch.owner = -1
+
+## An arch over the lanes that lead from the main road into each village.
+static func _gates(b: CityBuilder) -> void:
+	for q in GATES:
+		var best: RoadGraph.Edge = null
+		for e in b.graph.streets:
+			if e.name == q[0] and here(e) and (best == null or minf(e.pa.x, e.pb.x) < minf(best.pa.x, best.pb.x)):
+				best = e
+		if best == null:
+			continue
+		var from_a := best.pa.x < best.pb.x
+		var s: float = b.graph.node_trim[best.a] + 5.0 if from_a else best.length - b.graph.node_trim[best.b] - 5.0
+		var out := -best.dir if from_a else best.dir # towards the main road
+		var c := best.at(s)
+		b.put("cong_lang", c, 0.0, Vector3.ONE, out, Color.WHITE)
+		for f: float in [-1.0, 1.0]:
+			var p := c + out.orthogonal() * 3.15 * f
+			b.solid.add(p, out.orthogonal(), Vector2(0.65, 0.85), 5.0)
+			b._reserved.add(p, out.orthogonal(), Vector2(0.9, 1.1))
+			b._sign(q[1], c + out * 0.68 * f, 4.75, 4.6, 0.72, out * f)
 
 # ---------------------------------------------------------------- the fields
 ## Everything the plots left over: paddies, a few ponds, people and buffalo at work.
@@ -283,59 +470,189 @@ static func infill(b: CityBuilder) -> void:
 	var rng := b.rng
 	for spot in KILNS:
 		_kiln(b, Vector2(spot[0], spot[1]))
-	for spot in SHRINES:
-		_shrine(b, Vector2(spot[0], spot[1]))
-	for gx in range(0, 22):
-		for gz in range(-24, 27):
-			var c := Vector2(505.0 + (gx + 0.5) * FIELD, (gz + 0.5) * FIELD)
-			var half := Vector2.ONE * (FIELD * 0.5 - 0.45)
-			if c.x - half.x < shore(c.y) + 4.0:
-				continue
-			if b._reserved.overlaps(c, Vector2.RIGHT, half):
-				for q in 4: # try the quarters: small plots of vegetables and bananas
-					var p := c + Vector2(-1 if q % 2 else 1, -1 if q > 1 else 1) * FIELD * 0.25
-					if not b._reserved.overlaps(p, Vector2.RIGHT, half * 0.46):
-						b._reserved.add(p, Vector2.RIGHT, half * 0.46)
-						_patch(b, p)
-				continue
-			b._reserved.add(c, Vector2.RIGHT, half)
-			_paddy(b, k, c, half)
+	var ponds := MeshKit.new()
+	for gx in 7:
+		for gz in range(-8, 9):
+			var o := Vector2(500.0 + gx * BLOCK, gz * BLOCK)
+			for part in _cut(rng, PackedVector2Array([o, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK)])):
+				for f in _fit(b, _bend(part)):
+					_paddy(b, k, ponds, f)
 	_ground_mesh(b, k)
+	b._water(ponds.build(), Vector3.ZERO, Color("6f7a5c"), 1.0)
 
+static func area(p: PackedVector2Array) -> float:
+	var sum := 0.0
+	for i in p.size():
+		sum += p[i].cross(p[(i + 1) % p.size()])
+	return absf(sum) * 0.5
+
+## Inherited, divided and divided again: slanting cuts until each piece is one family's field.
+static func _cut(rng: RandomNumberGenerator, whole: PackedVector2Array) -> Array:
+	var todo := [whole]
+	var done := []
+	while not todo.is_empty():
+		var p: PackedVector2Array = todo.pop_back()
+		if area(p) < rng.randf_range(FIELD_SIZE[0], FIELD_SIZE[1]) * 1.5:
+			done.append(p)
+			continue
+		var mid := Vector2.ZERO
+		var long := Vector2.ZERO
+		for i in p.size():
+			mid += p[i] / p.size()
+			if (p[(i + 1) % p.size()] - p[i]).length() > long.length():
+				long = p[(i + 1) % p.size()] - p[i]
+		var n := long.normalized().rotated(rng.randf_range(-0.55, 0.55)) # across the longest side, more or less
+		var d := n.dot(mid + long * rng.randf_range(-0.14, 0.14))
+		for s: float in [-1.0, 1.0]:
+			var half := PackedVector2Array()
+			for i in p.size():
+				var a := p[i]
+				var c := p[(i + 1) % p.size()]
+				var da := (n.dot(a) - d) * s
+				var dc := (n.dot(c) - d) * s
+				if da >= 0.0:
+					half.append(a)
+				if da * dc < 0.0:
+					half.append(a.lerp(c, da / (da - dc)))
+			if half.size() > 2:
+				todo.append(half)
+	return done
+
+## Bunds follow the lie of the land. Every corner bends the same way, so neighbours still meet.
+static func _bend(p: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in p.size():
+		var a := p[i]
+		var c := p[(i + 1) % p.size()]
+		var n := maxi(1, ceili(a.distance_to(c) / 4.0))
+		for j in n:
+			var q := a.lerp(c, float(j) / n)
+			out.append(q + Vector2(sin(q.y * 0.063 + q.x * 0.021) * 4.2 + sin(q.y * 0.17 + 1.7) * 1.3, sin(q.x * 0.057 - q.y * 0.027 + 0.8) * 4.2 + sin(q.x * 0.15) * 1.3))
+	return out
+
+## What is left of a field beside lanes, gardens and the river, a bund's width in from its edge.
+static func _fit(b: CityBuilder, p: PackedVector2Array) -> Array:
+	var box := Rect2(p[0], Vector2.ZERO)
+	for q in p:
+		box = box.expand(q)
+	var parts: Array = [p]
+	var things: Array = []
+	if box.position.x < 508.0:
+		things.append(PackedVector2Array([Vector2(400, box.position.y - 9), Vector2(shore(box.position.y) + 5.0, box.position.y - 9), Vector2(shore(box.end.y) + 5.0, box.end.y + 9), Vector2(400, box.end.y + 9)]))
+	var seen: CollisionGrid = b._reserved
+	for id in seen._near(box.position, box.end):
+		var x := seen.ax[id] * (seen.h[id].x + 0.5)
+		var y := seen.ax[id].orthogonal() * (seen.h[id].y + 0.5)
+		things.append(PackedVector2Array([seen.c[id] - x - y, seen.c[id] + x - y, seen.c[id] + x + y, seen.c[id] - x + y]))
+	for n in b.graph.nodes.size(): # the outside of a bend, which the straight boxes of its roads leave open
+		var at := b.graph.nodes[n]
+		var wide := 0.0
+		for ei in b.graph.node_edges[n]:
+			wide = maxf(wide, b.graph.edges[ei].half + RoadGraph.WALK[b.graph.edges[ei].type])
+		if wide > 0.0 and box.grow(wide * 1.1).has_point(at):
+			var round := PackedVector2Array()
+			for i in 12:
+				round.append(at + Vector2.from_angle(TAU * i / 12.0) * wide * 1.036)
+			things.append(round)
+	for t in things:
+		var next := []
+		for q in parts:
+			var cut := Geometry2D.clip_polygons(q, t)
+			if not cut.any(func(r): return Geometry2D.is_polygon_clockwise(r)): # a hole in the middle: leave the field out
+				next.append_array(cut)
+		parts = next
+	var out := []
+	for q in parts:
+		for r in Geometry2D.offset_polygon(q, -0.42):
+			if Geometry2D.is_polygon_clockwise(r):
+				continue
+			if area(r) > 34.0:
+				out.append(r)
+			elif area(r) > 5.0:
+				var mid := Vector2.ZERO
+				for v in r:
+					mid += v / r.size()
+				if Geometry2D.is_point_in_polygon(mid, r):
+					_patch(b, mid)
+	return out
+
+## A corner too small to plough.
 static func _patch(b: CityBuilder, p: Vector2) -> void:
 	var r := b.rng.randf()
-	if r < 0.45:
-		for i in 4:
-			b.block(p + Vector2(0, (i - 1.5) * 1.5), 0.18, Vector3(5.4, 0.3, 0.6), Vector2.DOWN, b._pick(["5fa03a", "7dbb45", "3f7d34", "8fbf5a"]))
-	elif r < 0.7:
-		for i in 2:
-			b._b.banana.add(Transform3D(Basis(Vector3.UP, r * 40.0 + i), b.v3(p + Vector2(i * 2.6 - 1.3, i - 0.5))), Color.WHITE)
-	elif r < 0.9:
+	if not b._off_road(p, 1.6):
+		return
+	if r < 0.3:
+		tree(b, "bamboo", p, b.rng.randf_range(0.7, 1.0))
+	elif r < 0.45:
+		_banana(b, p)
+	elif r < 0.6:
+		tree(b, "areca", p)
+	elif r < 0.72:
+		tree(b, "longan", p, 0.7)
+	elif r < 0.8:
+		tree(b, "jackfruit", p, 0.8)
+	elif r < 0.88:
 		b.plant(p, b.rng.randf_range(0.5, 0.85))
 
-static func _paddy(b: CityBuilder, k: MeshKit, c: Vector2, half: Vector2) -> void:
+static func _within(f: PackedVector2Array, p: Vector2, x: Vector2, y: Vector2, half: float) -> bool:
+	for q: Vector2 in [Vector2(half, half), Vector2(-half, half), Vector2(half, -half), Vector2(-half, -half)]:
+		if not Geometry2D.is_point_in_polygon(p + x * q.x + y * q.y, f):
+			return false
+	return true
+
+static func _paddy(b: CityBuilder, k: MeshKit, ponds: MeshKit, f: PackedVector2Array) -> void:
 	var rng := b.rng
+	var c := Vector2.ZERO
+	var long := Vector2.ZERO
+	var box := Rect2(f[0], Vector2.ZERO)
+	for i in f.size():
+		c += f[i] / f.size()
+		box = box.expand(f[i])
+	for i in f.size(): # rows run along the longest way through it
+		var q := f[i] - f[(i + f.size() / 2) % f.size()]
+		if q.length() > long.length():
+			long = q
 	# neighbouring fields are sown together, so the colour runs in broad patches
 	var phase := sin(c.x * 0.021) + sin(c.y * 0.017 + 1.3) + rng.randf_range(-0.35, 0.35)
 	var flooded := phase > 1.25
 	var col := Color(RICE[clampi(int((phase + 2.0) / 3.3 * RICE.size()), 0, RICE.size() - 1)])
-	var bed := Color("7fa3ad") if flooded else col.darkened(0.28)
-	k.quad(b.v3(c + Vector2(-half.x, -half.y), 0.03), b.v3(c + Vector2(half.x, -half.y), 0.03), b.v3(c + half, 0.03), b.v3(c + Vector2(-half.x, half.y), 0.03), Vector3.UP, bed)
+	var tris := Geometry2D.triangulate_polygon(f)
+	for i in range(0, tris.size(), 3):
+		(ponds if flooded else k).tri(b.v3(f[tris[i]], 0.03), b.v3(f[tris[i + 1]], 0.03), b.v3(f[tris[i + 2]], 0.03), Vector3.UP, Color.WHITE if flooded else col.darkened(0.32))
 	var shoots := Color("8cc84e") if flooded else col
-	for x in 3:
-		for z in 3:
-			b.put("rice", c + Vector2(x - 1, z - 1) * (FIELD / 3.0 - 0.3), 0.0, Vector3(1, 0.55 if flooded else 1.0, 1), Vector2.DOWN, Color(shoots.r, shoots.g, shoots.b, 0))
+	var x := long.normalized()
+	var y := x.orthogonal()
+	var n := ceili(box.size.length() * 0.5 / 2.9)
+	for i in range(-n, n + 1):
+		for j in range(-n, n + 1):
+			var p := c + x * i * 2.9 + y * j * 2.9
+			var tall := 0.55 if flooded else 1.15
+			var paint := Color(shoots.r, shoots.g, shoots.b, 0)
+			if _within(f, p, x, y, 1.25):
+				b.put("rice", p, 0.0, Vector3(1, tall, 1), y, paint)
+				continue
+			for q: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]: # smaller pieces along the edge
+				var at := p + (x * q.x + y * q.y) * 0.725
+				if _within(f, at, x, y, 0.5):
+					b.put("rice", at, 0.0, Vector3(0.5, tall, 0.5), y, paint)
 	var r := rng.randf()
+	var spot := func() -> Vector2:
+		for i in 8:
+			var p := c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6))
+			if Geometry2D.is_point_in_polygon(p, f):
+				return p
+		return f[0]
 	if r < 0.1:
 		for i in rng.randi_range(1, 4): # bent over, planting or cutting
-			b.put("farmer", c + Vector2(rng.randf_range(-5, 5), rng.randf_range(-5, 5)), 0.0, Vector3.ONE, Vector2.from_angle(rng.randf() * TAU), Color(0, 0, 0, rng.randf()))
+			b.put("farmer", spot.call(), 0.0, Vector3.ONE, Vector2.from_angle(rng.randf() * TAU), Color(0, 0, 0, rng.randf()))
 	elif r < 0.15:
-		b.put("buffalo", c + Vector2(rng.randf_range(-4, 4), 2.0), 0.0, Vector3.ONE, Vector2.from_angle(rng.randf() * TAU), Color(0, 0, 0, 0))
+		b.put("buffalo", spot.call(), 0.0, Vector3.ONE, Vector2.from_angle(rng.randf() * TAU), Color(0, 0, 0, 0))
 	elif r < 0.19:
 		for i in 5: # egrets
-			b.put("egret", c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)), 0.0, Vector3.ONE, Vector2.from_angle(rng.randf() * TAU), Color(0, 0, 0, 0))
-	elif r < 0.21: # an ancestor's grave in the corner of the field
-		b.block(c + half * 0.8, 0.35, Vector3(1.2, 0.7, 1.8), Vector2.DOWN, Color("d8d4c8"))
+			b.put("egret", spot.call(), 0.0, Vector3.ONE, Vector2.from_angle(rng.randf() * TAU), Color(0, 0, 0, 0))
+	elif r < 0.22: # an ancestor's grave on the bund
+		b.block(f[0], 0.35, Vector3(1.2, 0.7, 1.8), Vector2.DOWN, Color("d8d4c8"))
+		b.block(f[0] - Vector2(0, 0.7), 0.85, Vector3(0.9, 0.7, 0.2), Vector2.DOWN, Color("b8b2a4"))
 
 ## Bát Tràng fires pottery: brick kilns with tall chimneys, pots stacked outside.
 const KILNS := [[588, 116], [630, 104], [560, 60]]
@@ -352,21 +669,35 @@ static func _kiln(b: CityBuilder, near: Vector2) -> void:
 	for i in 14:
 		b.put("tank", c + Vector2(-4.3 + (i % 7) * 0.7, 3.2 + (i / 7) * 0.6), 0.32, Vector3(0.5, 0.64, 0.5), Vector2.DOWN, [Color(0.9, 0.9, 0.88, 0), Color(0.2, 0.35, 0.6, 0), Color(0.55, 0.32, 0.2, 0)][i % 3])
 
-## The communal house of a village under its banyan tree.
-const SHRINES := [[640, -186], [556, 214]]
+## Cây đa, giếng nước, sân đình: the communal house with its yard, lotus pond, well and banyan.
+const SHRINES := [[628, -190], [560, 214]]
 static func _shrine(b: CityBuilder, near: Vector2) -> void:
-	var c := _room(b, near, Vector2(9.0, 7.0))
+	var half := Vector2(13.0, 13.5)
+	var c := _room(b, near, half)
 	if not c.is_finite():
-		return
-	b._reserved.add(c, Vector2.RIGHT, Vector2(9.0, 7.0))
-	b.solid.add(c - Vector2(0, 1.5), Vector2.RIGHT, Vector2(6.0, 3.0), 5.0)
-	b.block(c - Vector2(0, 1.5), 1.6, Vector3(12, 3.2, 6), Vector2.DOWN, Color("8d3f2c"))
-	b.block(c - Vector2(0, 1.5), 0.2, Vector3(13.4, 0.4, 7.4), Vector2.DOWN, Color("b8b0a0"))
-	b._b.gable.add(Transform3D(Basis(Vector3.UP, PI / 2).scaled_local(Vector3(9.4, 3.8, 15.0)), b.v3(c - Vector2(0, 1.5), 3.0)), Color(0.56, 0.28, 0.2, 0))
-	for x in 5:
-		b.block(c + Vector2(-5.2 + x * 2.6, 2.2), 1.7, Vector3(0.35, 3.0, 0.35), Vector2.DOWN, Color("b8402c"))
-	b.plant(c + Vector2(7.2, 4.6), 1.5)
-	b.plant(c + Vector2(-7.4, 4.8), 1.1)
+		half = Vector2(10.0, 10.5)
+		c = _room(b, near, half)
+		if not c.is_finite():
+			return
+	b._reserved.add(c, Vector2.RIGHT, half)
+	var hall := c - Vector2(0, half.y - 6.2)
+	b.solid.add(hall, Vector2.RIGHT, Vector2(8.2, 4.7), 6.0)
+	b._claim(hall, Vector2.DOWN, 16.0, 9.0, 6.0)
+	b.put("dinh", hall, 0.0, Vector3.ONE, Vector2.DOWN, Color.WHITE)
+	CityBuilder.Batch.owner = -1
+	var yard := hall + Vector2(0, 8.6)
+	b.block(yard, 0.03, Vector3(15.0, 0.06, 7.4), Vector2.DOWN, BRICK)
+	for x: float in [-1.0, 1.0]: # festival flags and stone lions
+		b.block(yard + Vector2(6.6 * x, 2.6), 2.6, Vector3(0.1, 5.2, 0.1), Vector2.DOWN, Color("8a6a42"))
+		b.block(yard + Vector2(6.6 * x + 0.65, 2.6), 4.5, Vector3(1.2, 1.2, 0.05), Vector2.DOWN, Color("d8342b"))
+		b.block(yard + Vector2(6.6 * x + 0.65, 2.6), 4.5, Vector3(0.7, 0.7, 0.07), Vector2.DOWN, Color("f0c040"))
+		b.block(yard + Vector2(3.2 * x, -2.8), 0.55, Vector3(0.6, 1.1, 0.9), Vector2.DOWN, Color("a9a294"))
+	pool(b, c + Vector2(-1.5, half.y - 3.0), Vector2.RIGHT, Vector2(5.4, 2.6), 14)
+	tree(b, "banyan", c + Vector2(half.x - 3.4, half.y - 4.6))
+	b.put("well", c + Vector2(-half.x + 2.8, half.y - 7.6), 0.0, Vector3.ONE, Vector2.DOWN, Color.WHITE)
+	b.solid.add(c + Vector2(-half.x + 2.8, half.y - 7.6), Vector2.RIGHT, Vector2(1.3, 1.3), 2.0)
+	for i in 3: # old people in the shade
+		b.put("folk" if i else "folk_hat", c + Vector2(half.x - 6.0 - i * 0.9, half.y - 5.0 + i * 0.6), 0.0, Vector3.ONE, Vector2.from_angle(i * 2.0), Color(0, 0, 0, b.rng.randf()))
 
 static func _room(b: CityBuilder, near: Vector2, half: Vector2) -> Vector2:
 	for r in 14:
@@ -407,7 +738,18 @@ static func furniture(b: CityBuilder, e: RoadGraph.Edge) -> void:
 						b._fixers.append(p)
 					s += size[0] * 2.0 + 3.0
 					continue
-			if fields and rng.randf() < 0.3 and b._off_road(p, 1.0):
-				b.plant(p, rng.randf_range(0.5, 0.9))
+			var clear: bool = b._off_road(p, 1.0) and not b.solid.overlaps(p, e.dir, Vector2(1.0, 1.0))
+			if fields and clear and rng.randf() < 0.42: # shade on the way to the fields
+				var r := rng.randf()
+				if r < 0.12:
+					tree(b, "kapok", p + e.right * side * 0.6, rng.randf_range(0.85, 1.1))
+				elif r < 0.5:
+					tree(b, "bamboo", p + e.right * side * 0.7, rng.randf_range(0.75, 1.1))
+				elif r < 0.75:
+					tree(b, "areca", p)
+				else:
+					b.plant(p, rng.randf_range(0.5, 0.9))
+			elif not fields and clear and rng.randf() < 0.1:
+				tree(b, "areca", p, rng.randf_range(0.8, 1.1))
 			s += rng.randf_range(6.0, 12.0)
 	b._wires(e)

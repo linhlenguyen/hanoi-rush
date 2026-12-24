@@ -49,7 +49,7 @@ func _draw() -> void:
 	if mode == "pause":
 		shadow_text(Vector2(cx - 268, y), "PAUSED", Color.WHITE, 64)
 		shadow_text(Vector2(cx - 266, y + 58), "This is a test ride:" if testing else "The game saves at the", TEXT)
-		shadow_text(Vector2(cx - 266, y + 73), "nothing is saved." if testing else "end of each shift.", TEXT)
+		shadow_text(Vector2(cx - 266, y + 73), "nothing is saved." if testing else "end of each day.", TEXT)
 	else:
 		shadow_text(Vector2(cx - 268, y), "HANOI", Color.WHITE, 80)
 		shadow_text(Vector2(cx - 268, y + 54), "RUSH", Color("3ddc84"), 80)
@@ -65,6 +65,7 @@ func _draw() -> void:
 	match page:
 		"settings": _settings(s)
 		"controls": _controls(s)
+		"home": _go_home(s)
 		_:
 			if mode == "confirm":
 				_confirm(s)
@@ -90,6 +91,8 @@ func _home(s: Rect2) -> void:
 	apps.append(["gear", "Settings", "Settings", "56627a", turn_to.bind("settings")])
 	apps.append(["keys", "Controls", "Controls", "6a4fb0", turn_to.bind("controls")])
 	if mode == "pause":
+		if not testing:
+			apps.append(["house", "Go home", "Go home", "8f6fd8", turn_to.bind("home")])
 		apps.append(["door", "Editor" if testing else "Quit", "Back to map editor" if testing else "Quit to title", "a83a30", _pick.bind("edit" if testing else "leave")])
 	elif not OS.has_feature("web"): # a browser tab has its own way out
 		apps.append(["door", "Quit", "Quit", "a83a30", _pick.bind("quit")])
@@ -124,8 +127,26 @@ func _confirm(s: Rect2) -> void:
 	text(s.position + Vector2(2, 4), "Start over?", GOLD, 32)
 	text(s.position + Vector2(2, 44), "Your current save will be", TEXT)
 	text(s.position + Vector2(2, 59), "replaced.", TEXT)
-	button(Rect2(s.position + Vector2(0, 92), Vector2(s.size.x, 26)), "Start over", _pick.bind("new_yes"), true, Color("d85545"))
+	button(Rect2(s.position + Vector2(0, 92), Vector2(s.size.x, 26)), "Start over", _pick.bind("new_home"), true, Color("d85545"))
 	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 26)), "Keep it", _pick.bind("title"))
+
+## The way home, or giving up right here.
+func _go_home(s: Rect2) -> void:
+	text(s.position + Vector2(2, 4), "Go home", GOLD, 32)
+	var lost := 0
+	for p in GS.cargo:
+		lost += int(p.fee * 0.4)
+	var short := GS.energy < GS.home_need()
+	var lines := [[CityData.home(GS.home).name, TEXT], ["%.1f km away" % (GS.home_dist / 1000.0), TEXT],
+		["Takes %d%% stamina" % ceili(GS.home_need() * 100.0), TEXT], ["You have %d%%" % roundi(GS.energy * 100.0), RED if short else LIME],
+		["Eat something first!" if short else "Press F at the door to sleep.", RED if short else DIM]]
+	for i in lines.size():
+		text(s.position + Vector2(2, 42 + i * 15), lines[i][0], lines[i][1])
+	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 24)), "Show the way", _pick.bind("way_home"), true, Color("8f6fd8"))
+	button(Rect2(s.position + Vector2(0, 153), Vector2(s.size.x, 24)), "Keep riding", _pick.bind("resume"))
+	text(s.position + Vector2(2, 188), "Or stop here: %d%% stamina" % roundi(GS.GROGGY * 100.0), DIM)
+	text(s.position + Vector2(2, 202), "tomorrow" + (", %d undelivered -%s" % [GS.cargo.size(), GS.cash(lost)] if GS.cargo.size() > 0 else ""), DIM)
+	button(Rect2(s.position + Vector2(0, 221), Vector2(s.size.x, 24)), "Sleep in the street", _pick.bind("street"), true, Color("a83a30"))
 
 func _settings(s: Rect2) -> void:
 	text(s.position + Vector2(1, 0), "Settings", Color.WHITE)
@@ -151,7 +172,7 @@ func _settings(s: Rect2) -> void:
 	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
 
 const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"], ["F", "enter, buy"], ["Tab", "route planner"], ["Q E", "turn the camera"],
-	["C", "look back, quarter turn"], ["V", "chase or isometric"], ["Wheel", "zoom"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
+	["C", "look back, quarter turn"], ["V", "chase or isometric"], ["Wheel", "zoom"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
 
 func _controls(s: Rect2) -> void:
 	text(s.position + Vector2(1, 0), "Controls", Color.WHITE)
@@ -159,7 +180,7 @@ func _controls(s: Rect2) -> void:
 	for k in KEYS:
 		text(Vector2(s.position.x + 1, y), k[0], GOLD)
 		text(Vector2(s.position.x + 48, y), k[1], TEXT)
-		y += 15
+		y += 14
 	text(Vector2(s.position.x + 1, y + 1), "Green ring: deliver here", Color("6fe3a0"))
 	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
 
@@ -169,9 +190,9 @@ func _summary(cx: float) -> void:
 	phone(r.grow(7))
 	rbox(r, PANEL, 5)
 	rbox(Rect2(r.position, Vector2(r.size.x, 38)), APP.darkened(0.15), 5, Color.TRANSPARENT, 1, 1)
-	text_mid(Vector2(cx, r.position.y + 4), ("Night %d done" if log.get("night", false) else "Day %d done") % (GS.day - 1), Color.WHITE, 32)
+	text_mid(Vector2(cx, r.position.y + 4), "Day %d done" % log.day, Color.WHITE, 32)
 	var net: int = log.fees + log.tips - log.fuel - log.repair - log.food - log.fines - log.rent
-	var rows := [["Delivery fees", log.fees, 1], ["Tips and streaks", log.tips, 1], ["Fuel", log.fuel, -1], ["Repairs", log.repair, -1], ["Food and coffee", log.food, -1], ["Fines and failed parcels", log.fines, -1], ["Room rent", log.rent, -1]]
+	var rows := [["Delivery fees", log.fees, 1], ["Tips and streaks", log.tips, 1], ["Fuel", log.fuel, -1], ["Repairs", log.repair, -1], ["Food and coffee", log.food, -1], ["Fines and failed parcels", log.fines, -1], ["Rent", log.rent, -1]]
 	var y := r.position.y + 46
 	for w in rows:
 		text(Vector2(r.position.x + 20, y), w[0], TEXT)
@@ -209,13 +230,15 @@ func _summary(cx: float) -> void:
 		text(Vector2(r.position.x + 20, y + 24), "%d/%d drops to %s" % [GS.delivered_total, goal[0], goal[1]], DIM)
 	y += 48
 	text(Vector2(r.position.x + 20, y), "Own company: %s / %s" % [GS.cash(GS.money), GS.cash(GS.GOAL)] if not GS.won else "You own the company. Living the dream.", GOLD)
-	var late: bool = log.get("night", false) # one a day is enough
-	var x0 := cx - (150.0 if late else 230.0)
-	button(Rect2(x0, size.y - 30, 140, 20), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
-	if not late:
-		button(Rect2(cx - 80, size.y - 30, 160, 20), "Night shift, 21:00", _pick.bind("night"), true, Color("8f6fd8"))
-	button(Rect2(cx + (10.0 if late else 90.0), size.y - 30, 140, 20), "Start day %d" % GS.day, _pick.bind("next"))
-	var line := "Night shift: pay +50%, empty roads, but tomorrow starts at 09:00" if not late else "You slept in: today starts at 09:00"
+	if log.passed_out:
+		text(Vector2(r.position.x + 20, y + 15), "You passed out in the street: %d%% stamina tomorrow" % roundi(GS.GROGGY * 100.0), RED)
+	elif log.note != "":
+		text(Vector2(r.position.x + 20, y + 15), fit(log.note, 350), RED)
+	button(Rect2(cx - 262, size.y - 30, 110, 20), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
+	button(Rect2(cx - 146, size.y - 30, 110, 20), "Homes", _pick.bind("homes"), true, MapView.OWN_HOME)
+	button(Rect2(cx - 30, size.y - 30, 160, 20), "Sleep in, start 18:00", _pick.bind("evening"), GS.wake < GS.EVENING, Color("8f6fd8"))
+	button(Rect2(cx + 136, size.y - 30, 126, 20), "Day %d, %s" % [GS.day, GS.clock_text(GS.wake)], _pick.bind("next"))
+	var line := "After 21:00: pay +50% and empty roads"
 	var today := Calendar.names(Calendar.on(GS.day))
 	draw_rect(Rect2(0, 2, size.x, 23), Color(0.05, 0.06, 0.1, 0.6))
-	text_mid(Vector2(cx, 5), ("Tomorrow: %s     " % today if today != "" else (Calendar.ahead(GS.day - 1) + "     ")) + line, Color("ff9ec4"))
+	text_mid(Vector2(cx, 5), ("Tomorrow: %s     " % today if today != "" else (Calendar.ahead(log.day) + "     ")) + line, Color("ff9ec4"))

@@ -20,6 +20,7 @@ const KINDS := {
 	"pastel": {"name": "Pastel palace house", "group": "Houses", "style": 8, "w": 5.0, "d": 12.0, "floors": 5},
 	"villa": {"name": "French villa", "group": "Houses", "style": 1, "w": 9.0, "d": 11.0, "floors": 2},
 	"block": {"name": "Collective block", "group": "Houses", "style": 4, "w": 18.0, "d": 9.0, "floors": 5},
+	"tap_the": {"name": "Khu tập thể", "group": "Houses", "flats": true, "plots": [[0, 0, 23.4, 6.2]]},
 	"office": {"name": "Office building", "group": "Houses", "style": 2, "w": 14.0, "d": 14.0, "floors": 8},
 	"apartments": {"name": "Apartment tower", "group": "Houses", "style": 9, "w": 18.0, "d": 15.0, "floors": 15},
 	"ba_dinh_square": {"open": true, "name": "Ba Đình square", "group": "Ba Đình", "plots": [[0, 0, 30.5, 57]]},
@@ -102,6 +103,9 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 	var at := Vector2(it.at[0], it.at[1])
 	if k.has("style"):
 		b.place_house(it, k.style)
+		return
+	if k.has("flats"):
+		TapThe.raise(b, it)
 		return
 	var turn: float = it.get("turn", 0.0)
 	if k.has("stall"):

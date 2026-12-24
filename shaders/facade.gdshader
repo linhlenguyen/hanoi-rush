@@ -207,6 +207,54 @@ void fragment() {
 			if (c.y < 0.45) col = mix(tint, lin(vec3(0.6)), 0.6) * 0.5;
 			glow = lin(vec3(1.0, 0.85, 0.55)) * night * step(0.55, r) * step(0.45, c.y) * 0.9;
 		}
+	} else if (style > 11.5) {
+		// 12: khu tap the: limewash gone black with forty years of rain. Balcony cages are real, see tap_the.gd
+		vec3 mould = lin(vec3(0.24, 0.24, 0.21));
+		col = wall * (0.72 + 0.4 * grime);
+		if (!side && W < 6.0) { // the staircase: pierced concrete blocks
+			if (fl < 0.5) {
+				if (abs(x - W * 0.5) < 0.95 && y < 2.4) {
+					col = lin(vec3(0.08, 0.08, 0.08));
+					glow = lin(vec3(1.0, 0.8, 0.45)) * night * 0.25;
+				}
+			} else if (rect(vec2(x, fy), vec2(0.4, 0.5), vec2(W - 0.4, 2.9)) > 0.5) {
+				vec2 q = abs(fract(vec2(x, fy) / 0.4) - 0.5);
+				if (q.x + q.y < 0.4) {
+					col = lin(vec3(0.10, 0.10, 0.10));
+					glow = lin(vec3(1.0, 0.82, 0.5)) * night * 0.7;
+				}
+			}
+		} else if (!side) {
+			float n = max(1.0, floor(W / 3.4 + 0.1));
+			float bw = W / n;
+			float bi = floor(x / bw);
+			float bx = x - bi * bw;
+			float r = h2(vec2(bi + seed * (front ? 1.0 : 2.3), fl * 3.1));
+			if (fl < 0.5) {
+				if (front && bx > 0.14 && bx < bw - 0.14 && y < 2.6) col = shop(bx, y, bw, r * 97.0 + bi, glow);
+			} else {
+				bool door = bx > 0.45 && bx < 1.35 && fy > 0.1 && fy < 2.35;
+				bool pane = bx > 1.65 && bx < bw - 0.4 && fy > 0.95 && fy < 2.35;
+				if (door || pane) {
+					vec3 shut = lin(mix(vec3(0.24, 0.42, 0.36), vec3(0.42, 0.30, 0.20), step(0.5, r)));
+					col = shut * (0.7 + 0.35 * step(0.5, fract(fy * 5.0)));
+					if (r > 0.35 && (pane || bx < 0.9)) {
+						col = lin(vec3(0.14, 0.16, 0.18));
+						glow = lin(vec3(1.0, 0.82, 0.5)) * night * step(0.5, r) * 1.5;
+					}
+				}
+			}
+		} else {
+			float wx = abs(x - W * 0.5);
+			if (wx < 0.35 && fy > 1.2 && fy < 2.2 && fl > 0.5 && y < sz.y - 5.0) {
+				col = lin(vec3(0.12, 0.13, 0.14));
+				glow = lin(vec3(1.0, 0.82, 0.5)) * night * step(0.6, h2(vec2(fl, seed)));
+			}
+		}
+		if (fy < 0.16) col = wall * 0.62; // floor slabs
+		float run = noise(vec2(x * 2.4 + seed * 5.0, y * 0.12));
+		col = mix(col, mould, 0.55 * smoothstep(0.5, 0.95, run) * smoothstep(0.0, 1.0, y / sz.y + 0.2));
+		col = mix(col, mould, 0.5 * smoothstep(sz.y - 2.2, sz.y, y + run * 1.2));
 	} else if (style > 9.5) {
 		// 10: shack: odd sheets of tin, planks and tarpaulin nailed to a frame
 		float pw = 0.9 + 0.5 * h1(seed + ln.x * 3.0);

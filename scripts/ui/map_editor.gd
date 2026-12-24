@@ -340,7 +340,7 @@ func face_road(b: Dictionary, reach := 14.0) -> bool:
 func _settle(b: Dictionary, p: Vector2) -> void:
 	b.at = [roundf(p.x), roundf(p.y)] if map.zoom < 6.0 else [snappedf(p.x, 0.1), snappedf(p.y, 0.1)]
 	var k: Dictionary = Landmarks.KINDS[b.kind]
-	if snap and (k.has("style") or k.has("stall")):
+	if snap and (k.has("style") or k.has("stall") or k.has("flats")):
 		face_road(b)
 
 func turn_by(deg: float) -> void:

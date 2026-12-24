@@ -284,11 +284,3 @@ func touches(p: Vector2, reach: float) -> bool:
 			if Geometry2D.get_closest_point_to_segment(p, _spot(r, d + 5.8), _spot(r, d - 5.8)).distance_to(p) < reach:
 				return true
 	return false
-
-## The next few departures, for the planner.
-static func upcoming(minute: float, n: int) -> Array:
-	var out := []
-	for row in TIMETABLE:
-		if row[0] > minute and out.size() < n:
-			out.append(row)
-	return out

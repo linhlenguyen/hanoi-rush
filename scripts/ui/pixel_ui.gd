@@ -17,9 +17,9 @@ const RED := Color("ff7a66")
 const BODY := Color("0f1218")
 const RIM := Color("3b4454")
 const APP := Color("0c9f55")          ## the delivery app's green
-const SHEET := Color("f4f6f5")
-const ON_SHEET := Color("1c222b")
-const ON_SHEET_DIM := Color("5f6a78")
+const SHEET := Color("171d28")
+const ON_SHEET := TEXT
+const ON_SHEET_DIM := DIM
 
 static var _shapes := {}
 static var font: Font = load("res://fonts/VT323-Regular.ttf")
@@ -142,8 +142,14 @@ func icon_pkg(p: Vector2, col: Color) -> void:
 ## A warehouse, garage or petrol station: its icon on a pale tile with a coloured rim.
 func place_badge(p: Vector2, kind: String, col: Color) -> void:
 	p = p.floor()
+	if kind in ["fare", "mark"]:
+		Glyphs.bare(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
+		return
 	draw_rect(Rect2(p - Vector2(7, 7), Vector2(15, 15)), INK)
 	draw_rect(Rect2(p - Vector2(6, 6), Vector2(13, 13)), col)
+	if kind == "home": # white on its colour: green is where you live
+		Glyphs.put(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
+		return
 	draw_rect(Rect2(p - Vector2(5, 5), Vector2(11, 11)), Color("f6f0de"))
 	Glyphs.put(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
 

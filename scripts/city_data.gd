@@ -14,9 +14,9 @@ const BASE_ROADS := [
 	["Giảng Võ", AVENUE, [-325,-60, -322,130, -325,318]],
 	["Đại Cồ Việt", AVENUE, [-325,318, -125,322, 256,322]],
 	["Lê Duẩn", AVENUE, [-130,-40, -135,125, -128,235, -125,322]],
-	["Điện Biên Phủ", AVENUE, [-365,-96, -282,-98, -217,-97, -130,-40]],
+	["Điện Biên Phủ", STREET, [-365,-96, -282,-98, -217,-97, -174,-69, -150,-70, -131,-78]],
 	["Nguyễn Thái Học", AVENUE, [-325,-60, -220,-50, -130,-40]],
-	["Tràng Thi", AVENUE, [-130,-40, -40,90, 20,125]],
+	["Tràng Thi", STREET, [-130,-40, -90,-15, -80,31, -40,90, 20,125]],
 	["Tràng Tiền", AVENUE, [20,125, 130,125, 246,120]],
 	["Phố Huế", AVENUE, [75,125, 78,322]],
 	["Trần Hưng Đạo", AVENUE, [-127,262, 70,270, 255,275]],
@@ -55,11 +55,25 @@ const BASE_ROADS := [
 	["Ngách Phúc Tân", ALLEY, [260,-35, 290,-30, 324,-24]],
 	["Ngách Bè Nổi", ALLEY, [266,80, 296,84, 326,88]],
 	["Ngách Bảo Linh", ALLEY, [277,202, 303,205, 316,201]],
+	# upstream, under Long Biên and Chương Dương bridges
+	["Gầm Cầu Long Biên", ALLEY, [299,-182, 302,-212, 304,-252, 302,-290, 294,-322, 276,-340]],
+	["Bãi Sông Hồng", ALLEY, [318,-148, 324,-190, 331,-226, 331,-254, 329,-290, 316,-314, 294,-322]],
+	["Ngách Chân Cầu", ALLEY, [273,-194, 280,-212, 302,-212]],
+	["Cửa Khẩu Long Biên", ALLEY, [256.67,-250, 280,-247, 304,-252, 331,-254]],
+	# downstream, under Vĩnh Tuy bridge to the end of the dyke
+	["Bạch Đằng", ALLEY, [279,280, 297,300]],
+	["Gầm Cầu Vĩnh Tuy", ALLEY, [298,268, 297,300, 297,322, 299,360, 296,400, 298,440, 294,476, 292,500, 288,524, 274,542]],
+	["Bãi Vĩnh Tuy", ALLEY, [316,201, 324,250, 324,290, 324,322, 322,360, 327,400, 322,440, 319,470, 312,498, 288,524]],
+	["Cửa Khẩu Thanh Lương", ALLEY, [255.02,361, 276,360, 299,360, 322,360]],
+	["Cửa Khẩu Bạch Đằng", ALLEY, [253.25,430, 275,432, 298,440, 322,440]],
+	["Cửa Khẩu Vĩnh Tuy", ALLEY, [254.55,500, 274,502, 292,500, 312,498]],
+	["Ngõ Đê Hữu Hồng", ALLEY, [276,360, 274,396, 275,432, 277,468, 274,502, 274,542]],
+	["Ngách Thanh Lương", ALLEY, [274,396, 296,400, 327,400]],
 	# --- French Quarter
 	["Hai Bà Trưng", STREET, [-133,155, 20,172, 135,175, 251,178]],
 	["Lý Thường Kiệt", STREET, [-130,205, 70,222, 253,226]],
 	["Bà Triệu", STREET, [20,125, 22,322]],
-	["Quang Trung", STREET, [-45,85, -42,322]],
+	["Quang Trung", STREET, [-40,90, -42,322]],
 	["Ngô Quyền", STREET, [135,125, 138,322]],
 	["Phan Chu Trinh", STREET, [195,122, 198,322]],
 	["Ngõ Tràng Tiền", ALLEY, [102,125, 106,150, 104,174]],
@@ -77,10 +91,10 @@ const BASE_ROADS := [
 	["Hàng Khay", ALLEY, [150,-61, 158,-10]],
 	["Lý Thái Tổ", STREET, [168,-60, 162,30, 160,124]],
 	["Lê Lai", STREET, [114,30, 238,32]],
-	["Nhà Chung", STREET, [-45,85, -36,10, -30,-65]],
+	["Nhà Chung", STREET, [-40,90, -28,68, -36,10, -30,-65]],
 	["Nhà Thờ", STREET, [6,12, -36,10]],
-	["Phủ Doãn", STREET, [-78,-54, -80,30]],
-	["Ngõ Huyện", ALLEY, [-33,-22, -79,-16]],
+	["Phủ Doãn", STREET, [-78,-54, -76,-8, -87,2]],
+	["Ngõ Huyện", ALLEY, [-33,-22, -76,-16]],
 	["Ngõ Thọ Xương", ALLEY, [-32,-44, -56,-42, -57,-19]],
 	["Ngõ Tràng Kênh", ALLEY, [200,-59, 203,31]],
 	["Ngõ Tông Đản", ALLEY, [200,31, 203,122]],
@@ -114,7 +128,7 @@ const BASE_ROADS := [
 	["Ngõ Cao Thắng", ALLEY, [140,-211, 146,-285]],
 	["Ngõ Cống Đục", ALLEY, [-33,-163, -34,-205, -32,-260]],
 	# --- Railway street and Ba Dinh
-	["Phố Đường Tàu", ALLEY, [-106,560, -106,322, -106,155, -105,-4]],
+	["Phố Đường Tàu", ALLEY, [-106,560, -106,322, -106,155, -105,-24]],
 	["Ngõ Đường Tàu", ALLEY, [-105,-47, -98,-150, -95,-253, -92,-303, -88,-363, -84,-429, -82,-491]],
 	["Lý Nam Đế", STREET, [-130,-250, -134,-150, -130,-40]],
 	["Nguyễn Tri Phương", STREET, [-172,-248, -174,-69]],
@@ -154,20 +168,20 @@ const BASE_ROADS := [
 	["Hàng Than", STREET, [20,-271, 38,-320, 45,-461]],
 	["Hàng Bún", STREET, [-60,-257, -55,-306, -50,-485]],
 	["Châu Long", STREET, [-128,-250, -125,-300, -118,-400, -112,-497]],
-	["Nguyễn Trường Tộ", STREET, [-121,-360, -52,-366, 41,-372, 205,-387]],
-	["Phó Đức Chính", STREET, [-115,-428, -51,-430, 44,-432, 112,-441]],
+	["Nguyễn Trường Tộ", STREET, [-121,-360, -52,-366, 41,-372, 188,-370, 205,-387]],
+	["Phó Đức Chính", STREET, [-115,-428, -51,-430, 44,-432, 92,-420, 100,-445]],
 	["Ngõ Hòe Nhai", ALLEY, [125,-332, 122,-380, 126,-435]],
 	["Ngõ Hàng Than", ALLEY, [-5,-314, -3,-369, -2,-431]],
 	["Ngõ Phó Đức Chính", ALLEY, [-2,-431, -4,-473]],
-	["Ngõ Yên Phụ", ALLEY, [82,-326, 80,-375, 84,-437]],
-	["Ngõ Hồng Phúc", ALLEY, [185,-332, 182,-385]],
+	["Ngõ Yên Phụ", ALLEY, [82,-326, 80,-375, 84,-422]],
+	["Ngõ Hồng Phúc", ALLEY, [185,-332, 182,-370]],
 	# --- The west: Kim Mã, Liễu Giai, Láng
 	["Đường Bưởi", AVENUE, [-622,-250, -626,-60]],
 	["Đường Láng", AVENUE, [-626,-60, -622,130, -600,318, -612,440, -590,560]],
 	["Kim Mã", AVENUE, [-325,-60, -450,-66, -626,-60]],
 	["Đội Cấn", STREET, [-535,-177, -624,-175]],
 	["Liễu Giai", AVENUE, [-535,-244, -535,-66]],
-	["Nguyễn Chí Thanh", AVENUE, [-472,-66, -466,62, -500,190, -600,318]],
+	["Nguyễn Chí Thanh", AVENUE, [-472,-66, -466,62, -500,190, -537,262, -545,314]],
 	["Đê La Thành", STREET, [-322,130, -400,110, -466,62, -540,62, -624,60]],
 	["Huỳnh Thúc Kháng", STREET, [-323,186, -400,190, -500,190]],
 	["Chùa Láng", STREET, [-500,190, -560,150, -622,130]],
@@ -187,12 +201,12 @@ const BASE_ROADS := [
 	["Ngõ Thái Hà", ALLEY, [-420,190, -425,250, -418,313]],
 	["Ngách Láng Hạ", ALLEY, [-425,250, -365,250, -323,253]],
 	["Ngõ Nguyên Hồng", ALLEY, [-470,190, -472,250, -480,313]],
-	["Ngách Nguyên Hồng", ALLEY, [-425,250, -472,250, -546,249]],
+	["Ngách Nguyên Hồng", ALLEY, [-425,250, -472,250, -530,249]],
 	["Ngõ Pháo Đài Láng", ALLEY, [-540,62, -545,108, -548,158]],
 	["Ngõ Chùa Láng", ALLEY, [-585,61, -588,105, -588,141]],
 	["Ngách Chùa Láng", ALLEY, [-545,108, -588,105]],
 	["Ngõ Chùa Nền", ALLEY, [-500,62, -506,112, -483,126]],
-	["Ngõ Trung Kính", ALLEY, [-560,150, -566,210, -552,257]],
+	["Ngõ Trung Kính", ALLEY, [-560,150, -566,210, -536,260]],
 	# --- The south: Bạch Mai, Bách Khoa, Tây Sơn
 	["Trường Chinh", AVENUE, [-590,560, -330,556, -125,560, 110,562, 256,556]],
 	["Trần Khánh Dư", AVENUE, [256,322, 253,440, 256,556]],
@@ -232,6 +246,71 @@ const BASE_ROADS := [
 	["Ngõ Bách Khoa", ALLEY, [25,400, 73,402]],
 	["Ngõ Vân Đồn", ALLEY, [48,322, 50,401]],
 	["Ngõ Trại Cá", ALLEY, [25,515, 74,513]],
+	# --- crooked lanes inside the blocks: 16 come out somewhere else, 46 are dead ends.
+	# An end that must stay a dead end has to be 14 m from other roads, or it is joined to them.
+	# Those called Hẻm are narrower, see RoadGraph.HEM.
+	["Hẻm 26 Nam Đồng", ALLEY, [-281,393, -262,394, -254,409, -260,421, -260.7,438.8]],
+	["Ngách 70 Linh Quang", ALLEY, [-275,124, -291,121, -288,110, -302,109, -303,119, -306.7,133.8]],
+	["Ngõ 75 Hàng Chiếu", ALLEY, [61,-207, 55,-187, 67,-181, 75,-187, 102.8,-185.6]],
+	["Hẻm 41 Quang Trung", ALLEY, [-43,254, -26,252, -28,232, -7,231, 2,243, -14,251]],
+	["Ngõ 23 Châu Long", ALLEY, [-127,-319, -142,-327, -150,-320, -145,-312, -144.3,-299.3]],
+	["Ngõ 61 Lý Thái Tổ", ALLEY, [161,91, 177,87, 185,105]],
+	["Ngách 12 Thịnh Quang", ALLEY, [-393,351, -410,354, -417,346, -427,352, -426,364, -426.4,379.1]],
+	["Ngõ 49 Bà Triệu", ALLEY, [20,193, 40,188, 44,199, 64,199, 64.7,173.2]],
+	["Hẻm 35 Chả Cá", ALLEY, [-3,-143, 18,-147, 23,-134, 33,-136, 47.1,-137]],
+	["Ngách 63 Trung Kính", ALLEY, [-559,234, -541,223, -548,212, -531,202, -515.9,179.4]],
+	["Ngách 85 Thái Thịnh", ALLEY, [-393,527, -409,525, -412,513, -423,513, -423,526, -443,532, -446,545, -460.5,545.6]],
+	["Ngõ 5 Hàng Mã", ALLEY, [9,-206, 10,-189, 18,-183, 30,-184, 43.6,-185]],
+	["Hẻm 46 Thông Phong", ALLEY, [-228,118, -214,102, -217,88]],
+	["Ngõ 63 Khâm Thiên", ALLEY, [-209,188, -215,168, -230,162]],
+	["Ngách 32 Thành Công", ALLEY, [-376,151, -373,169, -382,175, -401,168]],
+	["Ngõ 22 Mã Mây", ALLEY, [163,-171, 158,-188, 172,-195, 173.1,-210.4]],
+	["Hẻm 36 Thịnh Quang", ALLEY, [-391,332, -372,331, -364,341, -365,359, -347,362, -346.5,378.6]],
+	["Ngõ 3 Hàng Chiếu", ALLEY, [118,-210, 121,-192, 136,-195, 139,-183, 139.7,-171.4]],
+	["Ngõ 40 Đinh Tiên Hoàng", ALLEY, [109,86, 128,91, 140,108, 160.3,108.4]],
+	["Hẻm 72 Khâm Thiên", ALLEY, [-224,302, -242,298, -244,279, -254,271, -256.2,258.9]],
+	["Hẻm 65 Đông Tác", ALLEY, [-175,451, -154,451, -151,465, -165,469, -164,482, -151,479, -150.3,498.9]],
+	["Hẻm 78 Thái Thịnh", ALLEY, [-476,440, -482,460, -476,473, -481,487]],
+	["Hẻm 36 Chùa Láng", ALLEY, [-572,146, -575,163, -591,162, -597,169]],
+	["Ngõ 31 Yên Lãng", ALLEY, [-463,398, -447,393, -434,403]],
+	["Hẻm 63 Thành Công", ALLEY, [-432,159, -450,159, -463,146, -472,150]],
+	["Ngõ 11 Phùng Hưng", ALLEY, [-62,-135, -43,-138, -42,-150, -28,-147]],
+	["Ngõ 68 Giang Văn Minh", ALLEY, [-399,81, -380,77, -376,86, -367,88]],
+	["Ngách 13 Khâm Thiên", ALLEY, [-227,243, -211,254, -193,245]],
+	["Hẻm 93 Láng Hạ", ALLEY, [-399,250, -393,269, -380,268, -381,280]],
+	["Hẻm 42 Quán Thánh", ALLEY, [-244,-294, -244,-278, -226,-279, -218,-272]],
+	["Ngõ 43 Thụy Khuê", ALLEY, [-570,-246, -569,-226, -558,-219, -563,-201, -558,-193]],
+	["Ngõ 47 Tạ Quang Bửu", ALLEY, [24,454, 6,448, -3,457, -16,448, -24,457, -35,446]],
+	["Ngõ 41 Nhà Chung", ALLEY, [-35,-4, -18,-2, -8,-15]],
+	["Hẻm 76 Nguyên Hồng", ALLEY, [-478,295, -497,294, -501,280]],
+	["Hẻm 26 Thịnh Quang", ALLEY, [-393,427, -413,425, -420,413]],
+	["Ngõ 88 Hàng Chiếu", ALLEY, [89,-209, 92,-229, 109,-224, 115,-231]],
+	["Ngõ 75 Hàng Bún", ALLEY, [-54,-349, -38,-343, -34,-353, -24,-351]],
+	["Ngõ 44 Thụy Khuê", ALLEY, [-387,-240, -389,-259, -376,-261, -367,-253, -355,-266, -363,-274, -353,-288]],
+	["Hẻm 52 Cát Linh", ALLEY, [-205,3, -205,-18, -193,-25]],
+	["Ngách 40 Nguyên Hồng", ALLEY, [-491,250, -492,231, -505,232]],
+	["Ngõ 82 Đào Tấn", ALLEY, [-558,-119, -554,-136, -564,-140, -561,-152, -551,-158]],
+	["Hẻm 43 Trung Tả", ALLEY, [-283,251, -299,247, -296,230, -312,226, -305,209, -297,206]],
+	["Ngách 38 Nguyên Hồng", ALLEY, [-451,250, -447,268, -454,276, -448,289]],
+	["Hẻm 62 Thái Thịnh", ALLEY, [-575,440, -578,457, -591,467]],
+	["Ngõ 58 Quán Thánh", ALLEY, [50,-322, 50,-303, 63,-296]],
+	["Ngõ 70 Nhà Chung", ALLEY, [-38,29, -20,30, -14,48]],
+	["Hẻm 48 Giang Văn Minh", ALLEY, [-398,11, -378,15, -377,26, -387,37, -379,46]],
+	["Ngõ 52 Phạm Ngọc Thạch", ALLEY, [-227,541, -246,540, -251,522, -244,513]],
+	["Hẻm 55 Thành Công", ALLEY, [-431,107, -416,112, -419,122, -407,136, -396,127, -380,134]],
+	["Ngách 28 Cao Thắng", ALLEY, [142,-242, 125,-245, 117,-262, 127,-268]],
+	["Hẻm 13 Ngô Quyền", ALLEY, [138,306, 155,304, 165,289, 177,291, 179,300]],
+	["Ngõ 38 Thụy Khuê", ALLEY, [-596,-248, -594,-265, -608,-266, -606,-281, -588,-282, -587,-293, -601,-303]],
+	["Hẻm 99 Phạm Ngọc Thạch", ALLEY, [-229,413, -209,418, -199,411]],
+	["Ngách 67 Láng Hạ", ALLEY, [-363,229, -383,229, -383,216, -396,211, -407,215, -407,224]],
+	["Ngõ 37 Hàng Buồm", ALLEY, [114,-170, 118,-150, 136,-151]],
+	["Ngách 86 Thái Thịnh", ALLEY, [-394,515, -374,511, -368,527, -350,530, -351,539]],
+	["Hẻm 6 Đê La Thành", ALLEY, [-572,61, -567,45, -576,40, -591,43, -597,35]],
+	["Ngõ 42 Hai Bà Trưng", ALLEY, [147,175, 153,156, 167,160, 173,145, 160,141]],
+	["Hẻm 51 Quang Trung", ALLEY, [-44,151, -60,147, -65,137, -74,135]],
+	["Hẻm 45 Đê La Thành", ALLEY, [-333,127, -339,144, -350,144, -349,165, -340,167]],
+	["Ngõ 35 Khâm Thiên", ALLEY, [-154,184, -157,166, -172,171, -180,166]],
+	["Hẻm 30 Hàng Bún", ALLEY, [-54,-329, -73,-331, -73,-347]],
 ]
 
 ## Points of interest that get a lot reserved next to a road.
@@ -278,6 +357,9 @@ const BASE_BUILDINGS := [
 	["ho_chi_minh_museum", -402, -126, -90, 1], ["one_pillar", -440, -132, 0, 1.2], ["stilt_house", -437, -190, 0, 1],
 	["bach_thao", -488, -174.5, 0, 1], ["national_assembly", -249, -135, 90, 1], ["party_office", -249, -212, 90, 1],
 	["war_memorial", -249, -184, 0, 1], ["doan_mon", -195, -195, 90, 1], ["foreign_ministry", -195, -116, 0, 1],
+	# khu tập thể
+	["tap_the", -215.4, 471.5, 88.1, 1], ["tap_the", -311.5, 405, 93.3, 1], ["tap_the", -507.6, 146.4, -75.1, 1], ["tap_the", -342.1, 30.3, -90.9, 1],
+	["tap_the", -80, 456.5, 0, 1], ["tap_the", 37.4, 359.3, 87.1, 1], ["tap_the", -526, 426.5, 0, 1], ["tap_the", -450.2, 471.4, 87.6, 1], ["tap_the", -66, -398.2, -88.4, 1],
 	# the rest of the city
 	["quan_thanh", -290, -315, 0, 1], ["cua_bac", -175, -274, 0, 1], ["water_tower", -2, -288, 0, 1], ["dong_xuan", 59, -238, 0, 1],
 	["history_museum", 218, 82, 0, 1], ["station", -150, 271, 0, 1], ["glass_tower", -440, -31, 0, 1], ["twin_towers", -540, 378, 0, 1],
@@ -312,9 +394,10 @@ const BASE_BASINS := [
 	[150, 470, 80],    # Minh Khai
 	[322, 40, 70],     # Phúc Tân, where the river itself comes up
 	[318, -112, 56],
+	[318, 420, 60],
 ]
 ## City side of the Red River.
-const RIVER := [276,-285, 262,-372, 163,-456, 5,-502, -130,-528, -255,-528, -335,-571, -430,-590, -560,-612, -760,-650]
+const RIVER := [278,-368, 262,-372, 163,-456, 5,-502, -130,-528, -255,-528, -335,-571, -430,-590, -560,-612, -760,-650]
 ## Everything the maps show, and the outline houses stay inside.
 const WORLD := Rect2(-672, -588, 1476, 1172)
 ## The road bridges over the Red River: [name, x, y of the foot by the city, x, y of the other one].
@@ -323,14 +406,14 @@ const FIELD_TRACKS := ["Đường Cánh Đồng", "Đường Ra Đồng", "Đư�
 ## The land across the river, for the maps.
 const FAR := [499,-600, 501,-150, 497,0, 501,150, 496,400, 499,600, 1000,600, 1000,-600]
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
-const BANK := [263,-216, 291,-210, 314,-192, 336,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 336,201, 324,250, 302,288, 268,304]
+const BANK := [262,-366, 292,-346, 326,-326, 342,-296, 344,-254, 343,-216, 338,-180, 338,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 338,201, 339,250, 338,322, 336,360, 340,400, 336,440, 333,472, 326,504, 308,536, 268,560]
 ## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses].
 const FLYOVERS := [
 	["Trường Chinh|Cầu vượt Ngã Tư Sở", -330, 556],
 	["Giảng Võ, Tây Sơn|Cầu vượt Thái Hà", -325, 318],
 	["Lê Duẩn, Giải Phóng|Cầu vượt Kim Liên", -125, 322],
 ]
-const DYKE := [250,-200, 236,-60, 240,60, 252,180, 256,322]
+const DYKE := [240,-360, 262,-290, 250,-200, 236,-60, 240,60, 252,180, 256,322, 253,440, 256,562]
 const LIMITS := [-645,-255, -672,-385, -645,-512, -548,-582, -430,-584, -334,-563, -252,-517, -130,-517, 4,-492,
 	157,-446, 253,-366, 273,-285, 246,-60, 250,60, 262,180, 266,322, 266,575, -596,578, -630,440, -616,318, -640,130, -643,-60]
 
@@ -353,7 +436,7 @@ static func dyke(z: float) -> float:
 static func district_of(p: Vector2) -> int:
 	if p.x > 430.0:
 		return 8
-	if p.x > 246.0 and p.y > -216.0 and p.y < 304.0 and p.x > dyke(p.y) + 12.0:
+	if p.x > 246.0 and p.y > -366.0 and p.y < 560.0 and p.x > dyke(p.y) + 12.0:
 		return 7
 	if p.x > -528.0 and p.x < -120.0 and p.y > -234.0 and p.y < -84.0:
 		return 3
@@ -381,6 +464,24 @@ const DEPOTS := {"warehouse": "warehouses", "garage": "garages", "fuel": "fuels"
 static var ROADS: Array = []           ## [name, type, [x, y, x, y, ...]]
 static var WAREHOUSES: Array = []
 static var GARAGES: Array = []
+
+## Places to live. rent: a day, price: to buy, rest: how much further a night's sleep there takes you.
+const HOMES := [
+	{"id": "tro", "name": "Phòng Trọ Bạch Mai", "at": [110, 460], "rent": 30, "price": 900, "rest": 0.9, "floors": 2, "wall": "c9b184", "roof": "tin", "text": "A bed, a fan, thin walls. The cheapest."},
+	{"id": "tapthe", "name": "Tập Thể Khâm Thiên", "at": [-190, 150], "rent": 60, "price": 1900, "rest": 1.0, "floors": 5, "wall": "d8b15e", "roof": "flat", "text": "An old block near the station."},
+	{"id": "lang", "name": "Chung Cư Cầu Giấy", "at": [-440, 60], "rent": 75, "price": 2300, "rest": 1.05, "floors": 8, "wall": "d5dbe0", "roof": "flat", "text": "A small new flat with a lift."},
+	{"id": "vuon", "name": "Nhà Vườn Long Biên", "at": [470, 30], "rent": 50, "price": 1700, "rest": 1.15, "floors": 1, "wall": "efe3c2", "roof": "tile", "text": "Quiet garden, long way to work."},
+	{"id": "phoco", "name": "Nhà Ống Phố Cổ", "at": [70, -190], "rent": 110, "price": 3800, "rest": 1.1, "floors": 4, "wall": "e9c46a", "roof": "tile", "text": "In the middle of everything."},
+	{"id": "hotay", "name": "Biệt Thự Hồ Tây", "at": [-290, -330], "rent": 150, "price": 5200, "rest": 1.25, "floors": 3, "wall": "f4efe2", "roof": "tile", "text": "Lake breeze, and you sleep like a log."},
+]
+const FIRST_HOME := "tapthe"
+const CHEAPEST := "tro"
+
+static func home(id: String) -> Dictionary:
+	for h in HOMES:
+		if h.id == id:
+			return h
+	return HOMES[0]
 static var FUELS: Array = []
 static var LAKES: Array = []
 static var BASINS: Array = []

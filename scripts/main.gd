@@ -27,6 +27,7 @@ var world := SubViewport.new()
 var hud := Hud.new()
 var planner := Planner.new()
 var shop := Shop.new()
+var homes := HomesScreen.new()
 var menus := Menus.new()
 var editor := MapEditor.new()
 var rain := CPUParticles3D.new()
@@ -134,16 +135,19 @@ func _ready() -> void:
 	planner.game = self
 	editor.city = city
 	_built = hash(CityData.current())
-	for s in [hud, planner, shop, menus, editor]:
+	for s in [hud, planner, shop, homes, menus, editor]:
 		add_child(s)
 		s.hide()
 	planner.closed.connect(_planner_closed)
 	shop.closed.connect(_shop_closed)
+	homes.closed.connect(_homes_closed)
+	homes.sleep.connect(func(): GS.go_home())
 	menus.chosen.connect(_menu)
 	editor.leave.connect(_leave_editor)
 	GS.cargo_changed.connect(_cargo_changed)
 	GS.route_changed.connect(func(): _path_wait = 0.0)
 	GS.shift_over.connect(_shift_over)
+	GS.dawn.connect(_new_date)
 	_title()
 	if start_at != Vector2.INF:
 		_test_ride()
@@ -166,8 +170,8 @@ func _fit_view() -> void:
 
 func _bind_keys() -> void:
 	var keys := {"throttle": [KEY_W, KEY_UP], "brake": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
-		"slide": [KEY_SPACE], "horn": [KEY_H], "use": [KEY_F, KEY_ENTER], "turn_left": [KEY_Q], "turn_right": [KEY_E], "plan": [KEY_TAB], "pause": [KEY_ESCAPE], "back_look": [KEY_C], "mute": [KEY_M], "radio": [KEY_R], "fullscreen": [KEY_F11], "view": [KEY_V], "phone_up": [KEY_PAGEUP], "phone_down": [KEY_PAGEDOWN], "phone": [KEY_P]}
-	var pad := {"slide": JOY_BUTTON_B, "horn": JOY_BUTTON_LEFT_STICK, "radio": JOY_BUTTON_DPAD_UP, "use": JOY_BUTTON_A, "plan": JOY_BUTTON_Y, "pause": JOY_BUTTON_START, "back_look": JOY_BUTTON_RIGHT_SHOULDER, "view": JOY_BUTTON_LEFT_SHOULDER, "phone": JOY_BUTTON_DPAD_DOWN}
+		"slide": [KEY_SPACE], "horn": [KEY_H], "use": [KEY_F, KEY_ENTER], "turn_left": [KEY_Q], "turn_right": [KEY_E], "plan": [KEY_TAB], "pause": [KEY_ESCAPE], "back_look": [KEY_C], "mute": [KEY_M], "radio": [KEY_R], "fullscreen": [KEY_F11], "view": [KEY_V], "phone_up": [KEY_PAGEUP], "phone_down": [KEY_PAGEDOWN], "phone": [KEY_P], "accept": [KEY_G], "decline": [KEY_X]}
+	var pad := {"slide": JOY_BUTTON_B, "horn": JOY_BUTTON_LEFT_STICK, "radio": JOY_BUTTON_DPAD_UP, "use": JOY_BUTTON_A, "plan": JOY_BUTTON_Y, "pause": JOY_BUTTON_START, "back_look": JOY_BUTTON_RIGHT_SHOULDER, "view": JOY_BUTTON_LEFT_SHOULDER, "phone": JOY_BUTTON_DPAD_DOWN, "accept": JOY_BUTTON_X, "decline": JOY_BUTTON_DPAD_LEFT}
 	var axes := {"throttle": [JOY_AXIS_TRIGGER_RIGHT, 1.0], "brake": [JOY_AXIS_TRIGGER_LEFT, 1.0], "left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0],
 		"turn_left": [JOY_AXIS_RIGHT_X, -1.0], "turn_right": [JOY_AXIS_RIGHT_X, 1.0]}
 	for a in keys:
@@ -252,15 +256,15 @@ func _lights() -> void:
 ## Sky and light for the time of day.
 func _daylight(minute: float) -> void:
 	var h := minute / 60.0
-	var dawn := clampf(1.0 - absf(h - 6.6) / 1.8, 0.0, 1.0)
+	var dawn := clampf(1.0 - absf(fmod(h, 24.0) - 6.6) / 1.8, 0.0, 1.0)
 	var dusk := clampf(1.0 - absf(h - 17.6) / 1.3, 0.0, 1.0)
-	var night := smoothstep(17.4, 18.9, h)
+	var night := smoothstep(17.4, 18.9, h) * (1.0 - smoothstep(28.6, 29.9, h)) # 30 is six in the morning
 	var grey := 0.8 * GS.weather.grey(minute)
 	var haze := GS.weather.fog(minute)
 	var hard := GS.weather.rain(minute)
 	var warm := maxf(dawn, dusk)
 	var clear := 1.0 - grey
-	var gold := smoothstep(13.3, 16.6, h) * (1.0 - night) # the afternoon turns yellow, then orange
+	var gold := smoothstep(13.3, 16.6, h) * (1.0 - night) * float(h < 24.0) # the afternoon turns yellow, then orange
 	var noon := smoothstep(8.5, 11.5, h) * (1.0 - smoothstep(13.0, 15.5, h))
 	var top := Color("5fa3cf").lerp(Color("3f8fd6"), noon).lerp(Color("8f9fb0"), gold * 0.45).lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(Color("10162e"), night)
 	var low := Color("d3e0e4").lerp(Color("b9d6ea"), noon).lerp(Color("f0d493"), gold * 0.8).lerp(Color("ffb068"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(Color("3d3350"), night)
@@ -277,6 +281,8 @@ func _daylight(minute: float) -> void:
 	env.fog_light_color = low
 	var gust := GS.weather.gust(minute, Time.get_ticks_msec() / 1000.0)
 	RenderingServer.global_shader_parameter_set("wind", gust)
+	RenderingServer.global_shader_parameter_set("sky_top", Vector3(top.r, top.g, top.b)) # for the water to mirror
+	RenderingServer.global_shader_parameter_set("sky_low", Vector3(low.r, low.g, low.b))
 	env.fog_density = (0.0042 + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0)
 	RenderingServer.global_shader_parameter_set("night", clampf(night + dusk * 0.25 + grey * 0.12, 0.0, 1.0))
 	RenderingServer.global_shader_parameter_set("wetness", GS.weather.wet(minute))
@@ -336,11 +342,15 @@ func _storm(dt: float) -> void:
 		_flood_told = false
 
 func _make_markers() -> void:
+	_home_ring = _marker(MapView.OWN_HOME, 3.7, 14.0)
+	world.add_child(_home_ring)
 	for p in city.pois:
-		var n := _marker(MapView.POI_COL[p.kind], 3.6, 9.0)
+		var n := _marker(MapView.POI_COL[p.kind], 3.6 if p.kind != "home" else 2.6, 9.0 if p.kind != "home" else 4.0)
 		n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 		world.add_child(n)
 		_poi_rings.append(n)
+		if p.kind == "home":
+			n.set_meta("home", p.id)
 	_ribbon.material_override = Models.marker_material(Color("35e07c"), 2)
 	_ribbon.mesh = ArrayMesh.new()
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -372,7 +382,7 @@ func _marker(col: Color, r: float, tall: float) -> Node3D:
 
 # ------------------------------------------------------------- state changes
 func _show_only(s: Control) -> void:
-	for x in [planner, shop, menus, editor]:
+	for x in [planner, shop, homes, menus, editor]:
 		x.visible = x == s
 	view.visible = s != editor
 	hud.visible = state == RIDE
@@ -385,7 +395,7 @@ func _title() -> void:
 	GS.weather.force("sunny")
 	GS.graph.roll_day(GS.rng)
 	GS.graph.set_events([])
-	GS.night = false
+	GS.energy = 1.0
 	player.visible = false
 	player.pos = Vector2(48, -100)
 	trouble.clear()
@@ -440,15 +450,23 @@ func _test_ride() -> void:
 	traffic.player_pos = player.pos
 	traffic.refill()
 
-func begin_day(late_shift := false) -> void:
+func begin_day(evening := false) -> void:
 	_stop_eating()
-	GS.start_day(late_shift)
-	var home := GS.poi("ga")
+	GS.start_day(evening)
+	city.keep_hours(GS.minute, Vector2.INF, true)
+	var home := GS.poi(GS.home)
+	if home.is_empty(): # an edited map may have no room for it
+		for p in city.pois:
+			if p.kind == "home":
+				home = p
+				GS.home = p.id
+				break
 	if home.is_empty():
 		home = city.pois[0]
 	var e := graph.edges[home.edge]
 	var d: Vector2 = e.dir * home.side
-	player.place(home.stop - d * 16.0, d)
+	player.place(home.stop, d)
+	_home_wait = 0.0
 	player.visible = true
 	player.refresh_look()
 	traffic.player_pos = player.pos
@@ -465,10 +483,22 @@ func begin_day(late_shift := false) -> void:
 	_ride()
 	_sky = ""
 	_flood_told = false
-	GS.toast.emit(("Night %d: %s" if GS.night else "Day %d: %s") % [GS.date(), forecast()], GS.INFO)
+	_announce()
+	_yawned = false
+
+func _announce() -> void:
+	GS.toast.emit("Day %d: %s" % [GS.day, forecast()], GS.INFO)
 	for ev in GS.events:
 		GS.toast.emit("%s: %s" % [Calendar.EVENTS[ev].name, Calendar.EVENTS[ev].text], Color("ff9ec4"))
-	_yawned = false
+
+## Six in the morning and still riding.
+func _new_date() -> void:
+	fares.new_date()
+	mates.new_date()
+	festive.dress(GS.events)
+	train.reset()
+	GS.toast.emit("Out all night!" + (" Rent due: %s" % GS.cash(GS.rent()) if GS.rent() > 0 else ""), GS.BAD)
+	_announce()
 
 ## The rest of the day in a few words.
 static func forecast() -> String:
@@ -504,6 +534,23 @@ func _planner_closed() -> void:
 	if planner.loaded > 0:
 		GS.advance(2.0 * planner.loaded) # strapping parcels down takes time
 
+func open_homes(how: String, door := "") -> void:
+	if state == RIDE:
+		state = SCREEN
+	_show_only(homes)
+	homes.open(how, door)
+
+func _homes_closed() -> void:
+	match homes.mode:
+		"door":
+			_home_wait = 0.0
+			_ride()
+		"evening":
+			_show_only(menus)
+			menus.open("summary")
+		"first":
+			begin_day()
+
 func _shop_closed() -> void:
 	player.refresh_look()
 	if shop.at_garage:
@@ -530,7 +577,20 @@ func _menu(what: String) -> void:
 			if GS.has_save():
 				menus.open("confirm")
 			else:
-				_menu("new_yes")
+				_menu("new_home")
+		"new_home": # choose where to live first
+			GS.reset()
+			open_homes("first")
+		"homes":
+			open_homes("evening")
+		"way_home":
+			if GS.route.has({"poi": GS.home}):
+				GS.toggle_poi(GS.home)
+			GS.route.push_front({"poi": GS.home})
+			GS.route_changed.emit()
+			_ride()
+		"street":
+			GS.pass_out()
 		"new_yes":
 			GS.reset()
 			begin_day()
@@ -571,7 +631,7 @@ func _menu(what: String) -> void:
 			shop.open(false)
 		"next":
 			begin_day()
-		"night":
+		"evening":
 			begin_day(true)
 		"quit":
 			get_tree().quit()
@@ -588,9 +648,19 @@ func _unhandled_input(e: InputEvent) -> void:
 		_zoom_dirty = 0.6
 	elif e is InputEventMouseButton and e.pressed and state == RIDE and e.button_index == MOUSE_BUTTON_LEFT:
 		if hud.fold_tab().grow(3).has_point(e.position):
-			_fold_phone(not hud.folded)
+			_fold_phone(hud.raised())
+		elif fares.request != null and hud.take_button.has_point(e.position):
+			fares.accept()
+		elif fares.request != null and hud.skip_button.has_point(e.position):
+			fares.decline()
+		else:
+			hud.tap_map(e.position)
+	elif state == RIDE and e.is_action_pressed("accept"):
+		fares.accept()
+	elif state == RIDE and e.is_action_pressed("decline"):
+		fares.decline()
 	elif state == RIDE and (e.is_action_pressed("phone") or e.is_action_pressed("phone_up") or e.is_action_pressed("phone_down")):
-		_fold_phone(e.is_action("phone_down") if not e.is_action("phone") else not hud.folded)
+		_fold_phone(e.is_action("phone_down") if not e.is_action("phone") else hud.raised())
 	elif e.is_action_pressed("radio") and state in [RIDE, PAUSE]:
 		_menu("radio")
 	elif e.is_action_pressed("mute"):
@@ -612,6 +682,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			planner.close()
 		elif shop.visible:
 			shop.close()
+		elif homes.visible and homes.mode == "first":
+			_title()
+		elif homes.visible:
+			homes.close()
 	elif e.is_action_pressed("plan"):
 		get_viewport().set_input_as_handled()
 		if state == RIDE:
@@ -625,6 +699,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			planner.close()
 		elif shop.visible:
 			shop.close()
+		elif homes.visible:
+			homes.close()
 
 func _input(e: InputEvent) -> void:
 	# Tab must not wander off into GUI focus handling
@@ -699,6 +775,9 @@ func use() -> void:
 		GS.toast.emit("Not with the police after you!", GS.BAD)
 		Sfx.play("deny")
 		return
+	if mates.ready_to_help():
+		mates.accept_help()
+		return
 	var p := near_poi()
 	if p.is_empty():
 		var w := fares.near()
@@ -720,6 +799,8 @@ func use() -> void:
 			open_planner(p.id)
 		"garage":
 			open_shop()
+		"home":
+			open_homes("door", p.id)
 		"fuel":
 			if GS.refuel():
 				_fuel_warned = false
@@ -775,6 +856,7 @@ func _physics_process(dt: float) -> void:
 		_handover(dt)
 		_red_lights()
 		GS.tick(dt)
+		city.keep_hours(GS.minute, player.pos)
 	elif state == TITLE or state == EDIT:
 		traffic.player_vel = Vector2.ZERO
 		traffic.step(dt, GS.minute)
@@ -818,23 +900,25 @@ func _handover(dt: float) -> void:
 			return
 	_hand_id = -1
 	var q := near_poi()
-	if not q.is_empty():
+	if mates.ready_to_help():
+		hud.prompt_icon = "mate"
+		hud.prompt = mates.ask_help()
+	elif not q.is_empty():
 		hud.prompt_icon = Glyphs.PLACE[q.kind]
 		match q.kind:
 			"warehouse":
 				hud.prompt = "[F] Load parcels at %s" % q.name
 			"garage":
 				hud.prompt = "[F] Repairs, parts and bikes"
+			"home":
+				hud.prompt = "[F] Home: go to bed, or move" if q.id == GS.home else "[F] Look at %s: %s" % [q.name, "yours" if GS.homes.has(q.id) else "%s a day" % GS.cash(q.data.rent)]
 			"fuel":
 				hud.prompt = ("[F] Swap battery  %s" if GS.electric() else "[F] Fill up  %s") % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else ("Battery is full" if GS.electric() else "Tank is full")
 	elif speed < 3.0:
-		for c in train.crossings:
-			if c.closed and c.at.distance_to(player.pos) < 22.0:
-				hud.prompt = "Barriers down: train passing"
 		var ride := fares.near()
 		var fix := mates.near()
 		if hud.prompt == "" and ride != null and (GS.passenger().is_empty() or fix == null):
-			hud.prompt_icon = "person"
+			hud.prompt_icon = "face"
 			hud.prompt = fares.offer(ride)
 		elif hud.prompt == "" and fix != null:
 			hud.prompt_icon = "help"
@@ -845,7 +929,12 @@ func _handover(dt: float) -> void:
 			hud.prompt_icon = Glyphs.STALL[s[2]]
 			hud.prompt = GS.no_sale(s[2])
 			if hud.prompt == "":
-				hud.prompt = "[F] %s  %s, %d min: %s" % [m.name, GS.cash(GS.price_of(s[2])), m.takes, GS.PERKS[m.gives]] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
+				var more := "+%d%% stamina, " % roundi(minf(GS.rest_of(s[2]), 1.0 - GS.energy) * 100.0) if m.has("rest") and GS.energy < 0.99 else ""
+				hud.prompt = "[F] %s  %s, %d min: %s%s" % [m.name, GS.cash(GS.price_of(s[2])), m.takes, more, GS.PERKS[m.gives]] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
+		if hud.prompt == "": # someone to talk to comes first: the barriers can be seen anyway
+			for c in train.crossings:
+				if c.closed and c.at.distance_to(player.pos) < 22.0:
+					hud.prompt = "Barriers down: train passing"
 
 func _red_lights() -> void:
 	var e := graph.edges[player.loc.edge]
@@ -871,14 +960,16 @@ func _process(dt: float) -> void:
 		_zoom_dirty -= dt
 		if _zoom_dirty <= 0.0:
 			_save_settings()
-	traffic.density = lerpf(1.0, 0.45, smoothstep(1200.0, 1290.0, GS.minute))
+	traffic.density = lerpf(1.0, 0.45, smoothstep(1200.0, 1290.0, GS.minute) * (1.0 - smoothstep(1720.0, 1800.0, GS.minute)))
 	traffic.sight = maxf(60.0, cam.size * 1.3) if _iso_on else 60.0
 	if state != PAUSE:
 		metro.step(dt)
 		traffic.fans = 0.55 * smoothstep(Calendar.FULL_TIME - 5.0, Calendar.FULL_TIME + 10.0, GS.minute) * (1.0 - smoothstep(Calendar.PARTY_OVER - 40.0, Calendar.PARTY_OVER, GS.minute)) if "football" in GS.events and state != TITLE else 0.0
-		if GS.tired() > 0.3 and not _yawned and state == RIDE:
+		if GS.energy > 0.2:
+			_yawned = false
+		elif GS.tired() > 0.6 and not _yawned and state == RIDE:
 			_yawned = true
-			GS.toast.emit("Your eyes are closing: coffee or trà đá keeps you awake", GS.BAD)
+			GS.toast.emit("Your eyes are closing: coffee keeps you steady", GS.BAD)
 		leisure.asleep = GS.minute > 1320.0
 		leisure.player_pos = player.pos
 		leisure.step(dt)
@@ -886,6 +977,7 @@ func _process(dt: float) -> void:
 	if _signal_wait <= 0.0:
 		_signal_wait = 0.25
 		city.update_signals(traffic.clock)
+	RenderingServer.global_shader_parameter_set("rider", Vector3(player.pos.x, player.height, player.pos.y)) # rice parts round them
 	if state == TITLE or state == EDIT:
 		_orbit += dt * 0.05
 		var c := Vector3(48, 0, -124)
@@ -911,12 +1003,19 @@ func _process(dt: float) -> void:
 		var ear := cam.global_basis.x
 		Sfx.street.step(dt, traffic, player.pos, Vector2(ear.x, ear.z).normalized(), state != EDIT, state == RIDE)
 	if state == RIDE:
+		_home_wait -= dt
+		if _home_wait <= 0.0:
+			_home_wait = 3.0
+			_measure_home()
 		_path_wait -= dt
 		if _path_wait <= 0.0:
 			_path_wait = 0.4
 			_navigate()
 		var e := graph.edges[player.loc.edge]
-		hud.street = e.name if player.loc.dist < 12.0 else ""
+		if GS.route.has(GS.MARK) and GS.poi("mark").stop.distance_to(player.pos) < 9.0:
+			GS.clear_mark()
+			GS.toast.emit("You have arrived", GS.GOOD)
+			Sfx.play("ding")
 		if GS.fuel < 0.18 and not _fuel_warned:
 			_fuel_warned = true
 			GS.toast.emit("Battery is low: petrol stations swap them" if GS.electric() else "Fuel is low: look for an F on the map", GS.BAD)
@@ -924,15 +1023,15 @@ func _process(dt: float) -> void:
 const ISO_PITCH := 0.6155       ## true isometric: atan(1 / sqrt 2)
 const ISO_SIZE := 34.0          ## metres from the bottom to the top of the screen
 const ISO_FAR := 140.0
-const BUBBLE := [8.0, 0.3]      ## see-through circle round the bike: least radius, and share of the view height
+const BUBBLE := [9.6, 0.36]      ## see-through circle round the bike: least radius, and share of the view height
 const VIEW_REACH := 60.0        ## metres around the rider where the route is kept in view
 const ZOOM_MIN := [0.65, 0.45]
 const ZOOM_MAX := [2.6, 1.65]
 var _zoom_dirty := 0.0          ## counts down to saving a new zoom
 
 func _fold_phone(down: bool) -> void:
-	if hud.folded != down:
-		hud.folded = down
+	if hud.raised() == down:
+		hud.fold(down)
 		Sfx.play("click")
 		_save_settings()
 
@@ -1149,6 +1248,27 @@ func _path_clear() -> void:
 	path_edges = []
 	turn_hint = {}
 	(_ribbon.mesh as ArrayMesh).clear_surfaces()
+
+var _home_wait := 0.0
+var _home_ring: Node3D
+var _told_home := false
+
+## How far your bed is, and a word when there is only just enough stamina to reach it.
+func _measure_home() -> void:
+	var home := GS.poi(GS.home)
+	if home.is_empty():
+		return
+	_home_ring.position = Vector3(home.stop.x, 0.08 + Terrain.h(home.stop), home.stop.y)
+	for n in _poi_rings: # yours has the green ring instead
+		if n.has_meta("home"):
+			n.visible = n.get_meta("home") != GS.home
+	GS.home_dist = graph.path_to(graph.explore(player_loc(), GS.minute, GS.pace(), false), home).dist
+	if not GS.should_head_home():
+		_told_home = false
+	elif not _told_home:
+		_told_home = true
+		GS.toast.emit("Time to head home, or you will pass out on the way", GS.BAD)
+		Sfx.play("ding")
 
 func _navigate() -> void:
 	if GS.route.is_empty():

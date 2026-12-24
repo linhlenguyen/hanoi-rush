@@ -7,6 +7,7 @@ var ax := PackedVector2Array()
 var h := PackedVector2Array()
 var height := PackedFloat32Array()
 var _cells := {}
+var off := {}                    ## boxes that are not there just now
 var frame := Transform2D.IDENTITY   ## where boxes are added, see CityBuilder.set_frame
 
 func add(center: Vector2, axis: Vector2, half: Vector2, tall := 10.0) -> int:
@@ -37,6 +38,10 @@ func _near(lo: Vector2, hi: Vector2) -> Dictionary:
 			if pool != null:
 				for id in pool:
 					out[id] = true
+	if not off.is_empty():
+		for id in out.keys():
+			if off.has(id):
+				out.erase(id)
 	return out
 
 func overlaps(center: Vector2, axis: Vector2, half: Vector2) -> bool:

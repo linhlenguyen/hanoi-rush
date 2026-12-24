@@ -52,6 +52,7 @@ class Agent:
 	var next_lat: float
 	var stuck := 0.0
 	var ghost := 0.0             ## pushes in without waiting its turn, but never through anyone
+	var flee := 0.0             ## on the rails with a train coming: squeezes out past anybody
 	var back := 0.0              ## seconds left of backing out of a knot
 	var bold: float
 	var paint: Color
@@ -75,7 +76,9 @@ class Walker:
 	var cross := 0.0
 	var pos: Vector2
 	var dir: Vector2
-	var hop := Vector2.ZERO
+	var hop := Vector2.ZERO    ## how far they are off their line, see _walk
+	var aside := Vector2.ZERO  ## where a jump clear is taking them
+	var face := INF            ## which way the body is turned; follows dir
 	var cloth: float
 	var look: int              ## 0 bareheaded, 1 conical hat, 2 hawker with a shoulder pole
 	var phase: float
@@ -243,6 +246,8 @@ func _spawn(min_d: float) -> void:
 		if r < 0.0:
 			a.kind = BICYCLE + i
 			break
+	if a.kind == BICYCLE + 1 and (GS.minute >= CityBuilder.LATE[0] or GS.minute < CityBuilder.LATE[1]): # flowers sell by day
+		a.kind = BICYCLE
 	if e.deck and not e.bridge and not _may_climb(a.kind):
 		a.kind = BIKE
 	a.edge = e
@@ -370,7 +375,7 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 
 	if not a.turning:
 		var node := e.b if a.fwd else e.a
-		var left := (e.length - a.s if a.fwd else a.s) - graph.node_trim[node]
+		var left := (e.length - a.s if a.fwd else a.s) - graph.node_trim[node] - graph.stop_back(node, e)
 		if left < 14.0 and left > 0.3:
 			var st := graph.signal_state(node, e, clock)
 			var jumper: bool = LIGHT[a.kind] and a.bold > 0.93
@@ -405,6 +410,8 @@ static func _touching(a: Agent, p: Vector2, d: Vector2, b: Agent) -> float:
 
 ## Room to move there: nobody in the way, or at least no deeper into those already touching.
 func _room(a: Agent, p: Vector2, d: Vector2) -> bool:
+	if a.flee > 0.0:
+		return true
 	for b in _close.get(a, []):
 		if absf(b.lift - a.lift) > LEVEL or b.hunted:
 			continue
@@ -435,6 +442,7 @@ func _at_barrier(a: Agent, want: float, hl: float) -> float:
 				return minf(want, maxf(0.0, (nose - 2.3) * 0.9))
 			if mid < hl + 2.2: # on the rails: get off them
 				a.ghost = maxf(a.ghost, 0.4)
+				a.flee = 0.4
 				return maxf(want, 6.0)
 	return want
 
@@ -443,6 +451,7 @@ func _drive(a: Agent, dt: float) -> void:
 	var want := a.want
 	var hw: float = HALF_WID[a.kind]
 	a.ghost = maxf(0.0, a.ghost - dt)
+	a.flee = maxf(0.0, a.flee - dt)
 	a.honk = maxf(0.0, a.honk - dt)
 	if not a.turning:
 		var node := e.b if a.fwd else e.a
@@ -505,7 +514,7 @@ func _drive(a: Agent, dt: float) -> void:
 	elif a.kind >= BICYCLE:
 		a.want_lat = move_toward(a.want_lat, (e.half - hw - 0.2) * sgn, dt * 0.5)
 	var lo := 0.55 if e.type == CityData.ALLEY else 0.7
-	var hi := (ALLEY_LANE if e.type == CityData.ALLEY else e.half - 0.1) - hw
+	var hi := (minf(ALLEY_LANE, e.half - 0.1) if e.type == CityData.ALLEY else e.half - 0.1) - hw
 	if e.inner > 0.0:
 		lo = e.inner + hw * 0.5
 	elif a.kind <= BIKE_LOAD and e.type > 0 and a.bold > 0.8 and not e.deck:
@@ -647,13 +656,14 @@ func _spawn_walker(min_d: float) -> void:
 	if d < min_d or d > 100.0:
 		return
 	w.cloth = rng.randf()
-	w.look = 2 if e.type != CityData.ALLEY and rng.randf() < 0.14 else (1 if rng.randf() < 0.3 else 0)
+	var sellers := 0.02 if GS.minute >= CityBuilder.LATE[0] or GS.minute < CityBuilder.LATE[1] else 0.14
+	w.look = 2 if e.type != CityData.ALLEY and rng.randf() < sellers else (1 if rng.randf() < 0.3 else 0)
 	w.phase = rng.randf() * TAU
 	w.alert = rng.randf() < 0.7
 	walkers.append(w)
 
 func _path_lat(e: RoadGraph.Edge) -> float:
-	return 1.5 if e.type == CityData.ALLEY else e.half + RoadGraph.WALK[e.type] - 0.55
+	return minf(1.5, e.half - 0.35) if e.type == CityData.ALLEY else e.half + RoadGraph.WALK[e.type] - 0.55
 
 ## Someone who went after the rider goes back to what they were doing.
 func rejoin(who: Object, p: Vector2, d: Vector2) -> void:
@@ -666,7 +676,8 @@ func rejoin(who: Object, p: Vector2, d: Vector2) -> void:
 		who.lat = clampf(l.lat, -_path_lat(e), _path_lat(e))
 		who.way = 1.0 if d.dot(e.dir) > 0.0 else -1.0
 		who.cross = signf(who.lat) if who.lat != 0.0 else 1.0 # and off the road
-		who.hop = Vector2.ZERO
+		who.aside = Vector2.ZERO
+		who.hop = p - e.at(who.s, who.lat) # from where they stand, on foot
 	else:
 		who.fwd = d.dot(e.dir) > 0.0
 		who.lat = clampf(l.lat, -e.half, e.half)
@@ -677,6 +688,8 @@ func rejoin(who: Object, p: Vector2, d: Vector2) -> void:
 		who.ghost = 2.5
 
 func _walk(w: Walker, dt: float) -> void:
+	var to := atan2(-w.dir.x, -w.dir.y)
+	w.face = lerp_angle(w.face, to, 1.0 - exp(-dt * 9.0)) if is_finite(w.face) else to
 	if w.fallen > 0.0:
 		w.fallen -= dt
 		var slid := w.hop * minf(1.0, dt * 4.0)
@@ -699,23 +712,27 @@ func _walk(w: Walker, dt: float) -> void:
 			w.dir = w.edge.dir * w.way
 	else:
 		w.s += w.way * dt * (0.85 if w.look == 2 else 1.2)
-		if w.s < 3.0 or w.s > w.edge.length - 3.0:
+		if w.s < 3.0 and w.way < 0.0 or w.s > w.edge.length - 3.0 and w.way > 0.0:
 			w.way = -w.way
-			w.s = clampf(w.s, 3.0, w.edge.length - 3.0)
 			w.dir = w.edge.dir * w.way
 		if rng.randf() < dt * 0.05 and w.edge.inner == 0.0 and not (w.edge.rail and _train_near(w.pos)):
 			w.cross = -signf(w.lat)
-	w.hop = w.hop.move_toward(Vector2.ZERO, dt * 1.6)
+	if w.aside != Vector2.ZERO: # a few quick steps out of the way
+		w.hop = w.hop.move_toward(w.aside, dt * 6.5)
+		if w.hop.is_equal_approx(w.aside):
+			w.aside = Vector2.ZERO
+	else: # and back at a stroll
+		w.hop = w.hop.move_toward(Vector2.ZERO, dt * 1.3)
 	w.pos = w.edge.at(w.s, w.lat) + w.hop
 
 func _train_near(p: Vector2) -> bool:
 	return train != null and not train.closed.is_empty() and train.touches(p, 45.0)
 
 func _dodge(w: Walker, from: Vector2) -> void:
-	if w.hop.length() < 0.3:
+	if w.aside == Vector2.ZERO and w.hop.length() < 0.3:
 		var side := Vector2(-player_dir.y, player_dir.x)
 		var sg := signf((w.pos - from).dot(side))
-		w.hop = side * (sg if sg != 0.0 else 1.0) * 1.7
+		w.aside = side * (sg if sg != 0.0 else 1.0) * 1.7
 
 # --------------------------------------------------------------- drawing
 func _ground(a: Agent, off: Vector2) -> float:
@@ -755,8 +772,8 @@ func draw_all() -> void:
 	var m := [0, 0, 0]
 	for w in walkers:
 		var k := w.look
-		var b := Basis(Vector3.UP, atan2(-w.dir.x, -w.dir.y)) * Basis(Vector3.BACK, sin(w.phase) * 0.06)
-		var y := absf(sin(w.phase)) * 0.06 + w.hop.length() * 0.25
+		var b := Basis(Vector3.UP, w.face) * Basis(Vector3.BACK, sin(w.phase) * 0.06)
+		var y := absf(sin(w.phase)) * 0.06
 		if w.fallen > 0.0:
 			var flat := minf(1.0, minf(w.fallen * 2.0, (2.2 - w.fallen) * 6.0))
 			b = b * Basis(Vector3.RIGHT, flat * 1.5)

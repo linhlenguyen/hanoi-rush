@@ -5,16 +5,20 @@ signal toast(text: String, color: Color)
 signal cargo_changed
 signal route_changed
 signal shift_over
+signal dawn                          ## 06:00 while still out: a new date begins
 
 const MIN_PER_SEC := 1.0           ## game minutes per real second
-const SHIFT_START := 420.0         ## 07:00
-const SHIFT_END := 1140.0          ## 19:00
-const OVERTIME := 60.0
-const NIGHT_START := 1260.0        ## 21:00
-const NIGHT_END := 1560.0          ## 02:00
-const LATE_START := 540.0          ## 09:00, the morning after a night shift
+const DAY := 1440.0
+const MORNING := 420.0             ## 07:00, when a day normally starts
+const EVENING := 1080.0            ## 18:00, for those who sleep in to work the night
+const NIGHT_START := 1260.0        ## 21:00: from here until dawn it is dark, empty and better paid
+const DAWN := 1800.0               ## 06:00 the next morning
+const SLEEP := 540.0               ## minutes between going home and setting out again
+const STAMINA_RANGE := 5000.0      ## metres you can ride on a night's sleep
+const GROGGY := 0.6                ## stamina you start with after passing out in the street
+const DEPOSIT := 3                 ## days of rent to pay when moving into a rented place
+const MEAL_FADE := 0.85            ## each meal of the day helps this much as well as the one before
 const NIGHT_PAY := 1.5
-const RENT := 60
 const GOAL := 6000                 ## thousand dong
 
 const GOOD := Color("7de08a")
@@ -49,7 +53,7 @@ const UPGRADES := {
 	"hands":   {"name": "Quick hands", "desc": "Hand over faster", "cost": [90, 220, 480]},
 	"reflex":  {"name": "Street reflexes", "desc": "Fall less, up sooner", "cost": [120, 300, 650]},
 	"service": {"name": "Customer charm", "desc": "+8% on-time tips", "cost": [150, 380, 800]},
-	"stamina": {"name": "Stamina", "desc": "Shift 40 min longer", "cost": [200, 500, 1000]},
+	"stamina": {"name": "Stamina", "desc": "Ride 20% further a day", "cost": [200, 500, 1000]},
 	"phone":   {"name": "Smart phone", "desc": "Shows and plans more", "next": ["Map shows jams", "Map shows police", "Plans stop order"], "cost": [130, 260, 600]},
 	"eyes":    {"name": "Riders' chat", "desc": "Spot police sooner", "cost": [90, 210, 450]},
 }
@@ -102,14 +106,14 @@ const RETIRED := {"engine": [150, 340, 700, 1300, 2200], "tires": [100, 240, 520
 	"box": [160, 380, 760, 1400, 2300], "frame": [120, 320, 700]}
 ## Pavement food: price, game minutes it takes, what it does and for how many minutes.
 const MENU := {
-	"pho":           {"name": "Phở", "price": 30, "takes": 12.0, "gives": "full", "lasts": 300.0},
-	"banh_mi_stand": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
-	"banh_mi":       {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
-	"cafe":          {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0},
-	"alley_cafe":    {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0},
-	"alley_food":    {"name": "Bún chả", "price": 25, "takes": 10.0, "gives": "full", "lasts": 240.0},
-	"alley_banh_mi": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
-	"tra_da":        {"name": "Trà đá", "price": 4, "takes": 2.0, "gives": "awake", "lasts": 40.0},
+	"pho":           {"name": "Phở", "price": 30, "takes": 12.0, "gives": "full", "lasts": 300.0, "rest": 0.35},
+	"banh_mi_stand": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0, "rest": 0.14},
+	"banh_mi":       {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0, "rest": 0.14},
+	"cafe":          {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0, "rest": 0.1},
+	"alley_cafe":    {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0, "rest": 0.1},
+	"alley_food":    {"name": "Bún chả", "price": 25, "takes": 10.0, "gives": "full", "lasts": 240.0, "rest": 0.28},
+	"alley_banh_mi": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0, "rest": 0.14},
+	"tra_da":        {"name": "Trà đá", "price": 4, "takes": 2.0, "gives": "awake", "lasts": 40.0, "rest": 0.04},
 	"sua_xe":        {"name": "Sửa xe", "price": 25, "takes": 10.0, "gives": "fix", "lasts": 0.0}, # not food: patches the bike
 	"xang_le":       {"name": "Xăng lẻ", "price": 0, "takes": 3.0, "gives": "gas", "lasts": 0.0}, # petrol by the bottle, see price_of
 }
@@ -120,7 +124,14 @@ const PERKS := {"full": "fewer falls, +10% tips", "awake": "+10% speed", "fix": 
 var save_path := "user://save.json"
 var money := 80
 var day := 1
-var minute := SHIFT_START
+var minute := MORNING
+var energy := 1.0                  ## stamina: 1 rested, 0 and you pass out
+var groggy := false                ## passed out last time: today starts short of stamina
+var home := CityData.FIRST_HOME    ## where you live, see CityData.HOMES
+var homes := {}                    ## the ones you have bought: id -> true
+var home_dist := 0.0               ## metres to your own door from here, kept up to date by main
+var meals := 0                     ## eaten since you got up
+var dawns := 0                     ## nights worked through without going home
 var rating := 4.5
 var delivered_total := 0
 var up := {}
@@ -133,8 +144,9 @@ var weather := Weather.new()
 var raining: bool:                 ## enough to raise fees
 	get: return weather.rain(minute) > 0.3
 var won := false
-var night := false                 ## on the late shift
-var slept_late := false            ## worked last night, so today starts later
+var night: bool:                   ## out after dark
+	get: return minute >= NIGHT_START
+var wake := MORNING                ## when the next day starts
 var events: Array = []             ## what is on today, see Calendar
 var friends := {}                  ## riders you have helped -> whether they still owe you
 
@@ -149,7 +161,7 @@ var city: CityBuilder
 var rng := RandomNumberGenerator.new()
 var _next_id := 1
 var _restock_at := 0.0
-var _jobs_at: Array = []             ## clock times the special jobs come in
+var _job_at := 0.0                   ## clock time the next special job comes in
 var running := false
 var saving := true                 ## tests switch this off
 
@@ -162,8 +174,11 @@ func reset() -> void:
 	rating = 4.5
 	delivered_total = 0
 	won = false
-	night = false
-	slept_late = false
+	wake = MORNING
+	energy = 1.0
+	groggy = false
+	home = CityData.FIRST_HOME
+	homes = {}
 	events = []
 	friends = {}
 	fuel = 1.0
@@ -245,7 +260,7 @@ func girth() -> float:
 	return w
 
 func top_speed() -> float:
-	return stat("speed") * (1.0 - 0.45 * load_drag()) * lerpf(0.55, 1.0, condition) * (1.1 if has_perk("awake") else 1.0)
+	return stat("speed") * (1.0 - 0.45 * load_drag()) * lerpf(0.55, 1.0, condition) * (1.1 if has_perk("awake") else 1.0) * (0.7 if energy <= 0.0 else 1.0)
 
 ## How the planner scales road speeds for this bike.
 func pace(at := minute) -> float:
@@ -275,7 +290,7 @@ func no_sale(kind: String) -> String:
 			return "%s: no use, your bike is electric" % m.name
 		if fuel > 1.0 - BOTTLE:
 			return "%s: your tank is full enough" % m.name
-	elif perks[m.gives] - minute > m.lasts * 0.6: # it would add little, so save the money
+	elif energy > 0.3 and perks[m.gives] - minute > m.lasts * 0.6: # it would add little, so save the money
 		return "%s: still %s until %s" % [m.name, m.gives, clock_text(perks[m.gives])]
 	if money < price_of(kind):
 		return "%s costs %s" % [m.name, cash(price_of(kind))]
@@ -303,18 +318,81 @@ func finish_meal(kind: String) -> void:
 		toast.emit("A few bottles in the tank: %d%%" % roundi(fuel * 100.0), GOOD)
 		return
 	perks[m.gives] = maxf(perks[m.gives], minute + m.lasts)
-	toast.emit("%s: %s until %s" % [m.name, PERKS[m.gives], clock_text(perks[m.gives])], GOOD)
+	var more := minf(rest_of(kind), 1.0 - energy)
+	energy += more
+	meals += 1
+	toast.emit("%s: %s%s until %s" % [m.name, "+%d%% stamina, " % roundi(more * 100.0) if more > 0.005 else "", PERKS[m.gives], clock_text(perks[m.gives])], GOOD)
 
-func shift_end() -> float:
-	return NIGHT_END + up.stamina * 15.0 if night else SHIFT_END + up.stamina * 40.0
+## Stamina a meal puts back: less with every one you have had since you got up.
+func rest_of(kind: String) -> float:
+	return MENU[kind].get("rest", 0.0) * pow(MEAL_FADE, meals)
 
-## The day this shift belongs to: the summary has already moved on when the night begins.
-func date() -> int:
-	return day - 1 if night else day
+## Share of a day's stamina it takes to ride this far with what is on the bike.
+func effort(metres: float) -> float:
+	return metres / (STAMINA_RANGE * CityData.home(home).rest * (1.0 + 0.2 * up.stamina)) * (1.0 + 0.5 * load_drag())
 
-## 0 wide awake, 1 dropping off: only late on the night shift, and coffee keeps it away.
+func tire(metres: float) -> void:
+	var was := energy
+	energy = maxf(0.0, energy - effort(metres))
+	if was > 0.2 and energy <= 0.2:
+		toast.emit("Getting tired: eat something, or ride home to bed", BAD)
+	elif was > 0.07 and energy <= 0.07:
+		toast.emit("You can hardly keep your eyes open!", BAD)
+
+## Stamina it takes to get home from here, with a little to spare for the odd detour.
+func home_need() -> float:
+	return effort(home_dist) * 1.15 + 0.02
+
+## Whether it is time to turn for home.
+func should_head_home() -> bool:
+	return running and energy < home_need() + 0.08
+
+# ------------------------------------------------------------- where you live
+func rent() -> int:
+	return 0 if homes.has(home) else CityData.home(home).rent
+
+func deposit(id: String) -> int:
+	return CityData.home(id).rent * DEPOSIT
+
+## Move into a rented place. The very first one asks for no deposit.
+func rent_home(id: String, first := false) -> bool:
+	if id == home or homes.has(id) or money < (CityData.home(id).rent if first else deposit(id)):
+		return false
+	if not first:
+		money -= deposit(id)
+	home = id
+	return true
+
+func buy_home(id: String) -> bool:
+	if homes.has(id) or money < CityData.home(id).price:
+		return false
+	money -= CityData.home(id).price
+	homes[id] = true
+	home = id
+	return true
+
+## Into another place of your own.
+func move_home(id: String) -> bool:
+	if not homes.has(id):
+		return false
+	home = id
+	return true
+
+## Whoever cannot pay the landlord ends up in the cheapest room, or in a place of their own.
+func _pay_rent() -> void:
+	var due := rent()
+	var short := money < due
+	day_log.rent += mini(due, maxi(0, money))
+	_charge(due)
+	if short and home != CityData.CHEAPEST:
+		var was: String = CityData.home(home).name
+		home = homes.keys()[0] if homes.size() else CityData.CHEAPEST
+		day_log.note = "No money for rent: you had to leave %s" % was
+		toast.emit(day_log.note, BAD)
+
+## 0 fine, 1 dropping off: once stamina runs low. Coffee holds it back.
 func tired() -> float:
-	return smoothstep(1350.0, 1570.0, minute) * (0.15 if has_perk("awake") else 1.0) if night else 0.0
+	return (1.0 - smoothstep(0.0, 0.2, energy)) * (0.3 if has_perk("awake") else 1.0)
 
 ## What the hour, the weather and the calendar add to every fee.
 func fee_factor() -> float:
@@ -355,28 +433,34 @@ static func cash(k: int) -> String:
 	return ("-" if k < 0 else "") + s + out + "k"
 
 # ------------------------------------------------------------- the day
-func start_day(late_shift := false) -> void:
-	night = late_shift
-	rng.seed = hash("hanoi%d" % date()) + delivered_total + (77 if night else 0)
-	minute = NIGHT_START if night else (LATE_START if slept_late else SHIFT_START)
-	slept_late = false
-	events = Calendar.on(date())
+func start_day(evening := false) -> void:
+	rng.seed = hash("hanoi%d" % day) + delivered_total
+	minute = maxf(wake, EVENING) if evening else wake
+	wake = MORNING
+	energy = GROGGY if groggy else 1.0
+	if groggy:
+		toast.emit("Your whole body aches from passing out: only %d%% stamina today" % roundi(GROGGY * 100.0), BAD)
+	groggy = false
+	meals = 0
+	dawns = 0
+	events = Calendar.on(day)
 	cargo.clear()
 	route.clear()
+	pickups.clear()
 	offers.clear()
 	streak = 0
 	for k in perks:
 		perks[k] = 0.0
-	weather.roll(date())
+	weather.roll(day)
 	graph.roll_day(rng)
 	graph.set_events(events)
-	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0}
+	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "note": "", "passed_out": false}
 	for w in CityData.WAREHOUSES:
 		offers[w.id] = []
 		for i in _stock_size():
 			_restock_one(w)
 	_restock_at = minute + 8.0
-	_jobs_at = [minute + 25.0] if night else [minute + 25.0, minute + 210.0, minute + 400.0]
+	_job_at = minute + 25.0
 	running = true
 	cargo_changed.emit()
 	route_changed.emit()
@@ -397,17 +481,51 @@ func advance(minutes: float) -> void:
 	if minute >= _restock_at:
 		_restock_at = minute + 8.0
 		_restock()
-	if _jobs_at.size() and minute >= _jobs_at[0]:
-		_jobs_at.pop_front()
+	if minute >= _job_at:
+		_job_at = minute + 190.0
 		special_job()
-	var end := shift_end()
-	if minute >= end + OVERTIME or (minute >= end and cargo.is_empty()):
+	while minute >= DAWN:
+		_new_date()
+	if energy <= 0.0:
+		pass_out()
+
+## Too far from your bed: somebody carries you home, and tomorrow you feel it.
+func pass_out() -> void:
+	if running:
+		groggy = true
+		day_log.passed_out = true
+		go_home()
+
+## There is no closing time: the day is over when you go to bed, or pass out.
+func go_home() -> void:
+	if running:
 		running = false
 		shift_over.emit()
 
+## Still out at 06:00: the calendar turns, the rent falls due, and you are as tired as before.
+func _new_date() -> void:
+	day += 1
+	dawns += 1
+	minute -= DAY
+	_restock_at -= DAY
+	_job_at -= DAY
+	for k in perks:
+		perks[k] -= DAY
+	for p in cargo:
+		p.due -= DAY
+	for w in offers:
+		for p in offers[w]:
+			p.due -= DAY
+	_pay_rent()
+	events = Calendar.on(day)
+	var was := weather.kind(minute + DAY)
+	weather.roll(day)
+	weather.carry_on(was, minute)
+	graph.roll_day(rng)
+	graph.set_events(events)
+	dawn.emit()
+
 func _restock() -> void:
-	if minute > shift_end() - 45.0:
-		return
 	for w in CityData.WAREHOUSES:
 		var list: Array = offers[w.id]
 		for p in list.duplicate():
@@ -479,9 +597,13 @@ func befriend(who: String) -> void:
 	var known := friends.has(who)
 	friends[who] = true
 	rating = minf(5.0, rating + 0.03)
-	toast.emit("%s owes you one%s" % [who, " again" if known else ": a friend on the road"], GOOD)
+	toast.emit("%s %s: they will come if you run dry or break down" % [who, "owes you again" if known else "is your friend now"], GOOD)
+
+var pickups := {}                  ## stops at people you have agreed to fetch, see Fares.accept
 
 func poi(id: String) -> Dictionary:
+	if pickups.has(id):
+		return pickups[id]
 	for p in city.pois:
 		if p.id == id:
 			return p
@@ -529,7 +651,6 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 	fee *= rng.randf_range(0.9, 1.15) * fee_factor()
 	var due: float = minute + direct * k.k + rng.randf_range(k.slack[0], k.slack[1])
 	due += 20.0 * weather.water(minute + 30.0) # customers know the streets are under water
-	due = minf(due, maxf(shift_end() - 5.0, minute + direct * 1.4 + 10.0))
 	_next_id += 1
 	return {"id": _next_id, "kind": kind, "name": k.names[rng.randi() % k.names.size()], "slots": slots,
 		"kg": rng.randf_range(k.kg[0], k.kg[1]), "fee": int(round(fee)), "due": due, "direct": direct,
@@ -570,6 +691,32 @@ func toggle_poi(id: String) -> void:
 	else:
 		route.append(s)
 		route_changed.emit()
+
+## Make this the next stop; if it already is, take it off the route.
+func go_next(stop: Dictionary) -> void:
+	var at := route.find(stop)
+	if at == 0 and stop.has("poi"):
+		_drop_stop(stop)
+		return
+	if at >= 0:
+		route.remove_at(at)
+	route.push_front(stop)
+	route_changed.emit()
+
+## Head for any spot you like, on the road nearest to it.
+const MARK := {"poi": "mark"}
+func set_mark(p: Vector2) -> void:
+	var l := graph.locate(p)
+	var e := graph.edges[l.edge]
+	pickups.mark = {"id": "mark", "kind": "mark", "name": e.name, "edge": e.id, "s": l.s, "stop": e.at(l.s)}
+	route.erase(MARK)
+	route.push_front(MARK.duplicate())
+	route_changed.emit()
+
+func clear_mark() -> void:
+	if route.has(MARK):
+		_drop_stop(MARK)
+	pickups.erase("mark")
 
 func move_stop(from: int, to: int) -> void:
 	if from < 0 or from >= route.size():
@@ -854,14 +1001,14 @@ func close_day() -> Dictionary:
 		rating = lerpf(rating, 1.0, 0.09)
 	cargo.clear()
 	route.clear()
-	day_log.night = night
-	if night: # the room is paid for; the price is a shorter morning
-		slept_late = true
-		day_log.rent = 0
+	day_log.day = day
+	if dawns > 0 and minute < 720.0: # in bed by noon after a night out: up again the same day, which is paid for
+		wake = snappedf(minute + SLEEP, 5.0)
 	else:
-		day_log.rent = RENT
-		_charge(RENT)
+		_pay_rent()
 		day += 1
+		wake = snappedf(clampf(minute + SLEEP - DAY, MORNING, 780.0), 5.0)
+	energy = GROGGY if groggy else 1.0
 	fuel = maxf(fuel, 0.5)
 	condition = maxf(condition, 0.5)
 	save_game()
@@ -875,7 +1022,7 @@ func save_game() -> void:
 	if f:
 		f.store_string(JSON.stringify({"v": 2, "money": money, "day": day, "rating": rating, "total": delivered_total,
 			"up": up, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
-			"friends": friends, "slept_late": slept_late}))
+			"friends": friends, "wake": wake, "home": home, "homes": homes.keys(), "groggy": groggy}))
 
 func has_save() -> bool:
 	return FileAccess.file_exists(save_path)
@@ -894,7 +1041,12 @@ func load_game() -> bool:
 	fuel = float(d.fuel)
 	condition = float(d.condition)
 	won = bool(d.won)
-	slept_late = bool(d.get("slept_late", false))
+	groggy = bool(d.get("groggy", false))
+	for id in d.get("homes", []):
+		if CityData.HOMES.any(func(h): return h.id == id):
+			homes[id] = true
+	home = CityData.home(d.get("home", CityData.FIRST_HOME)).id
+	wake = clampf(float(d.get("wake", MORNING)), MORNING, 1260.0)
 	for who in d.get("friends", {}):
 		friends[who] = bool(d.friends[who])
 	for k in d.up:

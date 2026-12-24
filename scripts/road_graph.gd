@@ -3,6 +3,7 @@ class_name RoadGraph extends RefCounted
 ## "where am I", "how busy is it" and "what is the quickest way" questions.
 
 const HALF := [2.1, 4.6, 8.0]        ## half road width per type
+const HEM := 1.5                     ## half the width of an alley called Hẻm
 const WALK := [0.35, 2.6, 4.2]       ## pavement width per type
 const FLOW := [8.0, 11.5, 14.5]      ## free-flowing speed, m/s
 const SIGNAL_WAIT := 3.5
@@ -35,6 +36,7 @@ class Edge:
 	var deck := false      ## a flyover: a road of its own above another
 	var bridge := false    ## a deck over the river: as wide as a street, from the dyke down to the far bank
 	var foot_y := 0.0      ## how high its near end stands
+	var clear := PackedFloat32Array([0.0, 0.0]) ## metres past the edge of the junction at a and b before it is free of the roads beside it
 	var ramp := 1.0        ## metres each end of a flyover takes to climb
 	var inner := 0.0       ## traffic keeps this far from the middle, where a ramp stands
 	var high := false      ## some of it lies on the embankment
@@ -56,6 +58,8 @@ class Edge:
 		return t * t * (3.0 - 2.0 * t)
 	func at(s: float, lat := 0.0) -> Vector2:
 		return pa + dir * s + right * lat
+	func narrow() -> bool:
+		return type == 0 and name.begins_with("Hẻm")
 	func other(n: int) -> int:
 		return b if n == a else a
 
@@ -67,8 +71,10 @@ var streets: Array[Edge] = []   ## the ones on the ground
 var decks: Array[Edge] = []     ## and the flyovers
 var feet := {}                  ## nodes where a flyover meets the ground
 var signals := {}         ## node -> axis Vector2 of phase group 0
+var big := {}             ## signals where avenues cross: these have zebra crossings
 var weather: Weather      ## null = always dry
 var police := {}          ## node -> true, re-rolled daily
+var manned := {}          ## those of them with an officer there now: fewer at night, see Trouble.new_day
 var rush := 0.0           ## jam added everywhere, and the share of it all that is left
 var quiet := 1.0
 var kick_off := -1.0      ## when a match starts, or -1
@@ -131,6 +137,25 @@ func _foot(p: Vector2) -> int:
 		if nodes[n].distance_to(p) < 1.0:
 			return n
 	return -1
+
+## A dead end: nothing leaves it but the alley that leads there.
+func blind(n: int) -> bool:
+	return node_edges[n].size() == 1 and edges[node_edges[n][0]].type == CityData.ALLEY
+
+## The way in to a dead end, as [junction, road], or [] when something branches off on the way.
+func mouth(n: int) -> Array:
+	var e := edges[node_edges[n][0]]
+	var at := e.other(n)
+	while node_edges[at].size() == 2:
+		var on := edges[node_edges[at][0] if node_edges[at][0] != e.id else node_edges[at][1]]
+		if on.name != e.name:
+			break
+		e = on
+		at = e.other(at)
+	for ei in node_edges[at]:
+		if ei != e.id and edges[ei].name == e.name:
+			return []
+	return [at, e]
 
 func _span(a: int, b: int) -> void:
 	if a < 0 or b < 0:
@@ -306,7 +331,7 @@ func _fit(e: Edge) -> void:
 	e.length = e.pa.distance_to(e.pb)
 	e.dir = (e.pb - e.pa) / e.length
 	e.right = Vector2(-e.dir.y, e.dir.x)
-	e.half = HALF[e.type]
+	e.half = HEM if e.narrow() else HALF[e.type]
 	e.lowest = 0.0
 	for i in 3:
 		e.low[i] = Weather.bowl(e.at(e.length * (i * 2 + 1) / 6.0))
@@ -339,6 +364,13 @@ func _finish() -> void:
 		node_trim[n] = 5.0 if feet.has(n) else trim
 		if avenues >= 1 and wide >= 3 and node_edges[n].size() >= 3:
 			signals[n] = axis
+			if avenues >= 3:
+				big[n] = true
+	for n in nodes.size():
+		_part_ways(n)
+	for n in big.keys(): # no room on any of its arms
+		if Array(node_edges[n]).all(func(ei): return stop_back(n, edges[ei]) == free_of(n, edges[ei])):
+			big.erase(n)
 	for e in streets:
 		var box := Rect2(e.pa, Vector2.ZERO).expand(e.pb).grow(30.0)
 		for cx in range(floori(box.position.x / CELL), floori(box.end.x / CELL) + 1):
@@ -347,6 +379,28 @@ func _finish() -> void:
 				if not _grid.has(k):
 					_grid[k] = PackedInt32Array()
 				_grid[k].append(e.id)
+
+## How far before the edge of junction `n` traffic on `e` waits: behind the zebra crossing, if there is one.
+const ZEBRA := 3.3
+func stop_back(n: int, e: Edge) -> float:
+	var room := e.length - node_trim[e.a] - node_trim[e.b] - e.clear[0] - e.clear[1]
+	return free_of(n, e) + (ZEBRA if big.has(n) and e.type > 0 and room > 16.0 else 0.0)
+
+func free_of(n: int, e: Edge) -> float:
+	return e.clear[0 if n == e.a else 1]
+
+## Where two roads meet at a sharp angle they share tarmac well past the junction.
+## Lines, crossings and waiting traffic keep back to where each is on its own.
+func _part_ways(n: int) -> void:
+	var arms: Array = Array(node_edges[n]).map(func(i): return edges[i]).filter(func(e): return e.type > 0 and not e.deck)
+	for e: Edge in arms:
+		var way := e.dir if e.a == n else -e.dir
+		var most := 0.0
+		for o: Edge in arms:
+			var t := absf(way.angle_to(o.dir if o.a == n else -o.dir))
+			if o != e and t > 0.05 and t < PI * 0.5:
+				most = maxf(most, (o.half + e.half * cos(t)) / sin(t) + 0.6 - node_trim[n])
+		e.clear[0 if e.a == n else 1] = clampf(most, 0.0, maxf(0.0, e.length * 0.4 - node_trim[n]))
 
 ## Daily conditions: road-level hotspots and police checkpoints.
 func roll_day(rng: RandomNumberGenerator) -> void:

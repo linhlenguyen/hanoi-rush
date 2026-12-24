@@ -50,6 +50,18 @@ environment/defaults/default_clear_color=Color(0.6, 0.65, 0.68, 1)
 
 [shader_globals]
 
+rider={
+"type": "vec3",
+"value": Vector3(0, -99, 0)
+}
+sky_top={
+"type": "vec3",
+"value": Vector3(0.37, 0.64, 0.81)
+}
+sky_low={
+"type": "vec3",
+"value": Vector3(0.83, 0.88, 0.89)
+}
 iso_open={
 "type": "float",
 "value": 0.0

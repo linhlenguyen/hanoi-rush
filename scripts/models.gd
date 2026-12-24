@@ -19,6 +19,13 @@ static func solid_material() -> ShaderMaterial:
 		_solid_mat.set_shader_parameter("keep_whole", true)
 	return _solid_mat
 
+static var _rice_mat: ShaderMaterial
+static func rice_material() -> ShaderMaterial:
+	if _rice_mat == null:
+		_rice_mat = ShaderMaterial.new()
+		_rice_mat.shader = load("res://shaders/rice.gdshader")
+	return _rice_mat
+
 static var _leaf_mat: ShaderMaterial
 ## For trees, which bend in the wind.
 static func leaf_material() -> ShaderMaterial:
@@ -64,6 +71,7 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"hat": _person(k, true)
 			"tree": _tree(k)
 			"palm": _willow(k)
+			"cage_bars", "cage_belly", "cage_tin", "cage_open": TapThe.cage(k, id)
 			"stools": _stools(k)
 			"vendor": _vendor(k)
 			"bicycle": _bicycle(k, false)
@@ -84,9 +92,17 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"baskets": _baskets(k)
 			"sua_xe": _sua_xe(k)
 			"xang_le": _xang_le(k)
-			"rice":
-				for i in 6: # rows of rice, 4.7 m square
-					k.box(Vector3(0, 0.2, (i - 2.5) * 0.8), Vector3(4.6, 0.4, 0.34), Color.WHITE, MeshKit.PAINT)
+			"areca": Grove.areca(k)
+			"bamboo": Grove.bamboo(k)
+			"jackfruit": Grove.jackfruit(k)
+			"longan": Grove.longan(k)
+			"kapok": Grove.kapok(k)
+			"banyan": Grove.banyan(k)
+			"papaya": Grove.papaya(k)
+			"well": Grove.well(k)
+			"hip": Grove.hip(k)
+			"dinh": Grove.dinh(k)
+			"cong_lang": Grove.gate(k)
 			"farmer":
 				for s in [-1.0, 1.0]:
 					k.box(Vector3(0.11 * s, 0.4, 0.05), Vector3(0.15, 0.8, 0.17), TROUSERS)
