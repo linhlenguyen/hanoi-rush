@@ -6,6 +6,7 @@ signal closed
 var game: Node
 var wid := ""                 ## warehouse id, or "" when opened on the road
 var map := MapView.new()
+var desk := CompanyScreen.new()     ## the Company tab
 var plan := []                ## GS.simulate result
 var hover = null              ## parcel under the mouse
 var spot = null               ## the one whose dot on the map is under the mouse
@@ -22,7 +23,44 @@ var _pan := false
 const LEFT := 208.0
 const RIGHT := 160.0
 
+func _ready() -> void:
+	desk.planner = self
+	add_child(desk)
+	desk.hide()
+
+## The two tabs, the title and your purse, on whichever of them is showing.
+func header(ui: PixelUI, tab: int, title := "", sub := "") -> void:
+	ui.app_bar("")
+	var x := 4.0
+	for i in 2:
+		var name: String = ["Route", "Company"][i]
+		var q := Rect2(x, 2, 12 + width(name), 17)
+		var over := ui.hit(q, show_tab.bind(i))
+		ui.labels[name] = q
+		ui.rbox(q, PANEL if i == tab else APP.darkened(0.3 if over else 0.5), 4, Color.TRANSPARENT, 1, 1)
+		ui.text(q.position + Vector2(6, 1), name, GOLD if i == tab else Color("bfeccf"))
+		x += q.size.x + 3
+	var purse := GS.cash(GS.money)
+	var when := "Day %d  %s" % [GS.day, GS.clock_text(GS.minute)]
+	ui.text_right(Vector2(size.x - 8, 3), purse, GOLD if GS.money >= 0 else RED)
+	Glyphs.put(ui, "coin", Vector2(size.x - 21 - width(purse), 6))
+	ui.text_right(Vector2(size.x - 30 - width(purse), 3), when, TEXT)
+	var end := size.x - 47 - width(purse) - width(when)
+	Glyphs.put(ui, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(end, 4))
+	x += 6
+	ui.text(Vector2(x, 3), title, Color.WHITE)
+	if sub != "":
+		ui.text(Vector2(x + 10 + width(title), 3), fit(sub, end - x - 18 - width(title)), Color("bfeccf"))
+
+func show_tab(i: int) -> void:
+	if i == 1:
+		desk.open()
+	else:
+		desk.hide()
+		replan()
+
 func open(id: String) -> void:
+	desk.hide()
 	wid = id
 	loaded = 0
 	_scroll = 0
@@ -43,7 +81,7 @@ func open(id: String) -> void:
 		map.zoom = 1.0
 
 func _map_rect() -> Rect2:
-	return Rect2(LEFT + 12, 22, size.x - LEFT - RIGHT - 24, size.y - 48 - _notes.size() * 14.0)
+	return Rect2(LEFT + 12, 22, size.x - LEFT - RIGHT - 24, size.y - 65 - _notes.size() * 14.0)
 
 func replan() -> void:
 	plan = GS.simulate(game.player_loc(), GS.route)
@@ -132,7 +170,7 @@ func _dot_under(m: Vector2):
 			best = null
 			caller = w
 	for p in GS.city.pois: # a shop icon in front
-		if (best != null or caller != null) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) < least:
+		if (best != null or caller != null) and MapView.listed(p) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) < least:
 			best = null
 			caller = null
 	return best
@@ -174,12 +212,7 @@ func _draw() -> void:
 	hover = spot
 	var here := GS.poi(wid) if wid != "" else {}
 	var title: String = here.name if wid != "" else "Route planner"
-	app_bar(title, here.data.blurb if wid != "" else "")
-	var purse := GS.cash(GS.money)
-	text_right(Vector2(size.x - 8, 3), purse, GOLD if GS.money >= 0 else RED)
-	Glyphs.put(self, "coin", Vector2(size.x - 21 - width(purse), 6))
-	text_right(Vector2(size.x - 30 - width(purse), 3), "Day %d  %s" % [GS.day, GS.clock_text(GS.minute)], TEXT)
-	Glyphs.put(self, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(size.x - 47 - width(purse) - width("Day %d  %s" % [GS.day, GS.clock_text(GS.minute)]), 4))
+	header(self, 0, title, here.data.blurb if wid != "" else "")
 	_draw_left(Rect2(6, 22, LEFT, size.y - 28))
 	_draw_map(_map_rect())
 	_draw_route(Rect2(size.x - RIGHT - 6, 22, RIGHT, size.y - 28))
@@ -278,7 +311,7 @@ func _draw_map(r: Rect2) -> void:
 	map.sellers(self)
 	map.calls(self, game)
 	for p in GS.city.pois:
-		if not map.shows(p.stop):
+		if not map.shows(p.stop) or not MapView.listed(p):
 			continue
 		var c := map.to_map(p.stop)
 		var a := Rect2(c - Vector2(7, 7), Vector2(14, 14))
@@ -311,11 +344,11 @@ func _draw_map(r: Rect2) -> void:
 		_map_label(r, c, label, act[0], act[1])
 	else:
 		for p in GS.city.pois:
-			if Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
+			if MapView.listed(p) and Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
 				var tip: String = ("Home: " if p.id == GS.home else "To let: " if p.kind == "home" else "") + p.name + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
 				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
 				text(r.position + Vector2(6, 3), tip, TEXT)
-	_draw_notes(Rect2(r.position.x, r.end.y + 2, r.size.x, _notes.size() * 14.0 + 18.0))
+	_draw_notes(Rect2(r.position.x, r.end.y + 2, r.size.x, _notes.size() * 14.0 + 35.0))
 
 ## Where a passenger stands, where they are going, and the way there.
 func _draw_trip(w: Fares.Waiting) -> void:
@@ -379,6 +412,7 @@ func _map_label(r: Rect2, c: Vector2, label: String, act: String, can: bool) -> 
 
 ## Weather and events, in a panel of their own below the map: [text, colour].
 var _notes: Array = []
+var _sky: Array = []                 ## see Weather.blocks
 func _take_notes() -> void:
 	_notes = []
 	var days := Calendar.names(GS.events)
@@ -389,8 +423,6 @@ func _take_notes() -> void:
 	var wet_at := GS.weather.flood_from(GS.minute)
 	if wet_at >= 0.0:
 		_notes.append(["Low streets are flooded" if wet_at <= GS.minute else "Floods likely from " + GS.clock_text(wet_at), Color("8fc7ee")])
-	var sky: String = game.forecast()
-	_notes.append([sky[0].to_upper() + sky.substr(1), TEXT])
 
 func _draw_notes(r: Rect2) -> void:
 	box(r)
@@ -398,6 +430,18 @@ func _draw_notes(r: Rect2) -> void:
 	for n in _notes:
 		text(Vector2(r.position.x + 6, y), fit(n[0], r.size.x - 12), n[1])
 		y += 14
+	_sky = GS.weather.blocks(GS.minute, GS.DAWN)
+	var strip := Rect2(r.position.x + 4, y, r.size.x - 8, 17)
+	var cell := floorf(strip.size.x / maxi(_sky.size(), 5))
+	for i in _sky.size(): # the rest of the day, four hours at a time
+		var x := strip.position.x + cell * i
+		Glyphs.put(self, {"part": "cloudy", "part_night": "cloudy"}.get(_sky[i][2], _sky[i][2]), Vector2(x + 1, y + 2))
+		text(Vector2(x + 16, y + 1), "%02dh" % (int(_sky[i][0] / 60.0) % 24), TEXT if i == 0 else DIM)
+	y += 17
+	if strip.has_point(mouse): # when it changes, to the minute
+		var sky: String = game.forecast()
+		text(Vector2(r.position.x + 6, y), fit(sky[0].to_upper() + sky.substr(1), r.size.x - 12), TEXT)
+		return
 	var lx := r.position.x + 6
 	for i in 3:
 		draw_rect(Rect2(lx, y + 5, 5, 5), MapView.jam_color([0.1, 0.45, 0.8][i]))
@@ -413,7 +457,7 @@ func _draw_route(r: Rect2) -> void:
 	text_right(Vector2(r.end.x - 6, r.position.y + 3), "drag to sort", DIM)
 	var y := r.position.y + 19
 	var n := GS.route.size()
-	var bottom := r.end.y - 76
+	var bottom := r.end.y - 56
 	var rh := 28.0
 	if n * rh > bottom - y: # squeeze long routes to one line per stop
 		rh = maxf(13.0, floorf((bottom - y) / n))
@@ -468,7 +512,7 @@ func _draw_route(r: Rect2) -> void:
 	var dist := 0.0
 	for p in plan:
 		dist += p.dist
-	var by := r.end.y - 72
+	var by := r.end.y - 52
 	draw_line(Vector2(r.position.x + 4, by), Vector2(r.end.x - 4, by), LINE)
 	text(Vector2(r.position.x + 6, by + 2), "%.1f km" % (dist / 1000.0), TEXT)
 	text(Vector2(r.position.x + 54, by + 2), "til " + GS.clock_text(plan[-1].eta) if n > 0 else "", DIM)
@@ -480,16 +524,4 @@ func _draw_route(r: Rect2) -> void:
 	if n > 0: # what the ride takes out of you
 		var toll := GS.effort(dist)
 		text_right(Vector2(r.end.x - 6, by + 15), "stamina -%d%%" % roundi(toll * 100.0), RED if toll > GS.energy else DIM)
-	var can_auto: bool = GS.up.phone >= 3
-	button(Rect2(r.position.x + 5, r.end.y - 41, 78, 17), "Auto-route" if can_auto else "Auto (ph.3)", _auto, can_auto and n > 1, Color("4a8fd8"))
-	button(Rect2(r.position.x + 86, r.end.y - 41, r.size.x - 91, 17), "Reverse", _reverse, n > 1, Color("7a7f92"))
 	button(Rect2(r.position.x + 5, r.end.y - 21, r.size.x - 10, 17), "Ride!  [F]" if wid != "" else "Back  [Tab]", close)
-
-func _auto() -> void:
-	GS.optimise(game.player_loc())
-	replan()
-
-func _reverse() -> void:
-	GS.route.reverse()
-	GS.route_changed.emit()
-	replan()

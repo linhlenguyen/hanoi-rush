@@ -55,8 +55,8 @@ func _draw() -> void:
 	text_right(Vector2(size.x - 10, 3), "You have " + GS.cash(GS.money), GOLD if GS.money >= 0 else RED)
 	var y := 24.0
 	for h in CityData.HOMES:
-		_row(Rect2(8, y, 232, 40), h)
-		y += 43
+		_row(Rect2(8, y, 232, 34), h)
+		y += 36
 	text(Vector2(10, y + 2), "Rent is paid when you go to bed.", DIM)
 	text(Vector2(10, y + 16), "If you can't pay, you move to the", DIM)
 	text(Vector2(10, y + 30), "cheapest room.", DIM)
@@ -75,8 +75,8 @@ func _row(r: Rect2, h: Dictionary) -> void:
 	var over := hit(r, _look_at.bind(h.id))
 	labels[h.id] = r
 	box(r, PANEL2 if over or h.id == pick else PANEL, GOLD if h.id == pick else LINE)
-	Glyphs.put(self, "house", r.position + Vector2(6, 5), 2)
-	text(r.position + Vector2(30, 3), h.name, TEXT)
+	Glyphs.put(self, "house", r.position + Vector2(6, 3), 2)
+	text(r.position + Vector2(30, 1), h.name, TEXT)
 	var state := "%s/day" % GS.cash(h.rent)
 	var col := GOLD
 	if h.id == GS.home:
@@ -85,9 +85,9 @@ func _row(r: Rect2, h: Dictionary) -> void:
 	elif GS.homes.has(h.id):
 		state = "yours"
 		col = Color("8fc7ee")
-	text_right(Vector2(r.end.x - 6, r.position.y + 3), state, col)
-	text(r.position + Vector2(30, 20), CityData.DISTRICTS[CityData.district_of(Vector2(h.at[0], h.at[1]))], DIM)
-	text_right(Vector2(r.end.x - 6, r.position.y + 20), _stamina(h), DIM)
+	text_right(Vector2(r.end.x - 6, r.position.y + 1), state, col)
+	text(r.position + Vector2(30, 16), CityData.DISTRICTS[CityData.district_of(Vector2(h.at[0], h.at[1]))], DIM)
+	text_right(Vector2(r.end.x - 6, r.position.y + 16), _stamina(h), DIM)
 
 func _stamina(h: Dictionary) -> String:
 	var n := roundi((h.rest - 1.0) * 100.0)
@@ -105,11 +105,11 @@ func _card(r: Rect2) -> void:
 	for p in GS.city.pois:
 		if p.kind == "home":
 			var over := hit(Rect2(map.to_map(p.stop) - Vector2(8, 8), Vector2(16, 16)), _look_at.bind(p.id))
-			map.poi(self, p, over or p.id == pick)
+			map.poi(self, p, over or p.id == pick, true)
 		elif p.kind == "warehouse":
 			draw_rect(Rect2(map.to_map(p.stop).floor() - Vector2(2, 2), Vector2(5, 5)), MapView.POI_COL.warehouse)
-	draw_rect(Rect2(m.position + Vector2(8, m.size.y - 13), Vector2(5, 5)), MapView.POI_COL.warehouse)
-	text(m.position + Vector2(17, m.size.y - 18), "warehouses", DIM)
+	draw_rect(Rect2(m.position + Vector2(8, 9), Vector2(5, 5)), MapView.POI_COL.warehouse)
+	text(m.position + Vector2(17, 4), "warehouses", DIM)
 	var y := m.end.y + 5
 	var here: bool = h.id == GS.home
 	var mine := GS.homes.has(h.id)

@@ -109,6 +109,8 @@ var _scan := 0.0
 var _filling := true
 var sight := 60.0             ## nobody appears closer than this
 var density := 1.0
+var livery := Color.TRANSPARENT ## your company's colour
+var liveried := 0.0            ## share of loaded bikes that ride for it
 var _tick := 0
 var _knots := {}               ## junction -> vehicles standing in the middle of it
 var in_view := false          ## the isometric camera sees all round the rider
@@ -268,6 +270,8 @@ func _spawn(min_d: float) -> void:
 			return
 	a.speed = 4.0
 	_dress(a)
+	if liveried > 0.0 and a.kind == BIKE_LOAD and rng.randf() < liveried:
+		a.paint = Color(livery, a.paint.a)
 	agents.append(a)
 
 ## A vehicle standing still, for someone else to place.
@@ -442,7 +446,7 @@ func _at_barrier(a: Agent, want: float, hl: float) -> float:
 				return minf(want, maxf(0.0, (nose - 2.3) * 0.9))
 			if mid < hl + 2.2: # on the rails: get off them
 				a.ghost = maxf(a.ghost, 0.4)
-				a.flee = 0.4
+				a.flee = 0.1 # until it thinks again
 				return maxf(want, 6.0)
 	return want
 
@@ -483,7 +487,7 @@ func _drive(a: Agent, dt: float) -> void:
 		var to := clampf(a.u + a.speed * dt / a.ulen, 0.0, 1.0)
 		var tp := a.c0.bezier_interpolate(a.c1, a.c2, a.c3, to)
 		var td := a.c0.bezier_derivative(a.c1, a.c2, a.c3, to)
-		if a.speed != 0.0 and not _room(a, tp, td.normalized() if td.length_squared() > 0.01 else a.dir):
+		if not _room(a, tp, td.normalized() if td.length_squared() > 0.01 else a.dir): # turning on the spot needs room too
 			a.speed = 0.0
 			a.back = 0.0
 			return
@@ -557,7 +561,7 @@ func _swerve(a: Agent) -> void:
 		var c1 := a.pos + d * reach
 		var c2 := c3 - d2 * reach
 		var clear := 0.0
-		for j in range(1, 7):
+		for j in 7: # the first is the turn on the spot
 			var t := j * 0.7 / maxf(1.5, a.pos.distance_to(c3))
 			if t >= 1.0:
 				break

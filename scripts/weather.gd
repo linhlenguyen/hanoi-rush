@@ -14,7 +14,8 @@ const KINDS := {
 }
 const STEP := 5.0                  ## game minutes between table entries
 const FROM := 300.0
-const COUNT := 290
+const COUNT := 302                 ## up to six the next morning
+const WET_NIGHTS := 0.4            ## share of nights with rain or worse
 const FILL := 0.0125               ## how fast streets fill in the hardest rain, per minute
 const DRAIN := 0.0035              ## how fast they empty once it eases
 const EASE := 12.0                 ## minutes one kind takes to turn into the next
@@ -47,7 +48,24 @@ func roll(day: int) -> void:
 	else:
 		var hard := rng.randi_range(7, 12) * 10.0
 		plan = [[0.0, "sunny"], [t - 60.0, "cloudy"], [t, "typhoon" if r > 0.88 else "storm"], [t + hard, "rain"], [t + hard + 60.0, "drizzle"], [t + hard + 120.0, "cloudy"]]
+	if day > 1 and rng.randf() < WET_NIGHTS:
+		_wet_night(rng)
 	_fill(0.0)
+
+## Something after dark as well, starting between half past seven and two, and over by dawn.
+func _wet_night(rng: RandomNumberGenerator) -> void:
+	var n := snappedf(rng.randf_range(maxf(1170.0, plan[-1][0] + 90.0), 1560.0), 5.0)
+	var hard := rng.randi_range(6, 12) * 10.0
+	var r := rng.randf()
+	if plan[-1][1] != "cloudy":
+		plan.append([n - 50.0, "cloudy"])
+	if r < 0.3:
+		plan.append([n, "drizzle"])
+	elif r < 0.65:
+		plan.append([n, "rain"])
+	else:
+		plan.append_array([[n, "typhoon" if r > 0.94 else "storm"], [n + hard, "rain"]])
+	plan.append([n + hard + 60.0, "cloudy"])
 
 ## Holds one kind all day, for the title screen and the tests.
 func force(what: String, water_now := -1.0) -> void:
@@ -56,11 +74,12 @@ func force(what: String, water_now := -1.0) -> void:
 	if water_now >= 0.0:
 		_water.fill(water_now)
 
-## Lets the sky of the night before turn into the new day's instead of jumping.
-func carry_on(was: String, minute: float) -> void:
+## Lets the sky of the night before turn into the new day's instead of jumping,
+## with the water that is still `standing` in the streets.
+func carry_on(was: String, minute: float, standing := 0.0) -> void:
 	plan[0][0] = minute
 	plan.push_front([0.0, was])
-	_fill(0.0)
+	_fill(standing)
 
 func _fill(start: float) -> void:
 	_water.resize(COUNT)
@@ -124,6 +143,33 @@ func water(minute: float) -> float:
 func next(minute: float) -> Array:
 	var i := _spell(minute) + 1
 	return plan[i] if i < plan.size() else []
+
+## The rest of the day in blocks of four hours, as [from, to, picture]: the worst
+## each block brings, so that a shower is never left out. For pictures see Skies.
+const BLOCK := 240.0
+const WORSE := ["sunny", "cloudy", "fog", "drizzle", "rain", "storm", "typhoon"]
+func blocks(minute: float, until: float) -> Array:
+	var out: Array = []
+	var a := floorf(minute / 60.0) * 60.0
+	while a < until - 30.0:
+		var b := minf(a + BLOCK, until)
+		var seen := {}
+		for i in plan.size():
+			var end: float = plan[i + 1][0] if i + 1 < plan.size() else INF
+			if minf(end, b) - maxf(plan[i][0], a) >= 15.0:
+				seen[plan[i][1]] = true
+		var worst := "sunny"
+		for k in WORSE:
+			if seen.has(k):
+				worst = k
+		var dark := (a + b) * 0.5 > 1110.0 or (a + b) * 0.5 < 330.0
+		if worst == "cloudy" and seen.has("sunny"):
+			worst = "part_night" if dark else "part"
+		elif worst == "sunny" and dark:
+			worst = "moon"
+		out.append([a, b, worst])
+		a = b
+	return out
 
 ## When low streets first go under after `minute`, or -1.
 func flood_from(minute: float) -> float:

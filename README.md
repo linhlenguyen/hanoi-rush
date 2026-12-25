@@ -4,7 +4,9 @@
 
 A low-res 3D motorbike courier game set in Hanoi, made with Godot 4.7 (GDScript). Every model, texture and sound is generated in code; the only asset is the font.
 
-Load parcels at warehouses, decide the order of your stops, beat rush hour, and spend the money on yourself, your bike and your cargo rack. The long-term goal is to save 6,000k and open your own delivery company.
+Load parcels at warehouses, decide the order of your stops, beat rush hour, and spend the money on yourself, your bike and your cargo rack. The long-term goal is to start your own delivery company (1,500k, on the Company tab of the map) and grow it to twelve riders.
+
+**Your company.** Rent or buy a headquarters, rent or buy bikes, hire riders (and a dispatcher and a mechanic) and set them up in warehouses, three riders to each. They work from 08:00 to 20:00 whatever you are doing; when the date changes the bills are paid and you get the rest. Your own parcels from a warehouse you rent pay 10% more. Prices and rules are at the top of `scripts/company.gd`.
 
 ## Run
 
@@ -38,16 +40,22 @@ The VT323 font is by The VT323 Project Authors, under the SIL Open Font License 
 
 ## Map editor
 
-Title screen > Map editor. Changes apply to streets, buildings, depots, garages, petrol stations, lakes and flood zones.
+Title screen > Map editor. You move round the real city and change streets, buildings, street objects, depots, garages, petrol stations, lakes and flood zones in it. **Flat map** (Tab) switches to a drawn map with the same tools.
+
+- **Moving round:** WASD, arrows or right-drag move, Q/E or middle-drag turn, the wheel zooms.
+- **Houses:** click any house in the city to replace, move, resize or remove it. The rest of the street stays as it is.
+- **Replace (R):** pick another kind from the catalogue and it takes the place of the chosen building; keep picking until one looks right.
+- Buildings and objects change at once, and houses in their way disappear. New or changed streets, water and depots show as a plain strip until **Build the city** (about 5 seconds).
 
 - **Select:** click something, then drag it or change it on the right. On a road, big squares are its points and small ones add a point.
 - **Road:** click points, right-click or Enter to finish. Ends join nearby roads.
-- **Build:** pick from the catalogue and click. Houses turn to the street by themselves; Q and E turn anything.
-- **Keys:** wheel zooms, right-drag or arrows pan, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D copies, Del deletes, Ctrl+S saves.
+- **Build:** pick from the catalogue and click. Houses turn to the street by themselves; Q and E turn what you are placing or have picked.
+- **Land:** pick grass, woodland, paving, sand, bare earth, vegetables or rice, then hold the button and paint with the round brush (three sizes), or switch to Outline and draw round an area or click its corners. A large area painted as rice is divided into fields by itself. Rub out takes land away. Ordinary houses on it make way; roads, lakes and placed buildings stay. Click a piece later to change its kind, reshape or delete it. Rice needs a field of at least 650 m² (`FIELD_LEAST`), smaller corners become grass.
+- **Keys:** Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D copies, Del deletes, Ctrl+S saves.
 - **Test ride from here** rebuilds the city and drops you at the centre of the map. It never touches your saved game. Pause > Back to map editor returns.
 - Things that do not fit (a building on a road, a road that joins nothing) turn red and are left out of the game. The railway and the first depot cannot be removed.
 
-The map is saved to `data/map.json`, with the previous version in `data/map.json.bak`. Delete the file, or use Original map in the editor, to get the built-in city back. The tests always use the built-in city. An exported game saves its map in the user folder instead.
+The map is saved to `data/map.json`, with the previous version in `data/map.json.bak`. **Make this the original** also writes it to `data/original.json`; Original map then offers both that one and the built-in city. Delete both files to be back to the built-in city. The tests always use the built-in city. An exported game saves its map in the user folder instead.
 
 ## How the logistics work
 
@@ -61,7 +69,7 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Blocking the road:** stand in a lane with traffic waiting behind you and people honk, then someone calls the police. Red lights, barriers, jams and the kerb do not count.
 - **Tempers:** people you hit may yell, and some come after you to hit back.
 - **Battered bike:** below 55% it smokes, shakes, pulls to one side and misses beats, worse as it gets lower.
-- **Weather:** each day has its own forecast, shown in the planner and next to the clock: sun, cloud, fog, drizzle, rain, storm or typhoon. Storms and typhoons blow in gusts that push the bike sideways, most on the bridges and least in alleys (`WIND` in `scripts/player_bike.gd`, `wind` per kind in `scripts/weather.gd`). Rain cuts grip and raises fees. Storms fill the low streets (`BASE_BASINS` in `scripts/city_data.gd`); flooded roads turn blue on the maps, slow everyone down, and damage the engine if you ride fast through deep water. ETAs and routes allow for it. Tune it in `scripts/weather.gd`.
+- **Weather:** rain and storms come by day or by night (`WET_NIGHTS` in `scripts/weather.gd`). Each day starts with a forecast card, one picture for every four hours (the worst of those hours, drawn in `scripts/ui/skies.gd`); the planner and the phone's clock show what comes next: sun, cloud, fog, drizzle, rain, storm or typhoon. Storms and typhoons blow in gusts that push the bike sideways, most on the bridges and least in alleys (`WIND` in `scripts/player_bike.gd`, `wind` per kind in `scripts/weather.gd`). Rain cuts grip and raises fees. Storms fill the low streets (`BASE_BASINS` in `scripts/city_data.gd`); flooded roads turn blue on the maps, slow everyone down, and damage the engine if you ride fast through deep water. ETAs and routes allow for it. Tune it in `scripts/weather.gd`.
 - **Food:** stop beside a stall and press F. Phở and bánh mì make you full (you fall less easily, +10% tips); coffee and trà đá keep you awake (+10% speed, and planner ETAs allow for it). Each costs money and minutes. Prices and effects are in `MENU` in `scripts/game_state.gd`; sellers show on the phone's little map as a bowl, loaf, cup or glass, but not on the planner.
 - **Repairs:** pavement mechanics (Sửa xe, an orange spanner on the maps) put back 20% of the bike for 25k and 10 minutes, but never above 60%. A garage does a full repair for less per point. `PATCH`, `PATCH_UP_TO` and the price in `MENU` are in `scripts/game_state.gd`; `FIXER_GAP` in `scripts/city_builder.gd` sets how far apart they stand.
 - **Money:** police fines are owed even if you cannot pay, so your money can go below zero. Rent and other penalties never add to a debt. In debt you cannot buy, repair or eat, but a petrol station gives a little fuel on credit when you are nearly empty.
@@ -79,12 +87,12 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Street noise:** the seven nearest engines each have their own sound, horns come from real vehicles around you and get thicker with the traffic, and a recorded roar sits underneath. It all goes on, quieter, in the planner and menus. Numbers are at the top of `scripts/street_noise.gd`.
 - **Icons:** shop signs, map places, weather and money are drawn from `ART` in `scripts/ui/glyphs.gd`, one letter per pixel. `TRADES` there decides which icon a shop sign gets.
 - **Loads:** heavy parcels lie across the rack and make the bike up to 1.84 m wide, so they catch on walls, posts and stalls (`girth` in `scripts/game_state.gd`). A heavy load tips the bike in a sharp, fast bend; the weight on screen turns orange when that can happen and red as it starts (`TIPS_AT` in `scripts/player_bike.gd`).
-- **Phone:** level 1 colours the maps by today's jams and uses them in arrival times, level 2 marks the junctions with police there now, level 3 adds the planner's Auto-route button.
+- **Phone:** level 1 colours the maps by today's jams and uses them in arrival times, level 2 marks the junctions with police there now.
 - **Courts:** tennis and pickleball stand beside the big parks and can be moved in the map editor. Badminton is played on avenue pavements, spaced by `PAVEMENT_GAP` in `scripts/city_builder.gd`.
 - **Empty tank:** you get off and push the bike at walking pace until you reach a petrol station or a street seller (Xăng lẻ, a red can on the maps), who pours in 30% of a tank for more than the pump price. `BOTTLE` and `BOTTLE_DEAR` are in `scripts/game_state.gd`, `GAS_GAP` in `scripts/city_builder.gd`. Electric bikes need a station.
 - **Light:** clear and bright in the morning, blue at noon, yellow and then orange in the afternoon, muted by cloud (`_daylight` in `scripts/main.gd`).
 - **Bikes:** six to buy at a garage, each with its own numbers, look and three parts (`BIKES` in `scripts/game_state.gd`). You keep every bike you buy; each has its own fuel and wear. You can only change to one your parcels fit on. Rider and phone upgrades (`UPGRADES`) apply whatever you ride.
-- **Heights:** the riverside roads run along a raised dyke (`scripts/terrain.gd`). Two bridges cross the Red River (`BRIDGES` in `scripts/city_data.gd`), and three flyovers cross busy junctions (`FLYOVERS` in `scripts/city_data.gd`); trucks, buses and bicycles stay below. Neither can be changed in the map editor.
+- **Heights:** the riverside roads run along a raised dyke (`scripts/terrain.gd`). Three bridges cross the Red River and one the Đuống (`BRIDGES` in `scripts/city_data.gd`), and three flyovers cross busy junctions (`FLYOVERS` in `scripts/city_data.gd`); trucks, buses and bicycles stay below. Neither can be changed in the map editor. The river bends through the points in `FAR`, `FAR_NORTH` and `NEAR_SOUTH`.
 - **Costs:** fuel (F), repairs and upgrades (G), daily rent, and 40% of the fee for parcels still on the bike when the day ends.
 
 The game saves at the end of each day and after each upgrade.
@@ -94,7 +102,10 @@ The game saves at the end of each day and after each upgrade.
 | Path | What |
 |---|---|
 | `scripts/city_data.gd` | The built-in map, and loading and saving an edited one |
-| `scripts/ui/map_editor.gd` | The map editor |
+| `scripts/outskirts.gd` | What surrounds the map: closed roads out of town (`EXITS`), suburbs and countryside, all scenery |
+| `scripts/airport.gd` | Nội Bài airport in the north-east, and the planes that come and go |
+| `scripts/lands.gd` | Land drawn in the map editor: grass, woodland, paving, rice and so on |
+| `scripts/ui/map_editor.gd`, `city_view.gd` | The map editor, and its camera over the real city |
 | `scripts/ba_dinh.gd` | Ba Đình square, the mausoleum, state buildings, museum and Bách Thảo park |
 | `scripts/leisure.gd` | Joggers, cyclists, sport and exercise by the lakes |
 | `scripts/landmarks.gd`, `metro.gd` | Sights outside the old centre, lakes, bridges, the elevated metro |
@@ -118,13 +129,13 @@ Water: `shaders/water.gdshader` mirrors whatever is on the screen in the lakes, 
 
 Village ponds have `shaders/pond.gdshader`; `cover` is how much of them the duckweed hides.
 
-Rice: `shaders/rice.gdshader` draws the stalks on long upright planes, one to a row (`ROW` in `scripts/far_bank.gd` is the distance between them, `FIELD_SIZE` how big the fields are), rolls the gusts over the field and parts the crop round the rider. `strength` is how far a gust bends the tips, `speed` how fast it travels; flooded paddies are the water shader with `shallow` at 1.
+Rice: `shaders/rice.gdshader` draws the stalks on long upright planes, one to a row (`ROW` in `scripts/far_bank.gd` is the distance between them, `FIELD_SIZE` how big the fields are, `FIELD_LEAST` and `FIELD_WIDTH` the smallest worth sowing, `CORNERS` the most corners one may have), rolls the gusts over the field and parts the crop round the rider. `strength` is how far a gust bends the tips, `speed` how fast it travels; flooded paddies are the water shader with `shallow` at 1.
 
-Isometric view: houses that would hide a road are cut down to size (`cut_for_view` in `scripts/city_builder.gd`), and when something really hides the rider, only that turns see-through, in a circle (`rider_hidden` and `BUBBLE` in `scripts/main.gd`, `shaders/bubble.gdshaderinc`). Settings > Buildings switches this: lowered (both), see-through (circle only) or whole (neither; an arrow marks the bike). Settings > Hiding makes this gradual or instant. Zoom is `ISO_SIZE` in `scripts/main.gd`.
+Isometric view: houses that would hide a road are cut down to size (`cut_for_view` in `scripts/city_builder.gd`), and when something really hides the rider, only that turns see-through, in a circle (`rider_hidden` and `BUBBLE` in `scripts/main.gd`, `shaders/bubble.gdshaderinc`). Trees, flyovers and the metro line always stay whole; an arrow marks the bike while one covers it. Settings > Buildings switches this: lowered (both), see-through (circle only) or whole (neither; an arrow marks the bike). Settings > Hiding makes this gradual (the default) or instant. Zoom is `ISO_SIZE` in `scripts/main.gd`.
 
 ## The city
 
-About 1470 x 1160 m, nine districts: Old Quarter, French Quarter, Đống Đa, Ba Đình, Tây Hồ, Cầu Giấy, Hai Bà Trưng, Long Biên (villages and rice fields across the river: `scripts/far_bank.gd`, trees and village buildings in `scripts/grove.gd`, size of the paddies `FIELD_SIZE`) and Phúc Tân, the shanty quarter that lines the whole river bank outside the dyke wall and runs under all three bridges (`scripts/riverside.gd`, shore line `BANK` in `scripts/city_data.gd`). `MIX` in `scripts/city_builder.gd` sets which house styles each district gets. A new kind of building needs an entry in `KINDS` and a line in `raise()` in `scripts/landmarks.gd`; it then shows up in the map editor. What surrounds the lakes is set by `LAKE_FUN` and `LAKE_TRADE` in `scripts/city_builder.gd`.
+About 1480 x 1250 m, nine districts: Old Quarter, French Quarter, Đống Đa, Ba Đình, Tây Hồ, Cầu Giấy, Hai Bà Trưng, Long Biên (villages and rice fields across the river: `scripts/far_bank.gd`, trees and village buildings in `scripts/grove.gd`, size of the paddies `FIELD_SIZE`) and Phúc Tân, the shanty quarter that lines the whole river bank outside the dyke wall and runs under all three bridges (`scripts/riverside.gd`, shore line `BANK` in `scripts/city_data.gd`). `MIX` in `scripts/city_builder.gd` sets which house styles each district gets. A new kind of building needs an entry in `KINDS` and a line in `raise()` in `scripts/landmarks.gd`; it then shows up in the map editor. What surrounds the lakes is set by `LAKE_FUN` and `LAKE_TRADE` in `scripts/city_builder.gd`.
 
 Khu tập thể: nine old collective housing blocks with shops below and caged balconies above. `scripts/tap_the.gd` builds them and `BASE_BUILDINGS` in `scripts/city_data.gd` places them; more can be added in the map editor under Houses.
 
@@ -148,5 +159,11 @@ godot --headless --path . --fixed-fps 60 -- --bot --from=420 --until=640
 ```
 
 The first checks the map and economy, the second drives every screen with real key presses, the third tries passengers, friends, events and the night shift, the fourth covers the map editor, and the last is a self-driving courier.
+
+To watch the game play itself from a new game to the win (keys 1 to 4 set the speed, nothing is saved):
+
+```
+godot --path . -- --bot --play --speed=2
+```
 
 Font: VT323 by Peter Hull, SIL Open Font License 1.1.

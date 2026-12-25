@@ -56,6 +56,7 @@ const ART := {
 	"speaker": ["....W....", "...WW..C.", "WWWWW.C.C", "WWWWW..CC", "WWWWW..CC", "WWWWW..CC", "WWWWW.C.C", "...WW..C.", "....W...."],
 	"silent": ["....w....", "...ww....", "wwwww.R.R", "wwwww.R.R", "wwwww..R.", "wwwww.R.R", "wwwww.R.R", "...ww....", "....w...."],
 	"house": ["....w....", "...www...", "..wwwww..", ".wwwwwww.", "wwwwwwwww", ".wwwwwww.", ".ww...ww.", ".ww...ww.", ".ww...ww."],
+	"office": [".........", "..KKKKK..", "..K...K..", "NNNNNNNNN", "NnnnnnnnN", "NnnnYnnnN", "NNNNYNNNN", "NnnnnnnnN", "NNNNNNNNN"],
 	"door": ["NNNNNN...", "NnnnnN...", "NnnnnN.Y.", "NnnnnN.YY", "NnnYnYYYY", "NnnnnN.YY", "NnnnnN.Y.", "NnnnnN...", "NNNNNN..."],
 	"radio": ["......g..", ".....g...", "....g....", "NNNNNNNNN", "NKKKNYYYN", "NKgKNNNNN", "NKKKNRNRN", "NNNNNNNNN", "........."],
 	# people on the road, and days to remember
@@ -89,7 +90,7 @@ const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "buncha"], ["BÚN", "bowl"], 
 	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["GA ", ""]]
 ## Sellers you can order from, and the places that keep a rider going.
 const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "buncha", "tra_da": "glass", "sua_xe": "patch", "xang_le": "jerry"}
-const PLACE := {"warehouse": "box", "garage": "wrench", "fuel": "pump", "fare": "face", "mark": "mark", "home": "house"}
+const PLACE := {"warehouse": "box", "garage": "wrench", "fuel": "pump", "fare": "face", "mark": "mark", "home": "house", "office": "office"}
 
 static var _made := {}
 

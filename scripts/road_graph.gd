@@ -45,6 +45,8 @@ class Edge:
 	func lift(s: float) -> float:
 		if not deck:
 			return 0.0
+		if bridge and length < 140.0: # a short one is lower
+			return 5.4 * _ease(minf(s, length - s) / (length * 0.5))
 		if bridge:
 			return minf(lerpf(foot_y, OVER, _ease(s / 55.0)), OVER * _ease((length - s) / 80.0))
 		var t := clampf(minf(s, length - s) / ramp, 0.0, 1.0)
@@ -515,6 +517,8 @@ func locate(p: Vector2) -> Dictionary:
 	return best
 
 ## Seconds to every node from a location.
+var shy := []                      ## the auto-player's dislike of [alleys, streets, avenues, rails and flyovers]; empty for everyone else
+
 func explore(loc: Dictionary, minute: float, speed_mult := 1.0, live := true) -> Dictionary:
 	var n := nodes.size()
 	var cost := PackedFloat32Array()
@@ -550,7 +554,7 @@ func explore(loc: Dictionary, minute: float, speed_mult := 1.0, live := true) ->
 			var w := e.other(u)
 			if done[w]:
 				continue
-			var c := cost[u] + wait + e.length / (drive_speed(e, minute, live) * speed_mult)
+			var c: float = cost[u] + wait + e.length / (drive_speed(e, minute, live) * speed_mult) * (1.0 if shy.is_empty() else shy[3 if e.rail or e.deck and not e.bridge else e.type])
 			if c < cost[w]:
 				cost[w] = c
 				prev[w] = u

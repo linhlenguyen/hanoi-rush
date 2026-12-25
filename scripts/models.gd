@@ -33,6 +33,7 @@ static func leaf_material() -> ShaderMaterial:
 		_leaf_mat = ShaderMaterial.new()
 		_leaf_mat.shader = load("res://shaders/prop.gdshader")
 		_leaf_mat.set_shader_parameter("sway", 1.0)
+		_leaf_mat.set_shader_parameter("keep_whole", true)
 	return _leaf_mat
 
 ## True in a browser, where the simpler Compatibility renderer is used.

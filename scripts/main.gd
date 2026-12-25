@@ -11,6 +11,7 @@ var city: CityBuilder
 var traffic: Traffic
 var train: Train
 var metro := Metro.new()
+var airport := Airport.new()
 var forecourt := Forecourt.new() ## bikes and cars filling up at the petrol stations
 var leisure := Leisure.new()   ## joggers, sport and exercise by the lakes
 var trouble := Trouble.new()   ## police, and people with a grudge
@@ -53,6 +54,7 @@ var _fuel_warned := false
 var _leaves := CPUParticles3D.new()
 var _open := 0.0                   ## how far the hole in front of the rider has opened
 var _open_hold := 0.0
+var _covered := 0.0                ## seconds spent behind a tree or flyover, half a second at most
 var buildings := 0           ## isometric view: 0 lower houses in the way, 1 only the see-through circle, 2 leave all whole
 var instant := false         ## houses in the way lower and open at once instead of gradually
 var pixels := 1              ## 3D detail: 0 chunky (320x180), 1 fine (640x360), 2 sharp (window resolution)
@@ -108,7 +110,9 @@ func _ready() -> void:
 	train.setup(graph)
 	city.prepare_views(range(4).map(func(i): return Vector2(sin(PI / 4 + i * PI / 2), cos(PI / 4 + i * PI / 2))), tan(ISO_PITCH))
 	traffic.train = train
+	world.add_child(airport)
 	world.add_child(metro)
+	metro.city = city
 	metro.setup(city.metro_line)
 	world.add_child(leisure)
 	leisure.setup(city)
@@ -134,6 +138,7 @@ func _ready() -> void:
 	hud.game = self
 	planner.game = self
 	editor.city = city
+	editor.game = self
 	_built = hash(CityData.current())
 	for s in [hud, planner, shop, homes, menus, editor]:
 		add_child(s)
@@ -151,9 +156,13 @@ func _ready() -> void:
 	_title()
 	if start_at != Vector2.INF:
 		_test_ride()
+	elif MapEditor.again:
+		MapEditor.again = false
+		_edit()
+		editor.say("The city is up to date")
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bot"):
-			bot = load("res://tests/edit_bot.gd" if OS.get_cmdline_user_args().has("--edit") else "res://tests/bot.gd").new()
+			bot = load("res://tests/edit_bot.gd" if OS.get_cmdline_user_args().has("--edit") else "res://tests/play.gd" if OS.get_cmdline_user_args().has("--play") else "res://tests/bot.gd").new()
 			bot.game = self
 			bot.args = OS.get_cmdline_user_args()
 			add_child(bot)
@@ -345,12 +354,16 @@ func _make_markers() -> void:
 	_home_ring = _marker(MapView.OWN_HOME, 3.7, 14.0)
 	world.add_child(_home_ring)
 	for p in city.pois:
-		var n := _marker(MapView.POI_COL[p.kind], 3.6 if p.kind != "home" else 2.6, 9.0 if p.kind != "home" else 4.0)
+		var small: bool = p.kind in ["home", "office"]
+		var n := _marker(MapView.POI_COL[p.kind], 2.6 if small else 3.6, 4.0 if small else 9.0)
 		n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 		world.add_child(n)
 		_poi_rings.append(n)
 		if p.kind == "home":
 			n.set_meta("home", p.id)
+		elif p.kind == "office":
+			n.set_meta("office", p.id)
+			n.hide()
 	_ribbon.material_override = Models.marker_material(Color("35e07c"), 2)
 	_ribbon.mesh = ArrayMesh.new()
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -384,12 +397,13 @@ func _marker(col: Color, r: float, tall: float) -> Node3D:
 func _show_only(s: Control) -> void:
 	for x in [planner, shop, homes, menus, editor]:
 		x.visible = x == s
-	view.visible = s != editor
+	view.visible = s != editor or not MapEditor.flat
 	hud.visible = state == RIDE
 
 func _title() -> void:
 	state = TITLE
 	_apply_view()
+	_still(false)
 	GS.running = false
 	GS.minute = 1020.0
 	GS.weather.force("sunny")
@@ -420,14 +434,28 @@ func _edit() -> void:
 		GS.saving = bot == null
 	_title()
 	state = EDIT
+	GS.minute = 660.0 # good light to work by
+	_apply_view()
+	_still(true)
+	RenderingServer.global_shader_parameter_set("iso_open", 0.0)
+	RenderingServer.global_shader_parameter_set("iso_bubble", 0.0)
 	_show_only(editor)
 	editor.open()
+
+## The streets are empty while the map is being edited.
+func _still(on: bool) -> void:
+	for n in [traffic, train, metro, forecourt, airport]:
+		n.visible = not on
+	env.fog_enabled = not on
+	cam.far = 700.0
 
 func _leave_editor(what: String) -> void:
 	for i in 3: # let the notice appear before the screen freezes
 		await get_tree().process_frame
 	if what == "ride":
 		start_at = MapEditor.spot
+	elif what == "again":
+		MapEditor.again = true
 	elif _built == hash(CityData.current()):
 		_title()
 		return
@@ -487,7 +515,7 @@ func begin_day(evening := false) -> void:
 	_yawned = false
 
 func _announce() -> void:
-	GS.toast.emit("Day %d: %s" % [GS.day, forecast()], GS.INFO)
+	hud.show_forecast()
 	for ev in GS.events:
 		GS.toast.emit("%s: %s" % [Calendar.EVENTS[ev].name, Calendar.EVENTS[ev].text], Color("ff9ec4"))
 
@@ -710,7 +738,7 @@ func _input(e: InputEvent) -> void:
 
 func near_poi() -> Dictionary:
 	for p in city.pois:
-		if p.stop.distance_to(player.pos) < 4.6:
+		if p.stop.distance_to(player.pos) < 4.6 and MapView.listed(p):
 			return p
 	return {}
 
@@ -802,6 +830,9 @@ func use() -> void:
 			open_shop()
 		"home":
 			open_homes("door", p.id)
+		"office":
+			open_planner()
+			planner.show_tab(1)
 		"fuel":
 			if GS.refuel():
 				_fuel_warned = false
@@ -858,7 +889,7 @@ func _physics_process(dt: float) -> void:
 		_red_lights()
 		GS.tick(dt)
 		city.keep_hours(GS.minute, player.pos)
-	elif state == TITLE or state == EDIT:
+	elif state == TITLE:
 		traffic.player_vel = Vector2.ZERO
 		traffic.step(dt, GS.minute)
 		forecourt.step(dt)
@@ -911,6 +942,8 @@ func _handover(dt: float) -> void:
 				hud.prompt = "[F] Load parcels at %s" % q.name
 			"garage":
 				hud.prompt = "[F] Repairs, parts and bikes"
+			"office":
+				hud.prompt = "[F] %s: %s in the till" % [GS.company.name, GS.cash(GS.company.till)]
 			"home":
 				hud.prompt = "[F] Home: go to bed, or move" if q.id == GS.home else "[F] Look at %s: %s" % [q.name, "yours" if GS.homes.has(q.id) else "%s a day" % GS.cash(q.data.rent)]
 			"fuel":
@@ -979,7 +1012,10 @@ func _process(dt: float) -> void:
 		_signal_wait = 0.25
 		city.update_signals(traffic.clock)
 	RenderingServer.global_shader_parameter_set("rider", Vector3(player.pos.x, player.height, player.pos.y)) # rice parts round them
-	if state == TITLE or state == EDIT:
+	if state == EDIT:
+		editor.map3.aim(cam)
+		sun.directional_shadow_max_distance = cam.far * 0.6
+	elif state == TITLE:
 		_orbit += dt * 0.05
 		var c := Vector3(48, 0, -124)
 		var r := Vector3(sin(_orbit) * 3.0, 9.0 + sin(_orbit * 0.7) * 2.0, 44)
@@ -1045,7 +1081,7 @@ func _switch_view() -> void:
 func _apply_view() -> void:
 	menus.iso = iso
 	menus.queue_redraw()
-	var on := iso and state != TITLE
+	var on := iso and state != TITLE or state == EDIT
 	if on == _iso_on:
 		return
 	_cam_pos = Vector3.INF
@@ -1061,7 +1097,7 @@ func _apply_view() -> void:
 	_rain_drop.size = Vector3(0.07, 0.9, 0.07) if on else Vector3(0.025, 0.7, 0.025)
 	RenderingServer.global_shader_parameter_set("iso", 1.0 if on else 0.0)
 	city.cut_for_view(_cut_dir() if on else Vector2.ZERO, tan(ISO_PITCH))
-	if on:
+	if on and state != EDIT:
 		city.open_roads(_roads_in_use(), true)
 
 ## Roads the isometric view must not hide: the one being ridden, those off the
@@ -1072,6 +1108,11 @@ func _roads_in_use() -> PackedInt32Array:
 	var use := {}
 	var here := graph.edges[player.loc.edge if not player.loc.is_empty() else graph.locate(player.pos).edge]
 	use[here.id] = true
+	if here.deck: # up on a flyover: what hides the road below it hides you too
+		for ei in graph.near(player.pos):
+			var e := graph.edges[ei]
+			if not e.deck and Geometry2D.get_closest_point_to_segment(player.pos, e.pa, e.pb).distance_to(player.pos) < e.half + 1.0:
+				use[ei] = true
 	for n in [here.a, here.b]:
 		if graph.nodes[n].distance_to(player.pos) < 34.0:
 			for ei in graph.node_edges[n]:
@@ -1096,19 +1137,25 @@ func _cut_dir() -> Vector2:
 	var yaw := snappedf(_iso_yaw, PI / 8)
 	return Vector2(sin(yaw), cos(yaw))
 
+## Whether a flyover or the metro line does.
+func under_deck() -> bool:
+	return city.covered(player.pos, player.height, Vector2(sin(_iso_yaw), cos(_iso_yaw)), tan(ISO_PITCH), player.deck)
+
 ## Whether a wall or roof stands between the isometric camera and the rider.
 func rider_hidden() -> bool:
 	var toward := Vector2(sin(_iso_yaw), cos(_iso_yaw))
 	var solid := city.solid
 	var d := 0.8
-	while d < 100.0:
+	while d < 160.0:
 		var p := player.pos + toward * d
 		var y := player.height + 1.0 + d * tan(ISO_PITCH)
+		if city.sight_at(p, y):
+			return true
 		var pool = solid._cells.get(Vector2i(floori(p.x / CollisionGrid.CELL), floori(p.y / CollisionGrid.CELL)))
 		if pool != null:
 			for id in pool:
 				var half := solid.h[id]
-				if minf(half.x, half.y) < 0.6: # posts and thin walls hide nobody
+				if minf(half.x, half.y) < 1.05: # posts, pillars and thin walls hide nobody
 					continue
 				var q := p - solid.c[id]
 				var ax := solid.ax[id]
@@ -1148,6 +1195,11 @@ func _iso_camera(dt: float) -> void:
 	if instant:
 		_open = 1.0 if _open_hold > 0.0 else 0.0
 	RenderingServer.global_shader_parameter_set("iso_open", _open)
+	# trees and flyovers are never opened: an arrow shows where the rider is
+	if under_deck() or city.behind_tree(player.pos, player.height + 1.0, toward):
+		_covered = minf(_covered + dt, 0.5)
+	else:
+		_covered = maxf(_covered - dt, 0.0)
 	RenderingServer.global_shader_parameter_set("iso_snap", 1.0 if instant else 0.0)
 	var seen := Vector2(-player.forward().y, player.forward().x).dot(Vector2(sin(_iso_yaw), cos(_iso_yaw)))
 	if absf(seen) > 0.15:
@@ -1165,7 +1217,7 @@ func on_screen(p: Vector2, y: float) -> Vector2:
 
 ## Where the rider is on screen when whole buildings may hide them, 0..1, or INF.
 func rider_mark() -> Vector2:
-	if not _iso_on or buildings != 2:
+	if not _iso_on or buildings != 2 and _covered < 0.25:
 		return Vector2.INF
 	return cam.unproject_position(player.position + Vector3(0, 2.6, 0)) / Vector2(world.size)
 
@@ -1265,6 +1317,9 @@ func _measure_home() -> void:
 	for n in _poi_rings: # yours has the green ring instead
 		if n.has_meta("home"):
 			n.visible = n.get_meta("home") != GS.home
+		elif n.has_meta("office"):
+			n.visible = n.get_meta("office") == GS.company.hq
+	_show_company()
 	GS.home_dist = graph.path_to(graph.explore(player_loc(), GS.minute, GS.pace(), false), home).dist
 	if not GS.should_head_home():
 		_told_home = false
@@ -1272,6 +1327,30 @@ func _measure_home() -> void:
 		_told_home = true
 		GS.toast.emit("Time to head home, or you will pass out on the way", GS.BAD)
 		Sfx.play("ding")
+
+## The company's name over its door and its colour on the bikes about town.
+var _plate: Label3D
+func _show_company() -> void:
+	var c := GS.company
+	var out := c.at_work() if GS.minute > Company.OPEN and GS.minute < Company.CLOSE else 0
+	traffic.livery = c.color
+	traffic.liveried = minf(0.5, 0.06 * out)
+	if _plate == null:
+		_plate = Label3D.new()
+		_plate.font = PixelUI.font
+		_plate.font_size = 64
+		_plate.outline_size = 16
+		_plate.modulate = Color.WHITE
+		_plate.pixel_size = 0.02
+		_plate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		world.add_child(_plate)
+	var at := GS.poi(c.hq) if c.hq != "" else {}
+	_plate.visible = not at.is_empty()
+	if _plate.visible:
+		var p: Vector2 = at.stop - at.out * 7.0
+		_plate.text = c.name
+		_plate.outline_modulate = c.color.darkened(0.4)
+		_plate.position = Vector3(p.x, Terrain.h(at.stop) + 6.2, p.y)
 
 func _navigate() -> void:
 	if GS.route.is_empty():

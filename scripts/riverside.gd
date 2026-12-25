@@ -29,7 +29,7 @@ static func build(b: CityBuilder) -> void:
 ## Piers stand on dry land here, and the old railway bridge comes ashore.
 static func _under_bridges(b: CityBuilder) -> void:
 	for e in b.graph.decks:
-		if not e.bridge:
+		if not e.bridge or absf(e.dir.y) > 0.1:
 			continue
 		var s := 12.0
 		while e.at(s).x < shore(e.pa.y) + 3.0:
@@ -54,7 +54,7 @@ static func room(b: CityBuilder, p: Vector2, margin := 0.0) -> float:
 	if absf(p.y - LONG_BIEN) < 3.8 + margin and p.x > 266.0:
 		return 6.2 - Terrain.h(p)
 	for e in b.graph.decks:
-		if e.bridge and absf(p.y - e.pa.y) < e.half + 0.5 + margin and p.x > e.pa.x - 2.0:
+		if e.bridge and absf(e.dir.y) < 0.1 and absf(p.y - e.pa.y) < e.half + 0.5 + margin and p.x > e.pa.x - 2.0:
 			return e.lift(maxf(0.0, p.x - e.pa.x - margin)) - 1.3 - Terrain.h(p)
 	return 99.0
 

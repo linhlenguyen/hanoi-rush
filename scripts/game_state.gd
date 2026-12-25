@@ -19,7 +19,6 @@ const GROGGY := 0.6                ## stamina you start with after passing out i
 const DEPOSIT := 3                 ## days of rent to pay when moving into a rented place
 const MEAL_FADE := 0.85            ## each meal of the day helps this much as well as the one before
 const NIGHT_PAY := 1.5
-const GOAL := 6000                 ## thousand dong
 
 const GOOD := Color("7de08a")
 const BAD := Color("ff7a66")
@@ -54,7 +53,7 @@ const UPGRADES := {
 	"reflex":  {"name": "Street reflexes", "desc": "Fall less, up sooner", "cost": [120, 300, 650]},
 	"service": {"name": "Customer charm", "desc": "+8% on-time tips", "cost": [150, 380, 800]},
 	"stamina": {"name": "Stamina", "desc": "Ride 20% further a day", "cost": [200, 500, 1000]},
-	"phone":   {"name": "Smart phone", "desc": "Shows and plans more", "next": ["Map shows jams", "Map shows police", "Plans stop order"], "cost": [130, 260, 600]},
+	"phone":   {"name": "Smart phone", "desc": "Shows jams and police", "next": ["Map shows jams", "Map shows police"], "cost": [130, 260]},
 	"eyes":    {"name": "Riders' chat", "desc": "Spot police sooner", "cost": [90, 210, 450]},
 }
 
@@ -143,7 +142,8 @@ var condition := 1.0
 var weather := Weather.new()
 var raining: bool:                 ## enough to raise fees
 	get: return weather.rain(minute) > 0.3
-var won := false
+var won := false                   ## your company is the biggest in town
+var company := Company.new()
 var night: bool:                   ## out after dark
 	get: return minute >= NIGHT_START
 var wake := MORNING                ## when the next day starts
@@ -174,6 +174,7 @@ func reset() -> void:
 	rating = 4.5
 	delivered_total = 0
 	won = false
+	company = Company.new()
 	wake = MORNING
 	energy = 1.0
 	groggy = false
@@ -454,7 +455,7 @@ func start_day(evening := false) -> void:
 	weather.roll(day)
 	graph.roll_day(rng)
 	graph.set_events(events)
-	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "note": "", "passed_out": false}
+	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "company": 0, "note": "", "passed_out": false}
 	for w in CityData.WAREHOUSES:
 		offers[w.id] = []
 		for i in _stock_size():
@@ -484,6 +485,7 @@ func advance(minutes: float) -> void:
 	if minute >= _job_at:
 		_job_at = minute + 190.0
 		special_job()
+	company.work(minute)
 	while minute >= DAWN:
 		_new_date()
 	if energy <= 0.0:
@@ -504,6 +506,7 @@ func go_home() -> void:
 
 ## Still out at 06:00: the calendar turns, the rent falls due, and you are as tired as before.
 func _new_date() -> void:
+	day_log.company += company.settle(day + 1)
 	day += 1
 	dawns += 1
 	minute -= DAY
@@ -519,8 +522,9 @@ func _new_date() -> void:
 	_pay_rent()
 	events = Calendar.on(day)
 	var was := weather.kind(minute + DAY)
+	var standing := weather.water(minute + DAY)
 	weather.roll(day)
-	weather.carry_on(was, minute)
+	weather.carry_on(was, minute, standing)
 	graph.roll_day(rng)
 	graph.set_events(events)
 	dawn.emit()
@@ -648,7 +652,7 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 	var metres := secs * 7.5
 	var slots := rng.randi_range(k.slots[0], k.slots[1])
 	var fee: float = k.fee + metres * 0.036 * (1.0 + k.fee / 60.0) + (slots - k.slots[0]) * 6
-	fee *= rng.randf_range(0.9, 1.15) * fee_factor()
+	fee *= rng.randf_range(0.9, 1.15) * fee_factor() * (Company.OWN_BONUS if company.depots.has(w.id) else 1.0)
 	var due: float = minute + direct * k.k + rng.randf_range(k.slack[0], k.slack[1])
 	due += 20.0 * weather.water(minute + 30.0) # customers know the streets are under water
 	_next_id += 1
@@ -754,7 +758,7 @@ func simulate(from: Dictionary, stops: Array) -> Array:
 	return out
 
 ## Orders the stops to keep deadlines first, then shortest time.
-func optimise(from: Dictionary) -> void:
+func optimise(from: Dictionary) -> void: ## only the test rider uses this: planning is the player's job
 	var n := route.size()
 	if n < 2:
 		return
@@ -983,13 +987,6 @@ func ride_bike(id: String) -> bool:
 	cargo_changed.emit()
 	return true
 
-func buy_company() -> bool:
-	if won or money < GOAL:
-		return false
-	money -= GOAL
-	won = true
-	return true
-
 ## Settles the shift: failed parcels, rent, and a free top-up trickle so nobody is stranded.
 func close_day() -> Dictionary:
 	running = false
@@ -1005,6 +1002,7 @@ func close_day() -> Dictionary:
 	if dawns > 0 and minute < 720.0: # in bed by noon after a night out: up again the same day, which is paid for
 		wake = snappedf(minute + SLEEP, 5.0)
 	else:
+		day_log.company += company.settle(day + 1)
 		_pay_rent()
 		day += 1
 		wake = snappedf(clampf(minute + SLEEP - DAY, MORNING, 780.0), 5.0)
@@ -1022,7 +1020,7 @@ func save_game() -> void:
 	if f:
 		f.store_string(JSON.stringify({"v": 2, "money": money, "day": day, "rating": rating, "total": delivered_total,
 			"up": up, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
-			"friends": friends, "wake": wake, "home": home, "homes": homes.keys(), "groggy": groggy}))
+			"friends": friends, "wake": wake, "home": home, "homes": homes.keys(), "groggy": groggy, "company": company.pack()}))
 
 func has_save() -> bool:
 	return FileAccess.file_exists(save_path)
@@ -1042,6 +1040,12 @@ func load_game() -> bool:
 	condition = float(d.condition)
 	won = bool(d.won)
 	groggy = bool(d.get("groggy", false))
+	if d.get("company") is Dictionary:
+		company.unpack(d.company)
+	elif won: # bought for 6,000k when that was the end of the game: it starts with what is left of that
+		company.found(Company.TITLES[0], Color(Company.COLORS[4]))
+		money += 6000 - Company.FEE
+		won = false
 	for id in d.get("homes", []):
 		if CityData.HOMES.any(func(h): return h.id == id):
 			homes[id] = true
@@ -1051,6 +1055,8 @@ func load_game() -> bool:
 		friends[who] = bool(d.friends[who])
 	for k in d.up:
 		if up.has(k):
+			if k == "phone" and int(d.up[k]) > 2: # its third level planned the stop order, which is gone
+				refund += 600
 			up[k] = clampi(int(d.up[k]), 0, UPGRADES[k].cost.size())
 		elif RETIRED.has(k): # a save from before there were bikes to choose from
 			for i in mini(int(d.up[k]), RETIRED[k].size()):

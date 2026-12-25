@@ -1,0 +1,198 @@
+class_name Airport extends Node3D
+## Nội Bài, in the north-east corner beyond the Red River and the Đuống: a terminal
+## along the road between two bridges, parked planes, and now and then one that lands or
+## takes off. The roads and bridges are in CityData; the buildings are fixed scenery.
+
+const LAND := Rect2(500, -668, 312, 226)       ## nothing else is built here
+const RUNWAY := Rect2(516, -628, 284, 32)      ## its long side runs west to east
+const APRON := Rect2(540, -574, 190, 52)
+const GATES := [566.0, 606.0, 646.0, 686.0]    ## where planes stand, nose to the terminal
+const FACE := -490.0                           ## front of the terminal, towards the road
+const PAINT := ["1f6f8b", "d8432e", "e0a92e", "3f9a5a", "2c5b9b"]
+
+static func reserve(b: CityBuilder) -> void:
+	b._reserved.add(LAND.get_center(), Vector2.RIGHT, LAND.size * 0.5)
+
+static func build(b: CityBuilder) -> void:
+	_field(b)
+	_terminal(b)
+	_yard(b)
+
+static func _rect(k: MeshKit, r: Rect2, y: float, col: Color, tag := MeshKit.PLAIN) -> void:
+	k.quad(Vector3(r.position.x, y, r.position.y), Vector3(r.end.x, y, r.position.y), Vector3(r.end.x, y, r.end.y), Vector3(r.position.x, y, r.end.y), Vector3.UP, col, tag)
+
+static func _field(b: CityBuilder) -> void:
+	var k := MeshKit.new()
+	var tar := Color("4a4c52")
+	var white := Color("e8e6dc")
+	var mid := RUNWAY.get_center().y
+	_rect(k, RUNWAY, 0.03, tar)
+	_rect(k, APRON, 0.03, Color("8c8b85"))
+	_rect(k, Rect2(536, -497, 212, 16.5), 0.03, Color("b3aa9a"), MeshKit.PAINT) # in front of the doors
+	for x: float in [548.0, 714.0]: # taxiways
+		_rect(k, Rect2(x - 7, RUNWAY.end.y, 14, APRON.position.y - RUNWAY.end.y), 0.032, tar)
+		_rect(k, Rect2(x - 0.25, RUNWAY.end.y, 0.5, APRON.position.y - RUNWAY.end.y + 14), 0.05, Color("e0b53c"))
+	_rect(k, Rect2(548, APRON.position.y + 14, 166, 0.5), 0.05, Color("e0b53c"))
+	for x in GATES:
+		_rect(k, Rect2(x - 0.2, APRON.position.y + 14, 0.4, 30), 0.05, Color("e0b53c"))
+	var x := RUNWAY.position.x + 34.0
+	while x < RUNWAY.end.x - 40.0:
+		_rect(k, Rect2(x, mid - 0.45, 9, 0.9), 0.05, white)
+		x += 16.0
+	for end: float in [RUNWAY.position.x + 6.0, RUNWAY.end.x - 22.0]: # thresholds
+		for i in 8:
+			_rect(k, Rect2(end, mid - 13.4 + i * 3.5 + (1.6 if i > 3 else 0.0), 16, 1.5), 0.05, white)
+	FarBank._ground_mesh(b, k)
+	for i in 24: # lights along the runway
+		for z: float in [RUNWAY.position.y - 1.0, RUNWAY.end.y + 1.0]:
+			b.landmark(Vector2(RUNWAY.position.x + (i + 0.5) * RUNWAY.size.x / 24.0, z), 0.25, Vector3(0.45, 0.5, 0.45), Vector2.DOWN, Color("ffe6a8"), 2.0)
+	for i in GATES.size():
+		if i == 2:
+			continue # room for the next arrival
+		var m := MeshInstance3D.new()
+		m.mesh = plane(Color(PAINT[i]))
+		m.material_override = Models.prop_material()
+		m.position = Vector3(GATES[i], 0, -541)
+		m.rotation.y = PI
+		b.add_child(m)
+
+static func _terminal(b: CityBuilder) -> void:
+	var white := Color("e9ebe8")
+	var glass := Color("5f93ad")
+	b.begin_sight(Vector2(640, -503))
+	for w in [[640.0, 72.0, 11.0], [581.0, 46.0, 8.0], [699.0, 46.0, 8.0]]: # hall and two wings
+		var c := Vector2(w[0], FACE - 11.0)
+		b.landmark(c, w[2] * 0.5, Vector3(w[1], w[2], 22), Vector2.DOWN, white)
+		b.landmark(c + Vector2(0, 11.05), w[2] * 0.52, Vector3(w[1] - 3, w[2] - 3.0, 0.3), Vector2.DOWN, glass, 0.55)
+		b.landmark(c - Vector2(0, 11.05), w[2] * 0.52, Vector3(w[1] - 3, w[2] - 3.0, 0.3), Vector2.DOWN, glass, 0.55)
+		var n := int(w[1] / 6.0)
+		for i in n + 1: # ribs over the glass
+			b.landmark(Vector2(w[0] - w[1] * 0.5 + 1.5 + i * (w[1] - 3.0) / n, FACE + 0.35), w[2] * 0.5, Vector3(0.4, w[2], 0.5), Vector2.DOWN, white)
+		b.landmark(c + Vector2(0, 1.0), w[2] + 0.5, Vector3(w[1] + 4, 0.9, 28), Vector2.DOWN, Color("c5ccd0"))
+	for i in 5: # the vaulted roof of the hall
+		b.landmark(Vector2(640, -501), 11.9 + i * 0.75, Vector3(68 - i * i * 2.4, 0.8, 22 - i * 3.6), Vector2.DOWN, Color("8fa6b2").lightened(i * 0.04))
+	b._sign("#SÂN BAY NỘI BÀI", Vector2(640, FACE + 3.4), 12.3, 22.0, 3.4, Vector2.DOWN)
+	b._sign("GA ĐI", Vector2(581, FACE + 0.7), 6.6, 7.0, 1.4, Vector2.DOWN)
+	b._sign("GA ĐẾN", Vector2(699, FACE + 0.7), 6.6, 7.0, 1.4, Vector2.DOWN)
+	b.end_sight()
+	b.solid.add(Vector2(640, FACE - 11), Vector2.RIGHT, Vector2(82, 11), 11.0)
+	for x in GATES: # jet bridges
+		b.landmark(Vector2(x + 4.6, -518), 3.6, Vector3(2.4, 2.4, 13), Vector2.DOWN, Color("cfd4d6"))
+		b.landmark(Vector2(x + 4.6, -523), 1.3, Vector3(0.6, 2.6, 0.6), Vector2.DOWN, Color("8a8f94"))
+	var t := Vector2(752, -516) # the tower
+	b.begin_sight(t)
+	b.landmark(t, 11.0, Vector3(4.2, 22, 4.2), Vector2.DOWN, white)
+	b.landmark(t, 11.0, Vector3(4.2, 22, 4.2), Vector2.DOWN.rotated(PI / 4), white.darkened(0.06))
+	b.landmark(t, 22.6, Vector3(7.4, 1.2, 7.4), Vector2.DOWN, Color("c5ccd0"))
+	b.landmark(t, 24.6, Vector3(6.6, 2.8, 6.6), Vector2.DOWN.rotated(PI / 4), glass, 0.9)
+	b.landmark(t, 26.4, Vector3(7.8, 0.8, 7.8), Vector2.DOWN, white)
+	b.landmark(t, 29.0, Vector3(0.25, 5.0, 0.25), Vector2.DOWN, Color("d8432e"), 0.8)
+	b.end_sight()
+	b.solid.add(t, Vector2.RIGHT, Vector2(3.4, 3.4), 22.0)
+	for i in 2: # hangars, and freight
+		var c := Vector2(766 + i * 27, -546)
+		b.begin_sight(c)
+		b.landmark(c, 5.0, Vector3(24, 10, 30), Vector2.DOWN, Color("b7c2c8"))
+		b.landmark(c - Vector2(0, 15.1), 4.2, Vector3(19, 8.2, 0.3), Vector2.DOWN, Color("5a646c"))
+		b._b.gable.add(Transform3D(Basis.IDENTITY.scaled(Vector3(25.5, 4.0, 31.5)), b.v3(c, 10.0)), Color("3f6fa8"))
+		b.end_sight()
+		b.solid.add(c, Vector2.RIGHT, Vector2(12, 15), 10.0)
+	for s in [["Ga đi, Sân bay Nội Bài", 581.0], ["Nhà ga T1, Sân bay Nội Bài", 625.0], ["Nhà ga T2, Sân bay Nội Bài", 655.0], ["Ga đến, Sân bay Nội Bài", 699.0]]:
+		var at := b.graph.locate(Vector2(s[1], FACE + 6.0))
+		b.give_address(Vector2(s[1], FACE), b.graph.edges[at.edge].at(at.s, at.lat * 0.98), Vector2.DOWN, s[0])
+
+## The forecourt with taxis and flags, trees by the road, and the fence that keeps bikes off the runway.
+static func _yard(b: CityBuilder) -> void:
+	for i in 9:
+		var p := Vector2(604 + i * 12.5, FACE + 3.0)
+		b.put("taxi" if i % 3 else "car", p, 0.0, Vector3.ONE, Vector2.RIGHT, [Color("f2f0ea"), Color("2f9d5b"), Color("e8b23a")][i % 3])
+		b.solid.add(p, Vector2.RIGHT, Vector2(2.2, 1.0), 1.5)
+	for i in 6:
+		var p := Vector2(745 + i * 2.2, -484)
+		b.landmark(p, 4.0, Vector3(0.12, 8, 0.12), Vector2.DOWN, Color("d8d8d4"))
+		b.landmark(p + Vector2(0.75, 0), 7.2, Vector3(1.4, 0.95, 0.05), Vector2.DOWN, Color("da251d") if i % 2 == 0 else Color("2c6bb0"), 0.2)
+	for i in 34: # south of the road
+		var p := Vector2(526 + i * 8.2, b.rng.randf_range(-460, -447))
+		if absf(p.x - 740.0) > 12.0 and FarBank.dry(p, 3.0) and b._off_road(p, 3.0):
+			FarBank.tree(b, "areca" if i % 2 else "longan", p, 0.9)
+	for q in [[Vector2(503, -510), Vector2(523, -509)], [Vector2(523, -509), Vector2(558, -494)], [Vector2(724, -491), Vector2(812, -491)]]: # either side of the terminal
+		var a: Vector2 = q[0]
+		var e: Vector2 = q[1]
+		var n := roundi(a.distance_to(e) / 4.0)
+		b.solid.add((a + e) * 0.5, (e - a).normalized(), Vector2(a.distance_to(e) * 0.5, 0.25), 2.2)
+		for i in n:
+			var c := a.lerp(e, (i + 0.5) / n)
+			b.landmark(c, 1.2, Vector3(0.12, 2.4, 0.12), Vector2.DOWN, Color("8a9298"))
+			for y: float in [0.6, 1.4, 2.2]:
+				b.landmark(c, y, Vector3(4.0, 0.06, 0.06), (e - a).normalized().orthogonal(), Color("a9b1b6"))
+
+## A small airliner, its nose towards -Z.
+static func plane(paint: Color) -> ArrayMesh:
+	var k := MeshKit.new()
+	var white := Color("eef0ee")
+	var y := 3.1
+	var rings := [[-15.6, 0.15, -0.5], [-14.4, 1.0, -0.25], [-12.0, 1.75, 0.0], [8.0, 1.8, 0.0], [13.0, 1.1, 0.55], [16.2, 0.3, 1.0]]
+	for r in rings.size() - 1:
+		for i in 10:
+			var q := []
+			for u in [[r, i], [r, i + 1], [r + 1, i + 1], [r + 1, i]]:
+				var a: float = TAU * u[1] / 10.0
+				q.append(Vector3(cos(a) * rings[u[0]][1], y + rings[u[0]][2] + sin(a) * rings[u[0]][1], rings[u[0]][0]))
+			var out := Vector3(cos(TAU * (i + 0.5) / 10.0), sin(TAU * (i + 0.5) / 10.0), 0)
+			k.quad(q[0], q[1], q[2], q[3], out, paint if r >= 3 and out.y > -0.2 else (white if out.y > -0.5 else Color("b9c0c4")))
+	for s: float in [-1.0, 1.0]:
+		k.box(Vector3(1.78 * s, y + 0.4, -1.5), Vector3(0.12, 0.35, 19.0), Color("31414c"), Vector2(0, 0.8)) # windows
+		k.box(Vector3(0.62 * s, y + 0.62, -13.4), Vector3(0.9, 0.5, 0.9), Color("28343c"))
+		for w in [[-3.2, 3.4, 14.8, 4.6, 1.2, 2.55, 3.6], [12.2, 14.6, 5.6, 14.6, 1.4, 3.9, 4.1]]: # wing and tailplane: root front, root back, reach, tip front, tip length, heights
+			var a := Vector3(0.9 * s, w[5], w[0])
+			var c := Vector3(0.9 * s, w[5], w[1])
+			var d := Vector3(w[2] * s, w[6], w[3] + w[4])
+			var e := Vector3(w[2] * s, w[6], w[3])
+			k.quad(a, c, d, e, Vector3.UP, Color("dfe3e4"))
+			k.quad(a - Vector3(0, 0.3, 0), c - Vector3(0, 0.3, 0), d, e, Vector3.DOWN, Color("a9b0b4"))
+			k.quad(a, e, a - Vector3(0, 0.3, 0), a - Vector3(0, 0.3, 0), Vector3.FORWARD, Color("c8cdd0"))
+		k.cyl(Vector3(4.9 * s, 1.75, -0.4), 0.85, 3.2, paint, 10, 0.65, MeshKit.PLAIN, Basis(Vector3.RIGHT, PI / 2))
+		k.box(Vector3(1.9 * s, 0.75, 1.6), Vector3(0.5, 1.5, 1.0), Color("2b2d31"))
+	k.box(Vector3(0, 0.7, -11.5), Vector3(0.35, 1.4, 0.8), Color("2b2d31"))
+	for s: float in [-0.13, 0.13]: # the fin
+		k.quad(Vector3(s, y + 1.2, 10.4), Vector3(s, y + 1.2, 15.4), Vector3(s, y + 6.4, 17.0), Vector3(s, y + 6.4, 15.0), Vector3(s, 0, 0), paint)
+	k.quad(Vector3(-0.13, y + 1.2, 10.4), Vector3(0.13, y + 1.2, 10.4), Vector3(0.13, y + 6.4, 15.0), Vector3(-0.13, y + 6.4, 15.0), Vector3.FORWARD, paint.lightened(0.15))
+	return k.build()
+
+# ---------------------------------------------------------------- one that flies
+const PAUSE := [35.0, 80.0]        ## seconds between two flights
+const TAKES := 26.0
+var _jet := MeshInstance3D.new()
+var _t := -12.0
+var _lands := true
+
+func _ready() -> void:
+	_jet.mesh = plane(Color(PAINT[2]))
+	_jet.material_override = Models.prop_material()
+	_jet.visible = false
+	add_child(_jet)
+
+func _process(dt: float) -> void:
+	_t += dt
+	if _t < 0.0:
+		return
+	if _t > TAKES:
+		_t = -randf_range(PAUSE[0], PAUSE[1])
+		_lands = not _lands
+		_jet.visible = false
+		return
+	_jet.visible = true
+	var p := spot(_t, _lands)
+	var q := spot(_t + 0.1, _lands)
+	_jet.position = p
+	_jet.basis = Basis.looking_at((q - p).normalized() if q.distance_to(p) > 0.01 else Vector3.RIGHT, Vector3.UP)
+
+## Where it is t seconds in: down from the west and braking, or the other way about.
+static func spot(t: float, lands: bool) -> Vector3:
+	var u := t / TAKES
+	if not lands:
+		u = 1.0 - u
+	# far out at u 0, touches down at 0.55, has slowed right down at 1
+	var x := lerpf(-420.0, 545.0, u / 0.55) if u < 0.55 else 545.0 + 225.0 * (1.0 - pow(1.0 - (u - 0.55) / 0.45, 2.0))
+	var h := 150.0 * pow(maxf(0.0, 1.0 - u / 0.55), 1.5)
+	return Vector3(x if lands else RUNWAY.position.x + RUNWAY.end.x - x, h, RUNWAY.get_center().y)

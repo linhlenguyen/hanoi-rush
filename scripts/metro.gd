@@ -10,6 +10,7 @@ var _at := 80.0
 var _way := 1.0
 var _hold := 0.0
 var _cars: Array[MeshInstance3D] = []
+var city: CityBuilder
 
 func setup(pts: PackedVector2Array) -> void:
 	line = pts

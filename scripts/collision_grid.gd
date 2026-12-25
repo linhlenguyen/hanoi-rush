@@ -67,6 +67,17 @@ func first_hit(center: Vector2, axis: Vector2, half: Vector2) -> int:
 		return id
 	return -1
 
+## Every box that touches this one.
+func all_hits(center: Vector2, axis: Vector2, half: Vector2) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var r := half.length()
+	var one := CollisionGrid.new()
+	one.add(center, axis, half)
+	for id in _near(center - Vector2(r, r), center + Vector2(r, r)):
+		if one.overlaps(c[id], ax[id], h[id]):
+			out.append(id)
+	return out
+
 ## Pushes a circle out of the boxes. Returns [new position, contact normal or ZERO].
 func push_out(p: Vector2, r: float) -> Array:
 	var normal := Vector2.ZERO

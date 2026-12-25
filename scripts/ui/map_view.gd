@@ -2,10 +2,16 @@ class_name MapView
 ## Draws the city map into any PixelUI screen.
 
 const ROAD := [Color("4b5163"), Color("6d748a"), Color("969db3")]
-const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "mark": Color("e8463a"), "home": Color("7a7f92")}
+const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "mark": Color("e8463a"), "home": Color("7a7f92"), "office": Color("3a8fe0")}
 const OWN_HOME := Color("35c96f")   ## the one you live in; the others are grey
 
+## Offices only matter on the Company tab, except the one you work from.
+static func listed(p: Dictionary) -> bool:
+	return p.kind != "office" or p.id == GS.company.hq
+
 static func poi_col(p: Dictionary) -> Color:
+	if p.kind == "office":
+		return GS.company.color
 	return OWN_HOME if p.kind == "home" and p.id == GS.home else POI_COL[p.kind]
 
 const DECK := Color("f2ead2")        ## flyovers
@@ -47,10 +53,10 @@ func fit(pts: Array) -> void:
 
 ## Zooms while keeping the spot under the pointer in place.
 func zoom_at(p: Vector2, factor: float) -> void:
-	var spot := (p - origin) / scale
+	var spot := to_world(p)
 	zoom = clampf(zoom * factor, 1.0, max_zoom)
 	layout(rect)
-	focus += spot - (p - origin) / scale
+	focus += spot - to_world(p)
 	layout(rect)
 
 func shows(p: Vector2) -> bool:
@@ -86,6 +92,36 @@ func _area(ui: PixelUI, pts: PackedVector2Array, col: Color) -> void:
 func to_map(p: Vector2) -> Vector2:
 	return origin + p * scale
 
+## The spot under a point on the screen.
+func to_world(p: Vector2) -> Vector2:
+	return (p - origin) / scale
+
+## A direction on the screen as one on the ground.
+func along(d: Vector2) -> Vector2:
+	return d
+
+static var _river := PackedVector2Array()
+## All the water east and north of the city; the land across it is drawn on top.
+static func river() -> PackedVector2Array:
+	if _river.is_empty():
+		_river = CityBuilder.points(CityData.RIVER)
+		_river.append_array([Vector2(-760, -1400), Vector2(1400, -1400), Vector2(1400, 1400)])
+		for line in [CityData.shoreline(CityData.NEAR_SOUTH), CityBuilder.points(CityData.BANK)]:
+			for i in range(line.size() - 1, -1, -1):
+				_river.append(Vector2(maxf(line[i].x, 278.0), line[i].y))
+	return _river
+
+## The land beyond the river, and the airport on it.
+func country(ui: PixelUI, col: Color) -> void:
+	for land in CityData.far_lands().slice(0, 2):
+		_area(ui, land, col)
+	for r: Rect2 in [Airport.RUNWAY, Airport.APRON, Rect2(558, -512, 164, 22)]:
+		_area(ui, PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), Color("4b4f5a") if r != Airport.APRON else Color("3a3f48"))
+	for x: Outskirts.Exit in GS.city.exits if GS.city != null else []: # closed roads: a red bar across a stub
+		seg(ui, x.from, x.at + x.dir * 22.0, ROAD[1 if x.half < 6.0 else 2], 2.0)
+		var y := x.dir.orthogonal() * 9.0
+		seg(ui, x.at - y, x.at + y, Color("e8463a"), 2.0)
+
 static func jam_color(c: float) -> Color:
 	if c < 0.35:
 		return Color("5fae6e")
@@ -101,13 +137,11 @@ func base(ui: PixelUI) -> void:
 			var a := TAU * i / 24.0
 			lake.append(Vector2(l[0] + cos(a) * l[2], l[1] + sin(a) * l[3]))
 		_area(ui, lake, Color("2f5f73"))
-	var river := CityBuilder.points(CityData.RIVER)
-	river.append_array([Vector2(-760, -900), Vector2(900, -900), Vector2(900, 900), Vector2(278, 900)])
-	var bank := CityBuilder.points(CityData.BANK)
-	for i in range(bank.size() - 1, -1, -1):
-		river.append(Vector2(maxf(bank[i].x, 278.0), bank[i].y))
-	_area(ui, river, Color("5a4238"))
-	_area(ui, CityBuilder.points(CityData.FAR), Color("222c22"))
+	for l in CityData.LANDS:
+		if Lands.KINDS.has(l[0]):
+			_area(ui, Lands.shape(l), Lands.KINDS[l[0]].color.darkened(0.62))
+	_area(ui, river(), Color("5a4238"))
+	country(ui, Color("222c22"))
 	var g := GS.graph
 	var live := GS.live_traffic()
 	for e in g.streets: # walking streets
@@ -156,12 +190,18 @@ func path(ui: PixelUI, pts: PackedVector2Array, col: Color, w := 2.0) -> void:
 	for i in pts.size() - 1:
 		seg(ui, pts[i], pts[i + 1], col, w)
 
-func poi(ui: PixelUI, p: Dictionary, bright := false) -> void:
+func poi(ui: PixelUI, p: Dictionary, bright := false, start := false) -> void:
 	var c := to_map(p.stop).floor()
 	var col := poi_col(p)
 	if bright:
 		ui.draw_rect(Rect2(c - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
 	ui.place_badge(c, p.kind, col)
+	if p.id == CityData.FIRST_HOME and (start or GS.home == p.id): # where a new game begins
+		var w := ui.width("START")
+		var x := clampf(c.x - floorf(w * 0.5), rect.position.x + 2, rect.end.x - w - 2)
+		var y := c.y + 9 if c.y + 24 < rect.end.y else c.y - 23
+		ui.draw_rect(Rect2(x - 2, y + 1, w + 4, 13), PixelUI.INK)
+		ui.text(Vector2(x, y), "START", OWN_HOME)
 	if p.kind == "warehouse" and GS.has_job(p.id):
 		Glyphs.put(ui, "star", c + Vector2(3, -11))
 

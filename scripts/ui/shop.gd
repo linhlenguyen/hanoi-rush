@@ -109,11 +109,8 @@ func _draw() -> void:
 		i += 1
 	var gr := Rect2(10, 296, size.x - 20, 20)
 	box(gr, Color("3b2f16"), GOLD)
-	text(gr.position + Vector2(6, 3), "Your own delivery company: retire from the saddle", GOLD)
-	if GS.won:
-		text_right(Vector2(gr.end.x - 6, gr.position.y + 3), "It's yours!", LIME)
-	else:
-		button(Rect2(gr.end.x - 84, gr.position.y + 2, 80, 16), GS.cash(GS.GOAL), _company, GS.money >= GS.GOAL, GOLD)
+	text(gr.position + Vector2(6, 3), GS.company.name if GS.company.registered else "Your own delivery company: open the map [Tab], then Company", GOLD)
+	text_right(Vector2(gr.end.x - 6, gr.position.y + 3), "%d riders" % GS.company.riders().size() if GS.company.registered else GS.cash(Company.FEE), LIME if GS.company.registered else GOLD)
 	var y := size.y - 24
 	if at_garage:
 		var rp := GS.repair_price()
@@ -192,12 +189,6 @@ func _item(r: Rect2, icon: Texture2D, title: String, desc: String, level: int, l
 		button(Rect2(r.end.x - 60, r.position.y + 2, 57, 14), GS.cash(cost), cb, GS.money >= cost, GREEN)
 	else:
 		text_right(Vector2(r.end.x - 8, r.position.y + 1), GS.cash(cost), DIM)
-
-func _company() -> void:
-	if GS.buy_company():
-		Sfx.play("rank")
-		note = "Congratulations, boss! Keep riding for fun."
-		GS.save_game()
 
 func _repair() -> void:
 	if GS.repair():

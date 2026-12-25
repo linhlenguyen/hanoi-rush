@@ -73,7 +73,7 @@ func _draw() -> void:
 				_home(s)
 
 func _home(s: Rect2) -> void:
-	var top := Rect2(s.position, Vector2(s.size.x, 84))
+	var top := Rect2(s.position, Vector2(s.size.x, 84 if mode == "pause" else 56))
 	if mode == "pause":
 		_card(top, "Resume", "[Esc]", GS.money, "resume")
 	elif not _saved.is_empty():
@@ -97,7 +97,7 @@ func _home(s: Rect2) -> void:
 	elif not OS.has_feature("web"): # a browser tab has its own way out
 		apps.append(["door", "Quit", "Quit", "a83a30", _pick.bind("quit")])
 	for i in apps.size():
-		_app(Vector2(s.position.x + (i % 3) * 71.0, s.position.y + 100 + (i / 3) * 74), apps[i])
+		_app(Vector2(s.position.x + (i % 3) * 71.0, top.end.y + 16 + (i / 3) * 74), apps[i])
 	if mode == "pause":
 		text_mid(Vector2(s.get_center().x, s.end.y - 16), "Radio: " + Sfx.radio.station_name() if Sfx.radio.station >= 0 else "Radio is off", DIM)
 
@@ -110,8 +110,10 @@ func _card(r: Rect2, title: String, side: String, money: int, what: String) -> v
 	text(Vector2(x, r.position.y + 7), title, Color.WHITE)
 	text_right(Vector2(r.end.x - 10, r.position.y + 7), side, Color("d4f5e0"))
 	text(Vector2(x, r.position.y + 21), GS.cash(money), GOLD if money >= 0 else Color("ffc2b8"), 32)
-	bar(Rect2(x, r.position.y + 53, r.size.x - 20, 6), float(money) / GS.GOAL, GOLD, APP.darkened(0.4))
-	text(Vector2(x, r.position.y + 63), "of %s for your own company" % GS.cash(GS.GOAL), Color("d4f5e0"))
+	if mode != "pause":
+		return # how far the company is stays off the title screen
+	bar(Rect2(x, r.position.y + 53, r.size.x - 20, 6), float(GS.company.riders().size()) / Company.BIG if GS.company.registered else float(money) / Company.FEE, GOLD, APP.darkened(0.4))
+	text(Vector2(x, r.position.y + 63), "%d of %d company riders" % [GS.company.riders().size(), Company.BIG] if GS.company.registered else "of %s to start a company" % GS.cash(Company.FEE), Color("d4f5e0"))
 
 ## An app on the home screen: [icon, caption, name for the tests, colour, what it does].
 func _app(p: Vector2, a: Array) -> void:
@@ -191,8 +193,10 @@ func _summary(cx: float) -> void:
 	rbox(r, PANEL, 5)
 	rbox(Rect2(r.position, Vector2(r.size.x, 38)), APP.darkened(0.15), 5, Color.TRANSPARENT, 1, 1)
 	text_mid(Vector2(cx, r.position.y + 4), "Day %d done" % log.day, Color.WHITE, 32)
-	var net: int = log.fees + log.tips - log.fuel - log.repair - log.food - log.fines - log.rent
+	var net: int = log.fees + log.tips - log.fuel - log.repair - log.food - log.fines - log.rent + log.company
 	var rows := [["Delivery fees", log.fees, 1], ["Tips and streaks", log.tips, 1], ["Fuel", log.fuel, -1], ["Repairs", log.repair, -1], ["Food and coffee", log.food, -1], ["Fines and failed parcels", log.fines, -1], ["Rent", log.rent, -1]]
+	if GS.company.registered:
+		rows.insert(2, ["Your company", absi(log.company), 1 if log.company >= 0 else -1])
 	var y := r.position.y + 46
 	for w in rows:
 		text(Vector2(r.position.x + 20, y), w[0], TEXT)
@@ -223,13 +227,13 @@ func _summary(cx: float) -> void:
 	text_right(Vector2(r.end.x - 18, yy + 6), grade, GOLD, 32)
 	var l := GS.level()
 	var goal: Array = GS.LEVELS[mini(l + 1, GS.LEVELS.size() - 1)]
-	y += 34
+	y += 26 if GS.company.registered else 34
 	text(Vector2(r.position.x + 20, y), "Rank: %s" % GS.LEVELS[l][1], TEXT)
 	if l + 1 < GS.LEVELS.size():
 		bar(Rect2(r.position.x + 20, y + 17, 210, 6), float(GS.delivered_total) / goal[0], Color("4a8fd8"))
 		text(Vector2(r.position.x + 20, y + 24), "%d/%d drops to %s" % [GS.delivered_total, goal[0], goal[1]], DIM)
-	y += 48
-	text(Vector2(r.position.x + 20, y), "Own company: %s / %s" % [GS.cash(GS.money), GS.cash(GS.GOAL)] if not GS.won else "You own the company. Living the dream.", GOLD)
+	y += 40 if GS.company.registered else 48
+	text(Vector2(r.position.x + 20, y), "Own company: %s / %s to start one" % [GS.cash(GS.money), GS.cash(Company.FEE)] if not GS.company.registered else fit("%s: %d riders%s" % [GS.company.name, GS.company.riders().size(), ", the biggest in Hanoi" if GS.won else " of %d" % Company.BIG], 350), GOLD)
 	if log.passed_out:
 		text(Vector2(r.position.x + 20, y + 15), "You passed out in the street: %d%% stamina tomorrow" % roundi(GS.GROGGY * 100.0), RED)
 	elif log.note != "":

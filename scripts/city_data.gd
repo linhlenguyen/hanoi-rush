@@ -399,12 +399,28 @@ const BASE_BASINS := [
 ## City side of the Red River.
 const RIVER := [278,-368, 262,-372, 163,-456, 5,-502, -130,-528, -255,-528, -335,-571, -430,-590, -560,-612, -760,-650]
 ## Everything the maps show, and the outline houses stay inside.
-const WORLD := Rect2(-672, -588, 1476, 1172)
+const WORLD := Rect2(-672, -668, 1484, 1252)
 ## The road bridges over the Red River: [name, x, y of the foot by the city, x, y of the other one].
-const BRIDGES := [["Cầu Chương Dương", 277.0, -290.0, 505.0, -290.0], ["Cầu Vĩnh Tuy", 271.0, 322.0, 505.0, 322.0]]
+const BRIDGES := [["Cầu Chương Dương", 277.0, -290.0, 505.0, -290.0], ["Cầu Vĩnh Tuy", 271.0, 322.0, 505.0, 322.0],
+	["Cầu Nhật Tân", 166.0, -436.0, 505.0, -500.0], ["Cầu Đông Trù", 740.0, -364.0, 740.0, -456.0]]
 const FIELD_TRACKS := ["Đường Cánh Đồng", "Đường Ra Đồng", "Đường Đê Quai"]
-## The land across the river, for the maps.
-const FAR := [499,-600, 501,-150, 497,0, 501,150, 496,400, 499,600, 1000,600, 1000,-600]
+## The shores across the Red River, as x, z of points the water bends through; see shoreline().
+## Down the south bank of the Đuống, round the confluence, then down the Red River past the villages.
+const FAR := [1400,-270, 1250,-290, 1100,-368, 960,-414, 870,-402, 800,-383, 740,-373, 680,-378, 620,-394, 575,-396, 535,-382, 508,-358,
+	498,-325, 497,-290, 494,-232, 482,-185, 463,-130, 455,-70, 458,-5, 474,65, 491,140, 498,210, 496,270, 498,322, 502,375, 507,455,
+	522,520, 548,600, 580,700, 598,790, 585,880, 550,960, 530,1040, 550,1200, 560,1400]
+## Down the north bank of the Đuống, round the airport, then up the Red River to the west.
+const FAR_NORTH := [1400,-330, 1250,-352, 1100,-430, 960,-478, 870,-462, 800,-441, 740,-434, 680,-437, 620,-450, 570,-449, 530,-438, 508,-446,
+	496,-466, 495,-500, 488,-540, 470,-590, 455,-640, 430,-690, 380,-726, 250,-746, 60,-738, -130,-745, -330,-796, -560,-846, -800,-896, -1300,-960]
+## The city's side, south of where anyone can ride.
+const NEAR_SOUTH := [278,575, 290,620, 315,690, 338,770, 332,860, 305,940, 288,1020, 300,1200, 300,1400]
+## Roads that came with version 2 of the map; saved maps from before get them when they are read.
+const NEW_ROADS := [
+	["Cầu Nhật Tân", 1, [150, -430, 166, -436]],
+	["Võ Nguyên Giáp", 1, [505, -500, 521, -498, 560, -480, 640, -474, 740, -474, 740, -456]],
+	["Đê Sông Đuống", 1, [740, -364, 740, -346, 690, -341, 620, -344, 521, -338, 521, -290]],
+]
+const VERSION := 2
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
 const BANK := [262,-366, 292,-346, 326,-326, 342,-296, 344,-254, 343,-216, 338,-180, 338,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 338,201, 339,250, 338,322, 336,360, 340,400, 336,440, 333,472, 326,504, 308,536, 268,560]
 ## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses].
@@ -425,6 +441,35 @@ const SHOP_SIGNS := [
 	"BÁNH TÔM HỒ TÂY", "CHÁO SƯỜN", "NƯỚC MÍA", "BÚN ĐẬU", "NEM RÁN", "CÀ PHÊ TRỨNG", "NET CỎ", "GIẶT LÀ",
 	"NHA KHOA", "XE ĐẠP", "RƯỢU BIA", "LAPTOP CŨ", "THUỐC NAM", "GỐM SỨ", "TRANH TƯỜNG", "CHÈ BƯỞI",
 ]
+
+static var _lines := {}
+## A smooth line through the points of one of the shores above.
+static func shoreline(raw: Array) -> PackedVector2Array:
+	if _lines.has(raw[1]):
+		return _lines[raw[1]]
+	var p := []
+	for i in range(0, raw.size(), 2):
+		p.append(Vector2(raw[i], raw[i + 1]))
+	var out := PackedVector2Array()
+	for i in p.size() - 1:
+		for j in 4:
+			out.append(p[i].cubic_interpolate(p[i + 1], p[maxi(i - 1, 0)], p[mini(i + 2, p.size() - 1)], j / 4.0))
+	out.append(p[-1])
+	_lines[raw[1]] = out
+	return out
+
+static var _lands: Array = []
+## The land across the river in one piece each: the villages' side, the airport's, and the strip south of the city.
+static func far_lands() -> Array:
+	if _lands.is_empty():
+		var a := shoreline(FAR).duplicate()
+		a.append(Vector2(1400, 1400))
+		var b := shoreline(FAR_NORTH).duplicate()
+		b.append_array([Vector2(-1300, -1400), Vector2(1400, -1400)])
+		var c := shoreline(NEAR_SOUTH).duplicate()
+		c.append_array([Vector2(240, 1400), Vector2(240, 960), Vector2(278, 960)])
+		_lands = [a, b, c]
+	return _lands
 
 ## The centre line of the dyke road at a given z.
 static func dyke(z: float) -> float:
@@ -460,6 +505,8 @@ const DISTRICT_COLORS := [Color("f2a83b"), Color("6fc3df"), Color("e0665c"), Col
 ## The built-in map above, unless the map editor has saved another one.
 const FILE := "res://data/map.json"
 const SPARE := "user://map.json"       ## where an exported game has to keep it
+const ORIGINAL := "res://data/original.json"   ## the player's own original, if they made one
+const SPARE_ORIGINAL := "user://original.json"
 const DEPOTS := {"warehouse": "warehouses", "garage": "garages", "fuel": "fuels"}
 static var ROADS: Array = []           ## [name, type, [x, y, x, y, ...]]
 static var WAREHOUSES: Array = []
@@ -467,6 +514,7 @@ static var GARAGES: Array = []
 
 ## Places to live. rent: a day, price: to buy, rest: how much further a night's sleep there takes you.
 const HOMES := [
+	{"id": "ngatuso", "name": "Nhà Trọ Ngã Tư Sở", "at": [-560, 505], "rent": 45, "price": 1400, "rest": 1.0, "floors": 3, "wall": "e3c98f", "roof": "tile", "text": "Where every courier starts out."},
 	{"id": "tro", "name": "Phòng Trọ Bạch Mai", "at": [110, 460], "rent": 30, "price": 900, "rest": 0.9, "floors": 2, "wall": "c9b184", "roof": "tin", "text": "A bed, a fan, thin walls. The cheapest."},
 	{"id": "tapthe", "name": "Tập Thể Khâm Thiên", "at": [-190, 150], "rent": 60, "price": 1900, "rest": 1.0, "floors": 5, "wall": "d8b15e", "roof": "flat", "text": "An old block near the station."},
 	{"id": "lang", "name": "Chung Cư Cầu Giấy", "at": [-440, 60], "rent": 75, "price": 2300, "rest": 1.05, "floors": 8, "wall": "d5dbe0", "roof": "flat", "text": "A small new flat with a lift."},
@@ -474,7 +522,7 @@ const HOMES := [
 	{"id": "phoco", "name": "Nhà Ống Phố Cổ", "at": [70, -190], "rent": 110, "price": 3800, "rest": 1.1, "floors": 4, "wall": "e9c46a", "roof": "tile", "text": "In the middle of everything."},
 	{"id": "hotay", "name": "Biệt Thự Hồ Tây", "at": [-290, -330], "rent": 150, "price": 5200, "rest": 1.25, "floors": 3, "wall": "f4efe2", "roof": "tile", "text": "Lake breeze, and you sleep like a log."},
 ]
-const FIRST_HOME := "tapthe"
+const FIRST_HOME := "ngatuso"
 const CHEAPEST := "tro"
 
 static func home(id: String) -> Dictionary:
@@ -486,8 +534,11 @@ static var FUELS: Array = []
 static var LAKES: Array = []
 static var BASINS: Array = []
 static var BUILDINGS: Array = []       ## {kind, at, turn, scale} and, for houses, {w, d, floors}
+static var CLEARED: Array = []         ## [x, y] of ordinary houses taken away in the editor
+static var LANDS: Array = []           ## [kind, [x, y, ...]] of ground drawn in the editor, see lands.gd
 static var custom := false
 static var file := FILE                 ## tests point this elsewhere
+static var original := ORIGINAL         ## and this
 
 static func _static_init() -> void:
 	open_saved()
@@ -505,18 +556,30 @@ static func open_saved() -> void:
 				return
 
 static func use_base() -> void:
-	apply(base())
+	apply(built_in())
 	custom = false
 
+## The map to go back to: the one made the original in the editor, else the built-in city.
 static func base() -> Dictionary:
+	for f in [original] if OS.has_feature("editor") else [SPARE_ORIGINAL, original]:
+		if FileAccess.file_exists(f):
+			var m := read(f)
+			if not m.is_empty():
+				return m
+	return built_in()
+
+static func has_original() -> bool:
+	return FileAccess.file_exists(original) or not OS.has_feature("editor") and FileAccess.file_exists(SPARE_ORIGINAL)
+
+static func built_in() -> Dictionary:
 	var things := []
 	for b in BASE_BUILDINGS:
 		things.append({"kind": b[0], "at": [b[1], b[2]], "turn": b[3], "scale": b[4]})
-	return {"version": 1, "roads": BASE_ROADS.duplicate(true), "lakes": BASE_LAKES.duplicate(true), "basins": BASE_BASINS.duplicate(true), "buildings": things,
+	return {"version": VERSION, "cleared": [], "lands": [], "roads": (BASE_ROADS + NEW_ROADS).duplicate(true), "lakes": BASE_LAKES.duplicate(true), "basins": BASE_BASINS.duplicate(true), "buildings": things,
 		"warehouses": BASE_WAREHOUSES.duplicate(true), "garages": BASE_GARAGES.duplicate(true), "fuels": BASE_FUELS.duplicate(true)}
 
 static func current() -> Dictionary:
-	return {"version": 1, "roads": ROADS.duplicate(true), "lakes": LAKES.duplicate(true), "basins": BASINS.duplicate(true), "buildings": BUILDINGS.duplicate(true),
+	return {"version": VERSION, "cleared": CLEARED.duplicate(true), "lands": LANDS.duplicate(true), "roads": ROADS.duplicate(true), "lakes": LAKES.duplicate(true), "basins": BASINS.duplicate(true), "buildings": BUILDINGS.duplicate(true),
 		"warehouses": WAREHOUSES.duplicate(true), "garages": GARAGES.duplicate(true), "fuels": FUELS.duplicate(true)}
 
 static func apply(m: Dictionary) -> void:
@@ -529,6 +592,8 @@ static func apply(m: Dictionary) -> void:
 	WAREHOUSES = m.warehouses
 	GARAGES = m.garages
 	FUELS = m.fuels
+	CLEARED = m.get("cleared", []) # maps from before houses could be removed
+	LANDS = m.get("lands", [])
 
 ## Reads a saved map; {} when the file is broken, so the game falls back to the built-in one.
 static func read(path: String) -> Dictionary:
@@ -538,6 +603,9 @@ static func read(path: String) -> Dictionary:
 		for k in ["roads", "lakes", "basins", "buildings", "warehouses", "garages", "fuels"]:
 			whole = whole and m.get(k) is Array
 		if whole and m.roads.size() > 0 and m.warehouses.any(func(w): return w.id == "ga"):
+			if m.get("version", 1) < 2:
+				m.roads.append_array(NEW_ROADS.duplicate(true))
+				m.version = VERSION
 			return m
 	push_warning("%s is not a usable map" % path)
 	return {}
@@ -546,12 +614,14 @@ static func read(path: String) -> Dictionary:
 static func write(m: Dictionary, path := file) -> bool:
 	if path == FILE and not OS.has_feature("editor"):
 		path = SPARE
+	elif path == ORIGINAL and not OS.has_feature("editor"):
+		path = SPARE_ORIGINAL
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
 	if FileAccess.file_exists(path):
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(path + ".bak"))
-	var parts := PackedStringArray(["\"version\": 1"])
-	for k in ["roads", "lakes", "basins", "buildings", "warehouses", "garages", "fuels"]:
-		var rows: Array = m[k].map(func(x): return "  " + JSON.stringify(x))
+	var parts := PackedStringArray(["\"version\": %d" % VERSION])
+	for k in ["roads", "lakes", "basins", "buildings", "warehouses", "garages", "fuels", "cleared", "lands"]:
+		var rows: Array = m.get(k, []).map(func(x): return "  " + JSON.stringify(x))
 		parts.append("\"%s\": [\n%s\n ]" % [k, ",\n".join(PackedStringArray(rows))])
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:

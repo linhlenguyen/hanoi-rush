@@ -4,8 +4,12 @@ class_name FarBank
 
 const DISTRICT := 8
 const EDGE := 430.0                ## everything east of this is the far bank
-const BLOCK := 84.0                ## the paddies are cut out of squares this big, see _cut
+const BLOCK := 210.0               ## open land is looked for in squares this big, see _fit
 const FIELD_SIZE := [900.0, 2600.0] ## square metres
+const FIELD_LEAST := 650.0          ## anything smaller, or narrower than this in metres, stays grass
+const FIELD_WIDTH := 17.0
+const NECK := 6.0                  ## land narrower than twice this is not worth looking at
+const CORNERS := 5                  ## no field has more
 const TREES := ["areca", "bamboo", "jackfruit", "longan", "kapok", "banyan", "papaya"]
 const TRUNK := {"areca": 0.18, "bamboo": 0.8, "jackfruit": 0.3, "longan": 0.35, "kapok": 0.6, "banyan": 1.4, "papaya": 0.18}
 const LATERITE := ["a5583a", "93492f", "b0654a", "9c5a40"]
@@ -24,9 +28,23 @@ static func here(e: RoadGraph.Edge) -> bool:
 static func lane(e: RoadGraph.Edge) -> bool:
 	return e.type == CityData.ALLEY and here(e)
 
-## Where the land begins.
+## Where the land begins, going east.
 static func shore(z: float) -> float:
-	return 497.0 + 4.0 * sin(z / 90.0)
+	var p := CityData.shoreline(CityData.FAR)
+	var best := INF
+	for i in p.size() - 1:
+		if (p[i].y <= z) != (p[i + 1].y <= z):
+			best = minf(best, lerpf(p[i].x, p[i + 1].x, (z - p[i].y) / (p[i + 1].y - p[i].y)))
+	return best if best < INF else 497.0
+
+static var _dry := {}
+## Whether p is on land across the river, at least so many metres from the water.
+static func dry(p: Vector2, margin := 0.0) -> bool:
+	if not _dry.has(margin):
+		_dry[margin] = []
+		for l in CityData.far_lands().slice(0, 2):
+			_dry[margin].append_array(Geometry2D.offset_polygon(l, -margin) if margin > 0.0 else [l])
+	return _dry[margin].any(func(l): return Geometry2D.is_point_in_polygon(p, l))
 
 static func build(b: CityBuilder) -> void:
 	_ground(b)
@@ -42,15 +60,23 @@ static func build(b: CityBuilder) -> void:
 static func _ground(b: CityBuilder) -> void:
 	var k := MeshKit.new()
 	var grass := Color("6f8a45")
-	for i in range(-22, 22):
-		var z0 := i * 50.0
-		var z1 := z0 + 50.0
-		k.quad(b.v3(Vector2(shore(z0), z0)), b.v3(Vector2(shore(z1), z1)), b.v3(Vector2(640, z1)), b.v3(Vector2(640, z0)), Vector3.UP, grass)
-		k.quad(b.v3(Vector2(640, z0)), b.v3(Vector2(640, z1)), b.v3(Vector2(1300, z1)), b.v3(Vector2(1300, z0)), Vector3.UP, grass.lerp(Color("8aa04a"), 0.4))
-		k.quad(b.v3(Vector2(shore(z0), z0)), b.v3(Vector2(shore(z0) - 4.0, z0), -1.0), b.v3(Vector2(shore(z1) - 4.0, z1), -1.0), b.v3(Vector2(shore(z1), z1)), Vector3.UP, Color("7d6a48"))
+	for i in 3:
+		var land: PackedVector2Array = CityData.far_lands()[i]
+		for x: float in [-1300.0, 640.0]: # drier and yellower further inland
+			var to := 640.0 if x < 0.0 else 1400.0
+			for part in Geometry2D.intersect_polygons(land, PackedVector2Array([Vector2(x, -1400), Vector2(to, -1400), Vector2(to, 1400), Vector2(x, 1400)])):
+				var t := Geometry2D.triangulate_polygon(part)
+				for j in range(0, t.size(), 3):
+					k.tri(b.v3(part[t[j]]), b.v3(part[t[j + 1]]), b.v3(part[t[j + 2]]), Vector3.UP, grass if x < 0.0 else grass.lerp(Color("8aa04a"), 0.4))
+		var line: PackedVector2Array = CityData.shoreline([CityData.FAR, CityData.FAR_NORTH, CityData.NEAR_SOUTH][i])
+		for j in line.size() - 1: # a muddy bank down to the water
+			var out := _out(line[j], line[j + 1], i)
+			k.quad(b.v3(line[j]), b.v3(line[j + 1]), b.v3(line[j + 1] + out * 4.0, -1.0), b.v3(line[j] + out * 4.0, -1.0), Vector3(out.x, 1, out.y), Color("7d6a48"))
 	_ground_mesh(b, k)
 	for i in 40: # hamlets and tree lines far off
 		var p := Vector2(b.rng.randf_range(955, 1200), b.rng.randf_range(-700, 700))
+		if not dry(p, 32.0):
+			continue
 		if i % 2:
 			b.landmark(p, 2.5, Vector3(b.rng.randf_range(20, 60), 5, 8), Vector2.RIGHT, Color("4f7538"))
 		else:
@@ -66,28 +92,44 @@ static func _ground_mesh(b: CityBuilder, k: MeshKit) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	b.add_child(mi)
 
+## From a stretch of shore towards the water.
+static func _out(a: Vector2, z: Vector2, which: int) -> Vector2:
+	var n := (z - a).normalized().orthogonal()
+	return n if Geometry2D.is_point_in_polygon((a + z) * 0.5 - n * 0.5, CityData.far_lands()[which]) else -n
+
 ## A low brick wall along the water, open where the bridges land.
 static func _bank(b: CityBuilder) -> void:
-	var z := -345.0
-	while z < 375.0:
-		var to := z + 6.0
-		var mid := Vector2(shore(z + 3.0) + 1.0, z + 3.0)
-		var clear := true
-		for r in CityData.BRIDGES:
-			clear = clear and absf(mid.y - r[4]) > 6.0
-		if clear:
-			b.solid.add(mid, Vector2.DOWN, Vector2(3.1, 0.3), 0.8)
-			b.landmark(mid, 0.35, Vector3(6.1, 0.7, 0.4), Vector2.RIGHT, Color("9a7a62"))
-		z = to
+	for side in 2:
+		var line := CityData.shoreline([CityData.FAR, CityData.FAR_NORTH][side])
+		for i in line.size() - 1:
+			var a := line[i]
+			var z := line[i + 1]
+			if a.x > 905.0 or a.y > 460.0 or a.y < -665.0 or a.x < 440.0:
+				continue
+			var dir := (z - a).normalized()
+			var out := _out(a, z, side)
+			var n := ceili(a.distance_to(z) / 6.0)
+			var half := a.distance_to(z) / n * 0.5
+			b._reserved.add((a + z) * 0.5 + out * 8.0, dir, Vector2(half * n, 8.0)) # nothing stands in the water
+			for j in n:
+				var mid := a.lerp(z, (j + 0.5) / n) - out
+				if b.graph.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(mid, e.pa, e.pb).distance_to(mid) < e.half + 0.4 + half):
+					continue
+				b.solid.add(mid, dir, Vector2(half + 0.1, 0.3), 0.8)
+				b.landmark(mid, 0.35, Vector3(half * 2.0 + 0.1, 0.7, 0.4), dir.orthogonal(), Color("9a7a62"))
 	for i in 14:
-		b._b.sampan.add(Transform3D(Basis(Vector3.UP, b.rng.randf_range(-0.6, 0.6)), b.v3(Vector2(shore(0) - b.rng.randf_range(8, 30), b.rng.randf_range(-320, 350)), -0.6)), Color.WHITE)
+		var at := Vector2(0, b.rng.randf_range(-320, 350))
+		at.x = shore(at.y) - b.rng.randf_range(8, 30)
+		b._b.sampan.add(Transform3D(Basis(Vector3.UP, b.rng.randf_range(-0.6, 0.6)), b.v3(at, -0.6)), Color.WHITE)
 
 # ---------------------------------------------------------------- the bridges
 const STEEL := Color("7a8b96")
 
 static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 	var k := MeshKit.new()
-	var truss: bool = e.pa.y < 0.0
+	var truss: bool = e.name == "Cầu Chương Dương"
+	var cables: bool = e.name == "Cầu Nhật Tân"
+	var arch: bool = e.name == "Cầu Đông Trù"
 	var w := e.half
 	var n := ceili(e.length / 3.0)
 	var step := e.length / n
@@ -125,7 +167,7 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 				Models._bar(k, a + h, c + h, 0.3, STEEL)
 				Models._bar(k, a + (h if i % 2 else Vector3.ZERO), c + (Vector3.ZERO if i % 2 else h), 0.2, STEEL.lightened(0.1))
 			Models._bar(k, Flyover._v(e.at(s, -w - 0.2), y + 5.4), Flyover._v(e.at(s, w + 0.2), y + 5.4), 0.24, STEEL)
-		elif i % 2 == 0: # Vĩnh Tuy: lamp posts, and flags between them
+		elif not cables and i % 2 == 0: # Vĩnh Tuy: lamp posts, and flags between them
 			for side: float in [-1.0, 1.0]:
 				var a := Flyover._v(e.at(s, (w + 0.2) * side), y)
 				var inward := Vector3(e.right.x, 0, e.right.y) * -side
@@ -135,6 +177,32 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 				k.box(a + Vector3(0, 4.4, 0) + Vector3(e.dir.x, 0, e.dir.y) * 0.6, Vector3(1.0, 0.7, 0.04), Color("da251d"), Vector2(0, 0.2))
 		s += bay
 		i += 1
+	if cables: # five towers for the five old gates of Hà Nội
+		for t in 5:
+			var c := e.length * (t + 0.75) / 5.5
+			var y := e.lift(c)
+			var top := y + 25.0
+			for side: float in [-1.0, 1.0]:
+				Models._bar(k, Flyover._v(e.at(c, (w + 1.9) * side), -1.0), Flyover._v(e.at(c, 0.7 * side), top), 1.1, Color("e4e2da"))
+				for j in 5:
+					for way: float in [-1.0, 1.0]:
+						var far := clampf(c + way * (8.0 + j * 5.0), 3.0, e.length - 3.0)
+						Models._bar(k, Flyover._v(e.at(c, 0.8 * side), top - 2.0 - j * 1.8), Flyover._v(e.at(far, (w + 0.3) * side), e.lift(far) + 0.8), 0.13, Color("e0b53c"), Vector2(0, 0.25))
+			Models._bar(k, Flyover._v(e.at(c, -w - 1.6), y - 1.5), Flyover._v(e.at(c, w + 1.6), y - 1.5), 1.0, Color("e4e2da"))
+			k.box(Flyover._v(e.at(c), top + 0.4), Vector3(1.6, 1.8, 1.6), Color("e4e2da"), Vector2(0, 0.3))
+	if arch: # two green steel bows
+		for side: float in [-1.0, 1.0]:
+			var last := Vector3.INF
+			for j in 13:
+				var u := j / 12.0
+				var on := lerpf(12.0, e.length - 12.0, u)
+				var foot := Flyover._v(e.at(on, (w + 0.3) * side), e.lift(on) + 0.6)
+				var p := foot + Vector3(0, 13.0 * 4.0 * u * (1.0 - u), 0)
+				if last != Vector3.INF:
+					Models._bar(k, last, p, 0.6, Color("4f8a68"))
+				if j > 0 and j < 12:
+					Models._bar(k, foot, p, 0.12, Color("d8dcd8"))
+				last = p
 	s = 12.0
 	while s < e.length - 8.0: # piers in the river
 		var y := e.lift(s) - 1.2
@@ -145,14 +213,18 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 		s += 27.0
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.build()
-	mi.material_override = Models.prop_material()
+	b.sheet(b.begin_deck(e.pa, e.dir, e.length, w + 0.35, e), mi)
+	b.end_sight()
 	b.add_child(mi)
 	for end: float in [1.0, -1.0]: # rails from the river wall to the deck, and the name
 		var at := 0.0 if end > 0.0 else e.length
 		for side: float in [-1.0, 1.0]:
-			var mid := e.at(at - end * 1.0, (w + 0.55) * side)
-			b.solid.add(mid, e.dir, Vector2(4.5, 0.25), 1.2)
-			b.landmark(mid, 0.45 + (Terrain.h(mid)), Vector3(0.4, 0.9, 9.0), e.dir, Color("c9c4b8"))
+			var reach := 3.5 # across the river as far as the water, so that nobody rides in under the deck
+			while reach < 40.0 and dry(e.at(at + end * reach, w * side)):
+				reach += 1.0
+			var mid := e.at(at + end * (reach - 5.5) * 0.5, (w + 0.55) * side)
+			b.solid.add(mid, e.dir, Vector2((reach + 5.5) * 0.5, 0.25), 1.2)
+			b.landmark(mid, 0.45 + (Terrain.h(mid)), Vector3(0.4, 0.9, reach + 5.5), e.dir, Color("c9c4b8"))
 		var p := e.at(at + end * 6.0, (w + 0.15) * end)
 		var up := e.lift(at + end * 6.0)
 		CityBuilder.Batch.level = 0.0
@@ -176,9 +248,18 @@ static func frontage(b: CityBuilder, e: RoadGraph.Edge, side: int) -> void:
 		var placed := false
 		for depth: float in [rng.randf_range(16.0, 22.0), 13.0, 9.5]:
 			var c := e.at(s + w * 0.5, (line + depth * 0.5) * side)
-			if c.x - depth * 0.6 < shore(c.y) + 2.0 or b._reserved.overlaps(c, e.dir, Vector2(w * 0.5 - 0.05, depth * 0.5 - 0.05)):
+			if not dry(c, ceilf(depth * 0.6) + 2.0) or b._reserved.overlaps(c, e.dir, Vector2(w * 0.5 - 0.05, depth * 0.5 - 0.05)):
 				continue
+			var gone := Lands.covers(c) # land was drawn over this garden
+			var boxes := b.solid.c.size()
+			var doors := b.addresses.size()
+			CityBuilder.Batch.mute = gone
 			_plot(b, e, side, s + w * 0.5, c, out, w, depth, line)
+			CityBuilder.Batch.mute = false
+			if gone:
+				b.addresses.resize(doors)
+				for i in range(boxes, b.solid.c.size()):
+					b.solid.off[i] = true
 			placed = true
 			break
 		s += w + rng.randf_range(0.0, 4.0) if placed else 2.5
@@ -476,12 +557,19 @@ static func infill(b: CityBuilder) -> void:
 	for spot in KILNS:
 		_kiln(b, Vector2(spot[0], spot[1]))
 	var ponds := MeshKit.new()
-	for gx in 5:
-		for gz in 10:
+	for gx in 2:
+		for gz in 4:
 			var o := Vector2(500.0 + gx * BLOCK, -396.0 + gz * BLOCK)
-			for part in _cut(rng, PackedVector2Array([o, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK)])):
-				for f in _fit(b, _bend(part)):
-					_paddy(b, k, ponds, f)
+			var west := Vector2(-55.0 if gx == 0 else 0.0, 0) # out onto the bend of the river
+			for land in _fit(b, PackedVector2Array([o + west, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK) + west])):
+				for part in _cut(rng, land):
+					for r in Geometry2D.offset_polygon(part, -0.42): # a bund's width in from the next one
+						var f := _plain(r)
+						if _is_field(f):
+							b.fields.append(f)
+							_paddy(b, k, ponds, f)
+						else:
+							_grass(b, f)
 	_ground_mesh(b, k)
 	b._water(ponds.build(), Vector3.ZERO, Color("6f7a5c"), 1.0)
 	b._water(b.pools.build(), Vector3.ZERO, Color("456655"), 0.0, "pond")
@@ -524,27 +612,16 @@ static func _cut(rng: RandomNumberGenerator, whole: PackedVector2Array) -> Array
 				todo.append(half)
 	return done
 
-## Bunds follow the lie of the land. Every corner bends the same way, so neighbours still meet.
-static func _bend(p: PackedVector2Array) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for i in p.size():
-		var a := p[i]
-		var c := p[(i + 1) % p.size()]
-		var n := maxi(1, ceili(a.distance_to(c) / 4.0))
-		for j in n:
-			var q := a.lerp(c, float(j) / n)
-			out.append(q + Vector2(sin(q.y * 0.063 + q.x * 0.021) * 4.2 + sin(q.y * 0.17 + 1.7) * 1.3, sin(q.x * 0.057 - q.y * 0.027 + 0.8) * 4.2 + sin(q.x * 0.15) * 1.3))
-	return out
-
-## What is left of a field beside lanes, gardens and the river, a bund's width in from its edge.
+## The open land beside lanes, gardens and the river, in pieces without a bend or a notch.
 static func _fit(b: CityBuilder, p: PackedVector2Array) -> Array:
 	var box := Rect2(p[0], Vector2.ZERO)
 	for q in p:
 		box = box.expand(q)
-	var parts: Array = [p]
+	var parts: Array = Geometry2D.intersect_polygons(p, Geometry2D.offset_polygon(CityData.far_lands()[0], -5.0)[0])
 	var things: Array = []
-	if box.position.x < 508.0:
-		things.append(PackedVector2Array([Vector2(400, box.position.y - 9), Vector2(shore(box.position.y) + 5.0, box.position.y - 9), Vector2(shore(box.end.y) + 5.0, box.end.y + 9), Vector2(400, box.end.y + 9)]))
+	for l in CityData.LANDS:
+		if Lands.bounds(Lands.shape(l)).intersects(box):
+			things.append(Lands.shape(l))
 	var seen: CollisionGrid = b._reserved
 	for id in seen._near(box.position, box.end):
 		var x := seen.ax[id] * (seen.h[id].x + 0.5)
@@ -575,18 +652,129 @@ static func _fit(b: CityBuilder, p: PackedVector2Array) -> Array:
 		parts = next
 	var out := []
 	for q in parts:
-		for r in Geometry2D.offset_polygon(q, -0.42):
-			if Geometry2D.is_polygon_clockwise(r):
-				continue
-			if area(r) > 34.0:
-				out.append(r)
-			elif area(r) > 5.0:
-				var mid := Vector2.ZERO
-				for v in r:
-					mid += v / r.size()
-				if Geometry2D.is_point_in_polygon(mid, r):
-					_patch(b, mid)
+		_simplify(b, q, out)
 	return out
+
+static func _is_field(f: PackedVector2Array) -> bool:
+	return f.size() > 2 and area(f) >= FIELD_LEAST and breadth(f) >= FIELD_WIDTH
+
+## The narrowest way across a shape without notches.
+static func breadth(p: PackedVector2Array) -> float:
+	var least := INF
+	for i in p.size():
+		var n := (p[(i + 1) % p.size()] - p[i]).normalized().orthogonal()
+		var far := 0.0
+		for q in p:
+			far = maxf(far, absf(n.dot(q - p[i])))
+		least = minf(least, far)
+	return least
+
+## Takes the largest shape without a notch out of a piece of land, then looks at what is left, and so on.
+static func _simplify(b: CityBuilder, whole: PackedVector2Array, out: Array) -> void:
+	var todo := []
+	for q in Geometry2D.offset_polygon(whole, -NECK, Geometry2D.JOIN_MITER): # gaps between gardens drop out
+		if not Geometry2D.is_polygon_clockwise(q):
+			todo.append_array(Geometry2D.offset_polygon(q, NECK, Geometry2D.JOIN_MITER))
+	for q in Geometry2D.clip_polygons(whole, todo[0]) if todo.size() == 1 else []:
+		_grass(b, q)
+	while not todo.is_empty():
+		var p: PackedVector2Array = todo.pop_back()
+		if area(p) < FIELD_LEAST:
+			_grass(b, p)
+			continue
+		var f := _unnotched(p)
+		var rest: Array = []
+		if _is_field(f):
+			rest.append_array(Geometry2D.clip_polygons(p, f))
+		if not _is_field(f) or rest.any(func(r): return Geometry2D.is_polygon_clockwise(r)):
+			if area(p) < FIELD_LEAST * 1.5:
+				_grass(b, p)
+			else: # try again with each half
+				todo.append_array(_halves(p))
+			continue
+		out.append(f)
+		todo.append_array(rest)
+
+static func _halves(p: PackedVector2Array) -> Array:
+	var box := Rect2(p[0], Vector2.ZERO)
+	for q in p:
+		box = box.expand(q)
+	var mid := box.get_center()
+	var d := (Vector2.DOWN if box.size.x > box.size.y else Vector2.RIGHT) * 900.0
+	var out := []
+	for side: Vector2 in [d.orthogonal(), -d.orthogonal()]:
+		out.append_array(Geometry2D.intersect_polygons(p, PackedVector2Array([mid - d, mid + d, mid + d + side, mid - d + side])))
+	return out
+
+## Cuts at one notch after another, each time so that as much as possible is left.
+static func _unnotched(p: PackedVector2Array) -> PackedVector2Array:
+	p = p.duplicate()
+	while p.size() > 3:
+		var notches := []
+		var sum := 0.0
+		for i in p.size():
+			sum += p[i].cross(p[(i + 1) % p.size()])
+		for i in p.size():
+			var u := p[i] - p[i - 1]
+			var v := p[(i + 1) % p.size()] - p[i]
+			var bent := u.normalized().cross(v.normalized()) * signf(sum)
+			if bent < -0.02:
+				notches.append([bent * minf(u.length(), v.length()), p[i], u, v])
+		if notches.is_empty():
+			break
+		notches.sort_custom(func(a, c): return a[0] < c[0])
+		var best := PackedVector2Array()
+		var most := 0.0
+		for i in mini(notches.size(), 8):
+			var at: Vector2 = notches[i][1]
+			var ways := [notches[i][2], notches[i][3], notches[i][2] + notches[i][3]]
+			for j in mini(notches.size(), 4):
+				if j != i:
+					ways.append(notches[j][1] - at)
+			for way: Vector2 in ways:
+				var d := way.normalized() * 900.0
+				var n := d.orthogonal()
+				for side: Vector2 in [n, -n]:
+					for r in Geometry2D.intersect_polygons(p, PackedVector2Array([at - d, at + d, at + d + side, at - d + side])):
+						var left := area(r)
+						if left > most and left < area(p) - 0.6:
+							most = left
+							best = r
+		if best.is_empty(): # too slight to be worth a cut
+			p.remove_at(p.find(notches[0][1]))
+		elif most < FIELD_LEAST:
+			return PackedVector2Array()
+		else:
+			p = best
+	return p
+
+## Rounds off a shape without notches: the corners that matter least go, until few are left.
+static func _plain(p: PackedVector2Array) -> PackedVector2Array:
+	var f := p.duplicate()
+	while f.size() > 3:
+		var least := INF
+		var at := 0
+		for i in f.size():
+			var loss := absf((f[i] - f[i - 1]).cross(f[(i + 1) % f.size()] - f[i])) * 0.5
+			if loss < least:
+				least = loss
+				at = i
+		if f.size() <= CORNERS and least > 12.0:
+			break
+		f.remove_at(at)
+	return f
+
+## Land that nobody ploughs: a tree or a clump of bamboo here and there.
+static func _grass(b: CityBuilder, p: PackedVector2Array) -> void:
+	if p.size() < 3 or area(p) < 5.0:
+		return
+	var box := Rect2(p[0], Vector2.ZERO)
+	for q in p:
+		box = box.expand(q)
+	for i in clampi(roundi(area(p) / 110.0), 1, 9):
+		var at := box.position + Vector2(b.rng.randf(), b.rng.randf()) * box.size
+		if Geometry2D.is_point_in_polygon(at, p):
+			_patch(b, at)
 
 ## A corner too small to plough.
 static func _patch(b: CityBuilder, p: Vector2) -> void:

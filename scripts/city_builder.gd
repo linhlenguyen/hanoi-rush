@@ -14,6 +14,10 @@ class Batch:
 	var owned: Array = []             ## [multimesh, index, transform, house id]
 	var tagged: Array = []            ## [multimesh, index, transform, stall id] of the ones that go home at night
 	static var stall := -1            ## the one being set up, if it does
+	static var item := -1             ## the thing off the map being built, see items
+	static var mute := false          ## nothing is to be built just now
+	static var gone := {}             ## houses that make way for something else
+	var placed: Array = []            ## [multimesh, index, transform, item]
 	static var owner := -1            ## house whose parts are being added
 	static var frame := Transform3D.IDENTITY   ## where they are added, see set_frame
 	static var level := NAN           ## fixed ground height for parts that belong together; NAN = the ground below each
@@ -23,18 +27,28 @@ class Batch:
 		reach = r
 		shadow = s
 	func add(xf: Transform3D, custom: Color) -> void:
+		if mute:
+			return
 		if frame != Transform3D.IDENTITY:
 			xf = frame * xf
 		xf.origin.y += Terrain.h(Vector2(xf.origin.x, xf.origin.z)) if is_nan(level) else level
 		var k := Vector2i(floori(xf.origin.x / CHUNK), floori(xf.origin.z / CHUNK))
 		if not chunks.has(k):
-			chunks[k] = [[], [], [], []]
+			chunks[k] = [[], [], [], [], []]
 		chunks[k][0].append(xf)
 		chunks[k][1].append(custom)
 		chunks[k][2].append(owner)
 		chunks[k][3].append(stall)
+		chunks[k][4].append(item)
 	func commit(parent: Node3D) -> void:
-		for k in chunks:
+		for k in chunks.keys():
+			if not gone.is_empty() and chunks[k][2].any(func(o): return gone.has(o)):
+				var kept := range(chunks[k][2].size()).filter(func(i): return not gone.has(chunks[k][2][i]))
+				if kept.is_empty():
+					continue
+				for j in 5:
+					var all: Array = chunks[k][j]
+					chunks[k][j] = kept.map(func(i): return all[i])
 			var xfs: Array = chunks[k][0]
 			var cus: Array = chunks[k][1]
 			var origin := Vector3((k.x + 0.5) * CHUNK, 0, (k.y + 0.5) * CHUNK)
@@ -54,6 +68,8 @@ class Batch:
 					owned.append([mm, i, x, chunks[k][2][i]])
 				if chunks[k][3][i] >= 0:
 					tagged.append([mm, i, x, chunks[k][3][i]])
+				if chunks[k][4][i] >= 0:
+					placed.append([mm, i, x, chunks[k][4][i]])
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			mi.material_override = mat
@@ -76,12 +92,14 @@ const LEAF := ["4f7d3a", "5f8f42", "44703a", "6d9447", "3f6b45"]
 const BIKE_PAINT := ["c8322d", "24262c", "e9e6df", "2c5b9b", "8d9299", "7a1f2a", "2f7d6b"]
 
 var graph: RoadGraph
+var exits: Array = []                  ## closed roads out of town, see Outskirts
 var solid := CollisionGrid.new()       ## what stops the bike
 var _reserved := CollisionGrid.new()   ## road corridors, houses and lots
 var addresses: Array = []              ## {edge, s, side, no, label, stop, door, out, district}
 var pois: Array = []                   ## {id, kind, name, edge, s, stop, out, data}
 var rng := RandomNumberGenerator.new()
 var metro_line := PackedVector2Array()
+var fields: Array[PackedVector2Array] = []   ## the rice fields across the river
 var _b := {}
 var _limits := points(CityData.LIMITS)
 var _houses: Array = []                ## [centre, front, half width, half depth, height]
@@ -92,7 +110,45 @@ var _view_key := Vector2i.ZERO
 var _jobs := {}                        ## view direction -> [task, result]
 var _easing := {}                      ## house -> height it is moving to
 var _shown := {}                       ## houses currently drawn cut -> height
-var _parts: Array = []                 ## house -> its pieces
+var _parts := {}                       ## house or sight -> its pieces
+## Landmarks sink out of the way too; flyovers and trees stay whole. Their ids start at SIGHTS.
+const SIGHTS := 100000
+var _sights: Array = []                ## [centre, front, 0, 0, height, base], like _houses
+var _blocks := {}                      ## sight -> its big pieces: [centre, front, half width, half depth, bottom, top]
+var _block_cells := {}                 ## the same by collision cell: [sight, block]
+var _sight_of := {}                    ## collision box -> the sight it belongs to
+var overhead: Array[Overhead] = []
+
+## A deck that hides what lies behind and below it.
+class Overhead:
+	var id: int                        ## of the sight
+	var edge: RoadGraph.Edge           ## null for the metro
+	var a: Vector2
+	var dir: Vector2
+	var length: float
+	var half: float
+	var bottom := 0.0                  ## where there is no edge to ask
+	var top := 0.0
+	## Whether it cuts the line from a rider at p, whose wheels are at height y, to the camera.
+	func covers(p: Vector2, y: float, toward: Vector2, rise: float) -> bool:
+		var q := p - a
+		var right := dir.orthogonal()
+		if absf(q.dot(right)) > half + 25.0 or q.dot(dir) < -25.0 or q.dot(dir) > length + 25.0:
+			return false
+		for i in 40:
+			var s := q.dot(dir)
+			if absf(q.dot(right)) < half + 0.5 and s > 0.0 and s < length:
+				var hi := top
+				var lo := bottom
+				if edge != null:
+					var up := edge.lift(s)
+					hi = up + 0.8
+					lo = up - 1.3 if edge.bridge else up - Flyover.THICK if up > Flyover.CLEAR else 0.0
+				var line := y + i * 0.6 * rise
+				if line < hi and line + 1.7 > lo:
+					return true
+			q += toward * 0.6
+		return false
 var _open := PackedInt32Array()        ## roads kept in view
 var _numbers := {}
 var _sign_ids := {}
@@ -104,6 +160,7 @@ var lamps: Array = []                  ## [node, edge] per signal head
 
 func build(g: RoadGraph) -> void:
 	graph = g
+	made = CityData.current()
 	rng.seed = 36
 	_sign_mat = ShaderMaterial.new()
 	_sign_mat.shader = load("res://shaders/sign.gdshader")
@@ -135,6 +192,8 @@ func build(g: RoadGraph) -> void:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 420.0)
 	for k in ["cage_bars", "cage_belly", "cage_tin", "cage_open"]:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 230.0)
+	for k in ["car", "taxi"]: # waiting at the airport
+		_b[k] = Batch.new(Models.get_mesh(k), pm, 230.0)
 	_b.vendor = Batch.new(Models.get_mesh("vendor"), pm, 110.0)
 	for k in STALLS:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 120.0)
@@ -148,14 +207,18 @@ func build(g: RoadGraph) -> void:
 	_b.sign = Batch.new(q, _sign_mat, 150.0, false)
 	for t in CityData.SHOP_SIGNS:
 		_sign_id(t)
+	Outskirts.reserve(self)
 	_roads()
 	for e in graph.streets:
 		_reserved.add((e.pa + e.pb) * 0.5, e.dir, Vector2(e.length * 0.5 + 0.5, e.half + RoadGraph.WALK[e.type] - 0.06))
 	for t in track_gaps():
 		_reserved.add((t.pa + t.pb) * 0.5, t.dir, Vector2(t.length * 0.5, 2.6))
+	Airport.reserve(self)
 	_buildings()
 	_lots()
 	_embankment()
+	var before := addresses.size()
+	var walls := solid.c.size()
 	_dead_ends()
 	for t in [CityData.AVENUE, CityData.STREET, CityData.ALLEY]:
 		for e in graph.streets:
@@ -164,10 +227,18 @@ func build(g: RoadGraph) -> void:
 					_reseed("front", e.pa.round(), e.name + str(side))
 					_frontage(e, side)
 	_infill()
+	Outskirts.suburbs(self)
 	_reseed("river")
 	Riverside.infill(self)
 	_reseed("far bank")
 	FarBank.infill(self)
+	Outskirts.country(self)
+	Outskirts.barriers(self)
+	_reseed("airport")
+	Airport.build(self)
+	_make_way(before, walls)
+	for i in CityData.LANDS.size():
+		_lay_land(i, self)
 	for e in graph.streets:
 		_reseed("furniture", e.pa.round(), e.name)
 		_furniture(e)
@@ -177,11 +248,14 @@ func build(g: RoadGraph) -> void:
 	for e in graph.decks:
 		if not e.bridge:
 			Flyover.build(self, e)
+	_measure()
+	_measure_crowns()
 	for k in _b:
 		_b[k].commit(self)
 		for o in _b[k].tagged:
 			_early[o[3]].parts.append(o)
 		_b[k].tagged.clear()
+	Batch.gone = {}
 	_make_atlas()
 	_flood_sheet()
 
@@ -240,17 +314,18 @@ func cut_for_view(toward: Vector2, rise := 1.0) -> void:
 		_view = _lids[key]
 		_view_key = key
 	if _parts.is_empty():
-		_parts.resize(_houses.size())
-		for i in _parts.size():
+		for i in _houses.size():
 			_parts[i] = []
+		for i in _sights.size():
+			_parts[SIGHTS + i] = []
 		for k in _b:
 			for o in _b[k].owned:
-				_parts[o[3]].append([o, k == "house"])
+				_parts[o[3]].append([o, k == "house", _shape(k) if o[3] >= SIGHTS else 0])
 	for k in _b:
 		for mi in _b[k].nodes: # an isometric camera sits far away, so distance culling is off
 			mi.visibility_range_end = 0.0 if cut else _b[k].reach
 	for i in _shown.keys():
-		_set_height(i, _houses[i][4])
+		_set_height(i, _of(i)[4])
 
 ## Follows a turning camera without a pause: the sightlines for a new direction
 ## are worked out in the background and taken up when they are ready.
@@ -273,22 +348,34 @@ func turn_view(toward: Vector2, rise: float) -> void:
 	_open = PackedInt32Array()
 	_easing.clear()
 	for h in _shown:
-		_easing[h] = _houses[h][4]
+		_easing[h] = _of(h)[4]
 	open_roads(ids)
 
 ## Draws one house, and all that hangs on it, cut down to `lid` metres.
 func _set_height(house: int, lid: float) -> void:
-	var full: float = _houses[house][4]
-	var base: float = _houses[house][5]
+	var full: float = _of(house)[4]
+	var base: float = _of(house)[5]
 	if lid >= full:
 		_shown.erase(house)
 	else:
 		_shown[house] = lid
+	var n := 0
 	for part in _parts[house]:
 		var o: Array = part[0]
 		var x: Transform3D = o[2]
 		if lid < full:
-			if part[1]:
+			if part[2] > 0 and x.basis.y.normalized().y > 0.999: # cut straight through
+				n += 1
+				var tall := x.basis.y.y
+				var low := x.origin.y - (tall * 0.5 if part[2] == 1 else 0.0)
+				var cut := base + lid - (n % 9) * 0.012 # tops at one height would flicker
+				if low > cut - 0.05:
+					x = Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), x.origin)
+				elif low + tall > cut:
+					x.basis.y *= (cut - low) / tall
+					if part[2] == 1:
+						x.origin.y = (cut + low) * 0.5
+			elif part[1]:
 				x.basis.y *= lid / full
 				x.origin.y = base + lid * 0.5
 			elif x.origin.y - base >= full - 0.01 and lid >= 3.3:
@@ -305,10 +392,10 @@ func open_roads(ids: PackedInt32Array, at_once := false) -> void:
 	var goal := {}
 	for id in _open:
 		for h in _view.get(id, []):
-			goal[h[0]] = _houses[h[0]][4]
+			goal[h[0]] = _of(h[0])[4]
 	for id in ids:
 		for h in _view.get(id, []):
-			goal[h[0]] = minf(goal.get(h[0], _houses[h[0]][4]), h[1])
+			goal[h[0]] = minf(goal.get(h[0], _of(h[0])[4]), h[1])
 	_open = ids
 	for h in goal:
 		if goal[h] != height_shown(h):
@@ -325,11 +412,134 @@ func top_of(id: int) -> float:
 		for i in _houses.size():
 			_house_at[Vector2i((_houses[i][0] * 10.0).round())] = i
 	var c := solid.c[id]
+	if _sight_of.has(id): # its pieces are looked at one by one
+		return -INF
 	var i: int = _house_at.get(Vector2i((c * 10.0).round()), -1)
 	return height_shown(i) + _houses[i][5] if i >= 0 else solid.height[id] + Terrain.h(c)
 
 func height_shown(house: int) -> float:
-	return _shown.get(house, _houses[house][4])
+	return _shown.get(house, _of(house)[4])
+
+func _of(id: int) -> Array:
+	return _sights[id - SIGHTS] if id >= SIGHTS else _houses[id]
+
+## Everything added until end_sight() sinks together when it is in the way.
+func begin_sight(c: Vector2, base := 0.0) -> int:
+	Batch.owner = SIGHTS + _sights.size()
+	_sights.append([c, Vector2.DOWN, 0.0, 0.0, 0.0, base])
+	return Batch.owner
+
+func end_sight() -> void:
+	Batch.owner = -1
+
+## 1: a shape measured from its middle, 2: from its foot, 0: not one to cut.
+static func _shape(batch: String) -> int:
+	return 1 if batch in ["cube", "far", "tank", "drum", "cone", "dome"] else 2 if batch in ["gable", "hip"] else 0
+
+## Finds out how tall the landmarks are and which of their pieces can hide a road.
+func _measure() -> void:
+	var decks := {}
+	for o in overhead:
+		decks[o.id] = true
+	for k in _b:
+		var shape := _shape(k)
+		if shape == 0:
+			continue
+		for ch in _b[k].chunks.values():
+			for i in ch[0].size():
+				var id: int = ch[2][i]
+				if id < SIGHTS:
+					continue
+				var x: Transform3D = ch[0][i]
+				var s: Array = _sights[id - SIGHTS]
+				var tall := x.basis.y.length()
+				var low := x.origin.y - (tall * 0.5 if shape == 1 else 0.0)
+				s[4] = maxf(s[4], low + tall - s[5] + 0.1)
+				var wide := x.basis.x.length()
+				var deep := x.basis.z.length()
+				if decks.has(id) or minf(wide, deep) < 1.2 or maxf(wide, deep) < 2.5 or low + tall - s[5] < 2.5 or x.basis.y.y < tall * 0.999:
+					continue
+				if not _blocks.has(id):
+					_blocks[id] = []
+				var c := Vector2(x.origin.x, x.origin.z)
+				var f := Vector2(x.basis.z.x, x.basis.z.z).normalized()
+				var bl := [c, f, wide * 0.5, deep * 0.5, low, low + tall]
+				_blocks[id].append(bl)
+				var r := Vector2(absf(f.y) * wide + absf(f.x) * deep, absf(f.x) * wide + absf(f.y) * deep) * 0.5
+				for gx in range(floori((c.x - r.x) / CollisionGrid.CELL), floori((c.x + r.x) / CollisionGrid.CELL) + 1):
+					for gy in range(floori((c.y - r.y) / CollisionGrid.CELL), floori((c.y + r.y) / CollisionGrid.CELL) + 1):
+						var key := Vector2i(gx, gy)
+						if not _block_cells.has(key):
+							_block_cells[key] = []
+						_block_cells[key].append([id, bl])
+
+var _crowns := {}                      ## tree tops by collision cell: [middle, half width, half height]
+
+func _measure_crowns() -> void:
+	for k in _b:
+		if _b[k].mat != Models.leaf_material():
+			continue
+		var box: AABB = _b[k].mesh.get_aabb()
+		var wide := maxf(box.size.x, box.size.z) * 0.45
+		for ch in _b[k].chunks.values():
+			for x: Transform3D in ch[0]:
+				var size := x.basis.y.length()
+				var c := x.origin + Vector3(0, box.end.y * 0.68 * size, 0) # leaves start about a third of the way up
+				var key := Vector2i(floori(c.x / CollisionGrid.CELL), floori(c.z / CollisionGrid.CELL))
+				if not _crowns.has(key):
+					_crowns[key] = []
+				_crowns[key].append([c, wide * size, box.end.y * 0.32 * size])
+
+## Whether a tree top stands between a rider at p, height y, and the camera.
+func behind_tree(p: Vector2, y: float, toward: Vector3) -> bool:
+	var eye := Vector3(p.x, y, p.y)
+	var on := p + Vector2(toward.x, toward.z).normalized() * 9.0
+	var cell := Vector2i(floori(on.x / CollisionGrid.CELL), floori(on.y / CollisionGrid.CELL))
+	for gx in range(-1, 2):
+		for gy in range(-1, 2):
+			for t in _crowns.get(cell + Vector2i(gx, gy), []):
+				var squash := Vector3(t[1], t[2], t[1])
+				var o: Vector3 = (eye - t[0]) / squash
+				var d := toward / squash
+				var near := maxf(0.0, -o.dot(d) / d.length_squared())
+				if (o + d * near).length() < 0.95:
+					return true
+	return false
+
+## Whether part of a landmark, as drawn right now, stands at p and height y.
+func sight_at(p: Vector2, y: float) -> bool:
+	for e in _block_cells.get(Vector2i(floori(p.x / CollisionGrid.CELL), floori(p.y / CollisionGrid.CELL)), []):
+		var bl: Array = e[1]
+		if y < bl[4] or y > bl[5] or y > _of(e[0])[5] + height_shown(e[0]):
+			continue
+		var q: Vector2 = p - bl[0]
+		if absf(q.dot(bl[1])) < bl[3] + 0.4 and absf(q.dot(bl[1].orthogonal())) < bl[2] + 0.4:
+			return true
+	return false
+
+## Notes a deck that may hide the rider. Its other pieces are added until end_sight().
+func begin_deck(a: Vector2, dir: Vector2, length: float, half: float, edge: RoadGraph.Edge = null) -> Overhead:
+	var o := Overhead.new()
+	o.id = begin_sight(a + dir * length * 0.5)
+	o.a = a
+	o.dir = dir
+	o.length = length
+	o.half = half
+	o.edge = edge
+	overhead.append(o)
+	return o
+
+## The mesh of a deck is never cut or seen through.
+func sheet(o: Overhead, mi: MeshInstance3D) -> void:
+	mi.material_override = Models.solid_material()
+	_sights[o.id - SIGHTS][4] = mi.mesh.get_aabb().end.y + 0.1
+
+## Whether a deck stands between the camera and a rider at p, on deck `on` if any.
+func covered(p: Vector2, y: float, toward: Vector2, rise: float, on := -1) -> bool:
+	for o in overhead:
+		if (on < 0 or o.edge == null or o.edge.id != on) and o.covers(p, y, toward, rise):
+			return true
+	return false
 
 ## Moves houses towards the height they should have.
 func ease_cut(dt: float) -> void:
@@ -375,20 +585,40 @@ func _sightlines(toward: Vector2, rise: float) -> Dictionary:
 		var r: Vector2 = h[1].orthogonal() * h[2]
 		var far: float = h[4] / rise
 		var over := {}
-		for q in [c + f + r, c + f - r, c - f + r, c - f - r, c + f, c - f, c + r, c - r]:
-			var d := 0.4
-			while d < far:
-				var p: Vector2 = q - toward * d
-				var at := (floori(p.y) + MAP_Y) * MAP_W + floori(p.x) + MAP_X
-				if at >= 0 and at < _road_map.size() and _road_map[at] != 0:
-					var id := _road_map[at] - 1
-					over[id] = minf(over.get(id, INF), d)
-				d += 0.8
+		_look_back([c + f + r, c + f - r, c - f + r, c - f - r, c + f, c - f, c + r, c - r], toward, 0.4, far, over)
 		for id in over:
 			if not out.has(id):
 				out[id] = []
 			out[id].append([i, clampf(over[id] * rise, LOWEST, h[4])])
+	for i in _blocks:
+		var base: float = _of(i)[5]
+		var over := {}
+		for bl in _blocks[i]:
+			var f: Vector2 = bl[1] * bl[3]
+			var r: Vector2 = bl[1].orthogonal() * bl[2]
+			var rim := []
+			for side in [[f, r], [-f, r], [r, f], [-r, f]]:
+				var n := maxi(2, ceili(side[1].length() * 2.0 / 2.5))
+				for k in n + 1:
+					rim.append(bl[0] + side[0] + side[1] * (2.0 * k / n - 1.0))
+			_look_back(rim, toward, maxf(0.4, (bl[4] - base) / rise), (bl[5] - base) / rise, over)
+		for id in over:
+			if not out.has(id):
+				out[id] = []
+			out[id].append([i, clampf(over[id] * rise, LOWEST, _of(i)[4])])
 	return out
+
+## Notes how near behind any of these points each road comes, between two distances.
+func _look_back(from: Array, toward: Vector2, near: float, far: float, over: Dictionary) -> void:
+	for q in from:
+		var d := near
+		while d < far:
+			var p: Vector2 = q - toward * d
+			var at := (floori(p.y) + MAP_Y) * MAP_W + floori(p.x) + MAP_X
+			if at >= 0 and at < _road_map.size() and _road_map[at] != 0:
+				var id := _road_map[at] - 1
+				over[id] = minf(over.get(id, INF), d)
+			d += 0.8
 
 func _claim(c: Vector2, front: Vector2, w: float, depth: float, tall: float) -> void:
 	Batch.owner = _houses.size()
@@ -435,8 +665,9 @@ func _roads() -> void:
 	mat.shader = load("res://shaders/ground.gdshader")
 	var k := MeshKit.new()
 	var pave := Color("a39a8c")
-	for x in range(-980, 280, 90):
-		for z in range(-660, 780, 90):
+	Outskirts.roads(self, k)
+	for x in range(-1250, 280, 90):
+		for z in range(-840, 960, 90):
 			var o := Vector3(x, 0, z)
 			var east := minf(90.0, 278.0 - x)
 			if Terrain.near(Vector2(x, z), 90.0):
@@ -444,7 +675,16 @@ func _roads() -> void:
 				if x + 90 > 278:
 					_raised(k, Rect2(278, z, 26, 90), pave, true)
 				continue
-			k.quad(o, o + Vector3(east, 0, 0), o + Vector3(east, 0, 90), o + Vector3(0, 0, 90), Vector3.UP, pave, MeshKit.PAINT)
+			var land := PackedVector2Array([Vector2(x, z), Vector2(x + east, z), Vector2(x + east, z + 90), Vector2(x, z + 90)])
+			var town := PackedVector2Array([Vector2(x, 9000), Vector2(x + east, 9000), Vector2(x + east, Outskirts.south(x + east))])
+			for i in range(CityData.RIVER.size() - 2, -1, -2): # not under the river
+				if CityData.RIVER[i] > x and CityData.RIVER[i] < x + east:
+					town.insert(3, Vector2(CityData.RIVER[i], CityData.RIVER[i + 1]))
+			town.append(Vector2(x, Outskirts.south(x)))
+			for part in Geometry2D.intersect_polygons(land, town):
+				var t := Geometry2D.triangulate_polygon(part)
+				for i in range(0, t.size(), 3):
+					k.tri(v3(part[t[i]]), v3(part[t[i + 1]]), v3(part[t[i + 2]]), Vector3.UP, pave, MeshKit.PAINT)
 	var dirt := Color("86714f")
 	var tone := [Color("77746e"), Color("55575c"), Color("4c4e54")]
 	# every surface has a height of its own: two at the same one flicker through each other
@@ -602,6 +842,8 @@ func _raised(k: MeshKit, r: Rect2, pave: Color, only_high := false) -> void:
 			for c in [Vector2.ZERO, Vector2(1, 0), Vector2(0, 1), Vector2.ONE, Vector2(0.5, 0.5)]:
 				up = maxf(up, Terrain.h(o + size * c))
 			if up <= 0.0:
+				if o.y + size.y < Outskirts.south(o.x + size.x * 0.5) - 6.0: # under the river
+					continue
 				if not only_high:
 					k.quad(v3(o), v3(o + Vector2(size.x, 0)), v3(o + size), v3(o + Vector2(0, size.y)), Vector3.UP, pave, MeshKit.PAINT)
 				continue
@@ -763,7 +1005,10 @@ func _level(at: Vector2, c: Vector2, out: Vector2, w: float, depth: float) -> fl
 	var up := Terrain.h(at)
 	if up > 0.0:
 		Batch.level = up
+		var was := Batch.owner
+		Batch.owner = _houses.size() # the footing goes when the house about to be built does
 		block(c, -up * 0.5, Vector3(w - 0.04, up, depth - 0.04), out, Color("8f8a7e"))
+		Batch.owner = was
 	return up
 
 func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vector2, w: float, depth: float, style: int, line: float, want_floors := 0) -> void:
@@ -786,10 +1031,13 @@ func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vecto
 		floors = rng.randi_range(10, 17)
 	elif style in [6, 8]:
 		floors = rng.randi_range(4, 6)
-	elif CityData.district_of(c) == 0 and rng.randf() < 0.3:
+	elif want_floors == 0 and CityData.district_of(c) == 0 and rng.randf() < 0.3:
 		floors = 2
 	if want_floors > 0:
 		floors = want_floors
+	if _look != "":
+		rng.state = _look.to_int()
+	var look := str(rng.state)
 	var hh := floors * 3.3
 	solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), hh)
 	var pal := TUBE_COLORS
@@ -810,6 +1058,7 @@ func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vecto
 	var col := _pick(pal).lightened(rng.randf_range(-0.05, 0.08))
 	var code := Color(col.r, col.g, col.b, style + rng.randf_range(0.05, 0.95))
 	_claim(c, out, w, depth, hh)
+	_houses[-1].append_array([style, floors, look, alley])
 	put("house", c, hh * 0.5, Vector3(w, hh, depth), out, code)
 	var front := c + out * depth * 0.5
 
@@ -922,6 +1171,8 @@ func _tank(p: Vector2, y: float, along: Vector2) -> void:
 	_b.tank.add(Transform3D(bs.scaled_local(Vector3(1.05, 1.7, 1.05)), v3(p, y + 1.25)), Color(0.76, 0.79, 0.81, 0.0))
 	block(p, y + 0.35, Vector3(1.0, 0.7, 0.7), along, Color("7b7e80"))
 
+const CUPOLAS := 0.05               ## share of the French-style houses with a dome on top
+
 ## Roof of the taller house styles.
 func _crown(style: int, c: Vector2, hh: float, front: Vector2, w: float, depth: float, out: Vector2, along: Vector2, col: Color) -> void:
 	match style:
@@ -938,7 +1189,7 @@ func _crown(style: int, c: Vector2, hh: float, front: Vector2, w: float, depth: 
 			block(front + out * 0.1, hh + 0.15, Vector3(w + 0.1, 0.35, 0.6), out, Color("f3ead2"))
 			block(c, hh + 1.2, Vector3(w * 0.88, 2.4, depth * 0.86), out, roof)
 			block(front - out * depth * 0.06, hh + 1.2, Vector3(1.3, 1.9, 0.5), out, Color("f3ead2"))
-			if rng.randf() < 0.45:
+			if rng.randf() < CUPOLAS:
 				var p := front - out * w * 0.45
 				_b.tank.add(Transform3D(Basis.from_scale(Vector3(w * 0.6, 1.6, w * 0.6)), v3(p, hh + 3.2)), Color(0.95, 0.91, 0.82, 0.0))
 				_b.dome.add(Transform3D(Basis.from_scale(Vector3(w * 0.68, w * 0.75, w * 0.68)), v3(p, hh + 4.1)), Color(roof.r, roof.g, roof.b, 0.0))
@@ -1547,6 +1798,8 @@ func _lines(p: Vector2, out: Vector2, half: Vector2, paint: Color, serve: float,
 
 ## True when a spot is off every carriageway by at least the margin.
 func _off_road(p: Vector2, margin: float) -> bool:
+	if Outskirts.mouth(self, p, margin):
+		return false
 	for ei in graph.near(p):
 		var e := graph.edges[ei]
 		if Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) < e.half + margin:
@@ -1694,6 +1947,7 @@ func update_signals(clock: float) -> void:
 
 # ---------------------------------------------------------------- lots
 func _lots() -> void:
+	var first := _houses.size()
 	for w in CityData.WAREHOUSES:
 		_lot(w, "warehouse", 17.0, 13.0)
 	for g in CityData.GARAGES:
@@ -1702,6 +1956,15 @@ func _lots() -> void:
 		_lot(f, "fuel", 13.0, 9.0)
 	for h in CityData.HOMES:
 		_lot(h, "home", 9.0, 9.0)
+	for o in Company.OFFICES:
+		_lot(o, "office", 9.0, 9.0)
+	for h in range(first, _houses.size()): # whose they are: a poi, by its nearest lot
+		var best := INF
+		for p in pois:
+			var d: float = p.stop.distance_to(_houses[h][0])
+			if d < best:
+				best = d
+				lot_houses[h] = p
 
 func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 	var want := Vector2(d.at[0], d.at[1])
@@ -1716,7 +1979,7 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 				var lat: float = e.half + RoadGraph.WALK[e.type] + depth * 0.5
 				var c := e.at(s, lat * side)
 				var dist := c.distance_to(want)
-				if dist < score and not _reserved.overlaps(c, e.dir, Vector2(w * 0.5, depth * 0.5)):
+				if dist < score and not _reserved.overlaps(c, e.dir, Vector2(w * 0.5, depth * 0.5)) and not _over.overlaps(c, e.dir, Vector2(w * 0.5, depth * 0.5)):
 					score = dist
 					best = [e, side, s, c]
 				s += 3.0
@@ -1747,7 +2010,7 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 				var p: Vector2 = front + out * 1.2 + e.dir * (rng.randf_range(4.8, 7.6) * (1 if i % 2 else -1))
 				block(p, 0.5, Vector3(1.0, 1.0, 1.0), out.rotated(rng.randf() * 0.5), _pick(["b98b56", "c9a06b", "a77a49"]))
 				solid.add(p, e.dir, Vector2(0.5, 0.5), 1.0)
-		"home":
+		"home", "office":
 			_home(d, c, e.dir, out)
 		"garage":
 			solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), 6.0)
@@ -1874,21 +2137,192 @@ func _buildings() -> void:
 	for i in CityData.BUILDINGS.size():
 		if not left_out.buildings.has(i):
 			var b: Dictionary = CityData.BUILDINGS[i]
-			_reseed(b.kind, Vector2(b.at[0], b.at[1]))
-			Landmarks.raise(self, b)
+			_place(b)
+
+# ---------------------------------------------------------------- things off the map
+## What stands in CityData.BUILDINGS, as built: {key, tall, houses, nodes}.
+var items: Array = []
+var lot_houses := {}                   ## house -> the depot, garage, home or office it is part of
+var item_houses := {}                  ## house -> the item it belongs to
+var made := {}                         ## the map this city was built from
+var _over := CollisionGrid.new()       ## ground of things set down over the houses, see _make_way
+var _look := ""                        ## the dice a house was built with, to build it again elsewhere
+
+## Two things with one key look the same and stand in the same place.
+static func key(it: Dictionary) -> String:
+	return "%s %.2f %.2f %.2f" % [form(it), float(it.at[0]), float(it.at[1]), fposmod(float(it.get("turn", 0.0)), 360.0)]
+
+## And with one form they only look the same.
+static func form(it: Dictionary) -> String:
+	var s: String = it.kind
+	for k in ["scale", "w", "d", "floors"]:
+		s += " %.2f" % float(it.get(k, 1.0 if k == "scale" else 0.0))
+	return s + " %s %s %d" % [it.get("look", ""), it.get("alley", false), dice(it)]
+
+static func dice(it: Dictionary) -> int:
+	return int(it.seed) if it.has("seed") else hash("%s %d %d " % [it.kind, it.at[0], it.at[1]])
+
+func _place(it: Dictionary) -> void:
+	rng.seed = dice(it)
+	var houses := _houses.size()
+	var sights := _sights.size()
+	var nodes := get_child_count()
+	var keep := _reserved
+	if it.has("over"):
+		_reserved = _over
+	Batch.item = items.size()
+	Landmarks.raise(self, it)
+	Batch.item = -1
+	_reserved = keep
+	for h in range(houses, _houses.size()):
+		item_houses[h] = items.size()
+	items.append({"key": key(it), "tall": 0.0, "houses": range(houses, _houses.size()), "sights": range(sights, _sights.size()), "nodes": get_children().slice(nodes)})
+
+## How high an item reaches, for picking and outlines.
+func tall_of(i: int) -> float:
+	var out := 0.0
+	for h in items[i].houses:
+		out = maxf(out, _houses[h][4])
+	for s in items[i].sights:
+		out = maxf(out, _sights[s][4])
+	return out if out > 0.0 else 2.5
+
+## Things from the map editor are put down over whatever the streets grew: the houses
+## in their way go and the rest of the street stays as it was. So do the houses
+## removed by hand, listed in CityData.CLEARED.
+func _make_way(addresses_from: int, walls_from: int) -> void:
+	Batch.gone = {}
+	for i in _houses.size():
+		if item_houses.has(i) or lot_houses.has(i):
+			continue
+		var h: Array = _houses[i]
+		if _over.overlaps(h[0], h[1].orthogonal(), Vector2(h[2] - 0.1, h[3] - 0.1)):
+			Batch.gone[i] = true
+	for p in CityData.CLEARED:
+		var i := house_at(Vector2(p[0], p[1]))
+		if i >= 0:
+			Batch.gone[i] = true
+	for l in CityData.LANDS:
+		var ground := Lands.shape(l)
+		for i in houses_on(ground):
+			Batch.gone[i] = true
+	var free := CollisionGrid.new()
+	for i in Batch.gone:
+		var h: Array = _houses[i]
+		free.add(h[0], h[1].orthogonal(), Vector2(h[2], h[3]))
+		h[4] = 0.0
+	if not Batch.gone.is_empty():
+		for i in range(walls_from, solid.c.size()):
+			if free.overlaps(solid.c[i], Vector2.RIGHT, Vector2(0.05, 0.05)):
+				solid.off[i] = true
+		for i in range(addresses.size() - 1, addresses_from - 1, -1):
+			if free.overlaps(addresses[i].door, Vector2.RIGHT, Vector2(1.0, 1.0)):
+				addresses.remove_at(i)
+	for i in _over.c.size():
+		_reserved.add(_over.c[i], _over.ax[i], _over.h[i])
+
+func houses_on(ground: PackedVector2Array) -> Array:
+	var box := Lands.bounds(ground)
+	return range(_houses.size()).filter(func(i): return _houses[i][4] > 0.0 and not item_houses.has(i) and not lot_houses.has(i) and Lands.under(_houses[i], ground, box))
+
+## A piece of land is an item like any building, so that the editor can take it away.
+func _lay_land(i: int, city: CityBuilder) -> void:
+	var nodes := get_child_count()
+	Batch.item = items.size()
+	Lands.lay(self, city, i)
+	Batch.item = -1
+	items.append({"key": Lands.key(CityData.LANDS[i]), "tall": 0.0, "houses": [], "sights": [], "nodes": get_children().slice(nodes)})
+
+## A piece of land on its own, where it belongs, for the editor.
+func sample_land(i: int) -> Node3D:
+	var n := _blank()
+	n._lay_land(i, self)
+	for k in n._b:
+		n._b[k].commit(n)
+	return n
+
+## The ordinary house standing at p, or -1.
+func house_at(p: Vector2) -> int:
+	for i in _houses.size():
+		var h: Array = _houses[i]
+		var q: Vector2 = p - h[0]
+		if h[4] > 0.0 and not item_houses.has(i) and not lot_houses.has(i) and absf(q.dot(h[1])) < h[3] and absf(q.dot(h[1].orthogonal())) < h[2]:
+			return i
+	return -1
+
+var _away := {}                        ## what the editor has taken out of sight
+var _item_parts := {}
+
+## Takes houses and items out of sight, and puts back the ones no longer named.
+func hide_things(houses: Dictionary, which: Dictionary) -> void:
+	if _item_parts.is_empty():
+		for i in items.size():
+			_item_parts[i] = []
+		for k in _b:
+			for o in _b[k].placed:
+				_item_parts[o[3]].append(o)
+	var now := {}
+	for h in houses:
+		now[h] = true
+	for i in which:
+		now[-1 - i] = true
+	for id in _away:
+		if not now.has(id):
+			_draw_thing(id, true)
+	for id in now:
+		if not _away.has(id):
+			_draw_thing(id, false)
+	_away = now
+
+func _draw_thing(id: int, on: bool) -> void:
+	var parts: Array = _parts.get(id, []).map(func(p): return p[0]) if id >= 0 else _item_parts[-1 - id]
+	for o in parts:
+		o[0].set_instance_transform(o[1], o[2] if on else Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), o[2].origin))
+	if id < 0:
+		for n in items[-1 - id].nodes:
+			n.visible = on
+
+func _blank() -> CityBuilder:
+	var n := CityBuilder.new()
+	n.graph = graph
+	n._sign_mat = _sign_mat
+	n._sign_ids = _sign_ids.duplicate()
+	n._sign_texts = _sign_texts.duplicate()
+	for k in _b:
+		n._b[k] = Batch.new(_b[k].mesh, _b[k].mat, 0.0, _b[k].shadow)
+	return n
+
+## One thing on its own, standing at the origin and facing south, for the editor to move about.
+func sample(it: Dictionary) -> Node3D:
+	var n := _blank()
+	var d := it.duplicate()
+	d.seed = dice(it)
+	d.at = [0.0, 0.0]
+	d.turn = 0.0
+	n._place(d)
+	n._measure()
+	if n._sign_texts.size() > _sign_texts.size(): # a name no sign in the city bears yet
+		n._sign_mat = _sign_mat.duplicate()
+		n._b.sign.mat = n._sign_mat
+		n.ready.connect(n._make_atlas, CONNECT_ONE_SHOT)
+	for k in n._b:
+		n._b[k].commit(n)
+	return n
 
 ## A house put down by hand. It gets an address when its door is near a road.
 func place_house(b: Dictionary, style: int) -> void:
 	var out := Vector2.DOWN.rotated(deg_to_rad(b.get("turn", 0.0)))
 	var c := Vector2(b.at[0], b.at[1])
 	var e := RoadGraph.Edge.new()
-	e.type = CityData.STREET
+	e.type = CityData.ALLEY if b.get("alley", false) else CityData.STREET
 	e.half = RoadGraph.HALF[CityData.STREET]
 	e.right = -out
 	e.dir = Vector2(e.right.y, -e.right.x)
 	e.name = "placed %d %d" % [c.x, c.y]
 	var d: float = b.get("d", 11.0)
+	_look = b.get("look", "")
 	_house(e, 1, 0.0, c, out, b.get("w", 4.0), d, style, 0.0, int(b.get("floors", 4)))
+	_look = ""
 	give_address(c, c + out * (d * 0.5 + 0.7), out, "Nhà mới")
 
 ## Lets parcels and passengers go to a door, if it is near a road.
@@ -2045,6 +2479,32 @@ func _temple(c: Vector2) -> void:
 	for i in 12:
 		_b.tree.add(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.9, 1.3)), v3(c + Vector2(-24 + (i % 6) * 9.6, -30 if i < 6 else 29))), _pick(LEAF))
 
+## The far end of Long Biên: a stone abutment, and a bank that takes the line down to the fields.
+func _bridge_foot(x: float) -> void:
+	var stone := Color("9b927f")
+	landmark(Vector2(x + 1.5, -232), 3.3, Vector3(3, 7.3, 8), Vector2.DOWN, stone)
+	var run := 27.0
+	while run > 0.0:
+		var far := Vector2(x + 3.0 + run, -232)
+		if graph.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(far, e.pa, e.pb).distance_to(far) > e.half + RoadGraph.WALK[e.type] + 5.0):
+			break
+		run -= 3.0
+	solid.add(Vector2(x + 1.5 + run * 0.5, -232), Vector2.RIGHT, Vector2(1.5 + run * 0.5, 4.0), 7.0)
+	_reserved.add(Vector2(x + 1.5 + run * 0.5, -232), Vector2.RIGHT, Vector2(2.5 + run * 0.5, 5.5))
+	if run <= 0.0:
+		return
+	var k := MeshKit.new()
+	var a := x + 3.0
+	var b := a + run
+	var grass := Color("6f8a45")
+	for s: float in [-1.0, 1.0]: # grassy sides
+		k.quad(v3(Vector2(a, -232 + 3.0 * s), 6.9), v3(Vector2(b, -232 + 3.0 * s), 0.05), v3(Vector2(b, -232 + 3.4 * s), 0.0), v3(Vector2(a, -232 + 4.4 * s), 0.0), Vector3(0, 0.5, s), grass.darkened(0.1))
+	k.quad(v3(Vector2(a, -235), 6.9), v3(Vector2(b, -235), 0.05), v3(Vector2(b, -229), 0.05), v3(Vector2(a, -229), 6.9), Vector3.UP, Color("8b8272"))
+	FarBank._ground_mesh(self, k)
+	var tilt := Basis(Vector3.BACK, -atan2(6.85, run))
+	for z: float in [-0.75, 0.75]: # rusty rails
+		_b.far.add(Transform3D(tilt.scaled_local(Vector3(Vector2(run, 6.85).length(), 0.14, 0.12)), v3(Vector2((a + b) * 0.5, -232 + z), 3.56)), Color(0.42, 0.33, 0.28, 0))
+
 func _river() -> void:
 	# Mosaic wall on the dyke, the Red River and Long Bien bridge behind it.
 	for e in graph.streets:
@@ -2053,8 +2513,8 @@ func _river() -> void:
 		var side := 1 if e.right.dot((e.pa + e.pb) * 0.5 - Vector2(-150, 0)) > 0.0 else -1
 		var lat: float = e.half + RoadGraph.WALK[e.type] + 0.5
 		# the wall stops short of the gates into Phúc Tân
-		var s0 := _wall_gap(e.a)
-		var s1 := e.length - _wall_gap(e.b)
+		var s0 := _wall_gap(e.a, e.dir, lat)
+		var s1 := e.length - _wall_gap(e.b, -e.dir, lat)
 		var mid := e.at((s0 + s1) * 0.5, lat * side)
 		_reserved.add(mid, e.dir, Vector2((s1 - s0) * 0.5, 1.0 if e.name in Riverside.DYKE_ROADS else 14.0))
 		solid.add(mid, e.dir, Vector2((s1 - s0) * 0.5, 0.5), 3.0)
@@ -2062,11 +2522,34 @@ func _river() -> void:
 		for i in n: # in short lengths where the dyke comes down
 			put("house", e.at(lerpf(s0, s1, (i + 0.5) / n), lat * side), 1.6, Vector3((s1 - s0) / n, 3.2, 1.0), -e.right * side, Color(0.7, 0.5, 0.4, 5.3))
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(420, 2400)
-	_water(pm, Vector3(488, -0.6, 0), Color("9c6446"))
+	pm.size = Vector2(440, 2400)
+	_water(pm, Vector3(478, -0.6, 0), Color("9c6446"))
+	var creek := PlaneMesh.new() # the Đuống, between the villages and the airport
+	creek.size = Vector2(720, 250)
+	_water(creek, Vector3(1058, -0.6, -374), Color("9c6446"))
+	var beyond := PlaneMesh.new() # no gap anywhere, however far out you look
+	beyond.size = Vector2(12000, 12000)
+	var haze := MeshInstance3D.new()
+	haze.mesh = beyond
+	var earth := StandardMaterial3D.new()
+	earth.albedo_color = Color("7d9a58")
+	earth.roughness = 1.0
+	haze.material_override = earth
+	haze.position.y = -1.6
+	haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(haze)
 	var steel := Color("6e5a4e")
+	var land := FarBank.shore(-232.0) + 1.0
 	for i in 6:
 		var x := 285.0 + i * 38.0
+		if i == 5: # a short last span comes ashore
+			landmark(Vector2(x, -232), 2.0, Vector3(3, 9, 7), Vector2.DOWN, Color("9b927f"))
+			landmark(Vector2((x + land) * 0.5, -232), 6.6, Vector3(land - x, 0.7, 7), Vector2.DOWN, steel)
+			for z in [-3.4, 3.4]:
+				landmark(Vector2((x + land) * 0.5, -232 + z), 7.9, Vector3(land - x, 0.15, 0.15), Vector2.DOWN, steel)
+				for j in 6:
+					landmark(Vector2(lerpf(x, land, (j + 0.5) / 6.0), -232 + z), 7.4, Vector3(0.15, 1.1, 0.15), Vector2.DOWN, steel)
+			break
 		landmark(Vector2(x, -232), 2.0, Vector3(3, 9, 7), Vector2.DOWN, Color("9b927f"))
 		landmark(Vector2(x + 19, -232), 6.6, Vector3(38, 0.7, 7), Vector2.DOWN, steel)
 		var top := 9.0 if i % 2 else 5.0
@@ -2075,18 +2558,27 @@ func _river() -> void:
 			for j in 6:
 				var px := x + 6 + j * 5.2
 				landmark(Vector2(px, -232 + z), 6.6 + top * 0.5, Vector3(0.45, top, 0.45), Vector2.DOWN, steel)
+	_bridge_foot(land)
 	# the river sweeps round the north of the city
 	var bend := MeshKit.new()
 	var bank := points(CityData.RIVER)
+	bank.append(Vector2(-1340, Outskirts.south(-1340)))
 	for i in bank.size() - 1:
-		bend.quad(v3(bank[i]), v3(bank[i + 1]), v3(Vector2(bank[i + 1].x, -1100)), v3(Vector2(bank[i].x, -1100)), Vector3.UP, Color.WHITE)
+		var n := ceili((bank[i].x - bank[i + 1].x) / 40.0)
+		for j in n:
+			var p := bank[i].lerp(bank[i + 1], float(j) / n)
+			var q := bank[i].lerp(bank[i + 1], float(j + 1) / n)
+			bend.quad(v3(p), v3(q), v3(Vector2(q.x, Outskirts.north(q.x) - 1.0)), v3(Vector2(p.x, Outskirts.north(p.x) - 1.0)), Vector3.UP, Color.WHITE)
 	_water(bend.build(), Vector3(0, 0.03, 0), Color("9c6446"))
 
 ## How far from a junction the dyke wall starts: room for a gate, or for a bridge.
-func _wall_gap(n: int) -> float:
+func _wall_gap(n: int, on := Vector2.ZERO, lat := 0.0) -> float:
 	for ei in graph.node_edges[n]:
 		if graph.feet.has(graph.edges[ei].other(n)) and graph.edges[ei].type == CityData.STREET:
-			return 5.4
+			var e := graph.edges[ei]
+			var out := e.dir if e.a == n else -e.dir
+			var turn := absf(on.cross(out))
+			return maxf(-1.0, lat * on.dot(out) / turn + 5.4 / turn) if turn > 0.3 else 5.4
 	return 2.7 if Riverside.gate_road(graph, n) else -1.0
 
 func _gate() -> void:

@@ -45,6 +45,8 @@ func _ready() -> void:
 	report = opt("report", "")
 	Engine.time_scale = float(opt("speed", "1"))
 	Engine.max_physics_steps_per_frame = 64
+	if args.has("--fine"): # more steps instead of longer ones
+		Engine.physics_ticks_per_second = roundi(60.0 * Engine.time_scale)
 	GS.saving = false
 	seed(7)
 	game.player.crashed.connect(func(f): if f > 5.0: crashes += 1)
@@ -198,6 +200,10 @@ func _later_close(s: Control, tag: String) -> void:
 		_busy = false
 	s.close()
 
+## What speaks against riding through a spot, in metres of free road. The auto-player cares.
+func _dislike(_p: Vector2, _left: float) -> float:
+	return 0.0
+
 func _steer(pl: PlayerBike, target: Dictionary, dt: float) -> void:
 	# aim a little way along the path, keeping to the right-hand lane
 	var stop: Vector2 = target.stop
@@ -249,7 +255,7 @@ func _steer(pl: PlayerBike, target: Dictionary, dt: float) -> void:
 			var al := r.dot(tf)
 			if al > 0.0 and al < 16.0 and absf(r.dot(side)) < 0.75 + lerpf(Traffic.HALF_LEN[a.kind], Traffic.HALF_WID[a.kind], absf(a.dir.dot(tf))):
 				free = minf(free, al - Traffic.HALF_LEN[a.kind] + maxf(0.0, a.dir.dot(tf)) * a.speed * 0.9)
-		var sc := free - absf(off) * 0.7
+		var sc := free - absf(off) * 0.7 - _dislike(pl.pos + tf * minf(6.0, straight) + o, straight)
 		if sc > best:
 			best = sc
 			gap = free
@@ -343,7 +349,7 @@ func _tour() -> void:
 		["river_gate", Vector2(232, 32), Vector2(1, 0), 600, false], ["river_lane", Vector2(262, 0), Vector2(0, 1), 640, false], ["river_mid", Vector2(290, 0), Vector2(0, -1), 640, false], ["river_shore", Vector2(326, 80), Vector2(0, -1), 1040, false], ["river_night", Vector2(290, 60), Vector2(0, -1), 1180, false],
 		["alley_two", Vector2(-222, 240), Vector2(0, -1), 640, false], ["alley_three", Vector2(120, 408), Vector2(0, -1), 1130, false], ["alley_rail", Vector2(-106, 200), Vector2(0, -1), 690, false],
 		["flood_street", Vector2(-455, 312), Vector2(1, 0), 640, false], ["flood_alley", Vector2(-222, 240), Vector2(0, -1), 640, false], ["behind", Vector2(-415, 0), Vector2(1, 0), 600, false],
-		["nhat_tan", Vector2(-340, -545), Vector2(-0.8, -0.5), 640, false]]
+		["nhat_tan", Vector2(120, -452), Vector2(1, -0.2), 640, false], ["airport", Vector2(560, -480), Vector2(1, 0), 640, false], ["closed", Vector2(-125, 540), Vector2(0, 1), 640, false]]
 	if opt("only", "") != "":
 		stops = stops.filter(func(s): return s[0] in opt("only", "").split(","))
 	if opt("half", "") != "": # split the tour so two runs can share it
@@ -404,6 +410,50 @@ func _ticks(n: int) -> void:
 func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
+
+## Sets up a small company with nothing but clicks.
+func _start_company() -> void:
+	var had := GS.money
+	GS.money = 9000
+	await _tap(KEY_TAB)
+	await _desk("Company", game.planner)
+	_expect(game.planner.desk.visible, "the map has a Company tab")
+	await _desk("Register for 1.500k")
+	_expect(GS.company.registered, "registered")
+	await _desk("Rent  60k/day")
+	_expect(GS.company.hq == "of_giangvo", "rented the first office")
+	await _snap("company_office")
+	await _desk("Warehouses")
+	await _desk("Set up  " + GS.cash(Company.depot_rent("longbien") * Company.FIT_OUT))
+	_expect(GS.company.depots.size() == 1, "set up in a warehouse")
+	await _desk("Bikes")
+	await _desk("Buy  800k")
+	await _desk("Rent  55k/day")
+	_expect(GS.company.fleet.size() == 2, "one bike bought, one rented")
+	await _snap("company_bikes")
+	await _desk("Hand back")
+	_expect(GS.company.fleet.size() == 2, "one click does not give it away")
+	await _desk("Hand back")
+	_expect(GS.company.fleet.size() == 1, "two do")
+	await _desk("Team")
+	var who: String = GS.company.applicants[0].name
+	await _desk("Hire " + who)
+	_expect(GS.company.at_work() == 1, who + " is hired and can work")
+	await _snap("company_team")
+	await _desk("Route")
+	_expect(not game.planner.desk.visible and game.planner.visible, "and back to the route")
+	await _tap(KEY_TAB)
+	_expect(game.state == game.RIDE, "Tab closes the map")
+	GS.company = Company.new()
+	GS.money = had
+
+func _desk(label: String, on: PixelUI = null) -> void:
+	if on == null:
+		on = game.planner.desk
+	await _frames(3)
+	_expect(on.labels.has(label), "there is a button " + label)
+	await _mouse(on.labels.get(label, Rect2()).get_center(), true, true)
+	await _frames(3)
 
 func _press_on(label: String) -> void:
 	await _frames(3)
@@ -515,6 +565,44 @@ func _sights() -> void:
 	game.buildings = 0
 	print("hidden %d, opened %d; in view %d, left whole %d" % [hid, open, free, whole])
 	_expect(open == hid and whole >= free - 1, "walls open only when they hide the rider")
+	# trees and flyovers stay whole whatever the setting; an arrow marks the rider
+	_expect(Models.leaf_material().get_shader_parameter("keep_whole") == true, "nothing opens in a tree")
+	var lens := Vector2(sin(game._iso_yaw), cos(game._iso_yaw))
+	var under := Vector2.INF
+	for pool in game.city._crowns.values():
+		for t in pool:
+			var p: Vector2 = Vector2(t[0].x, t[0].z) - lens * t[0].y / tan(game.ISO_PITCH)
+			var at := g.locate(p)
+			if t[1] > 2.0 and under == Vector2.INF and at.dist < 2.0 and g.edges[at.edge].type > 0 and p.x < 260.0:
+				under = p
+	for mode in 2:
+		game.buildings = mode
+		await stand.call(under, Vector2.RIGHT, 60)
+		await _frames(40) # the view is worked out as often as it is drawn, which on a busy computer is seldom
+		_expect(game.rider_mark().is_finite(), "behind a tree an arrow shows where you are")
+		await _snap("behind_tree")
+		for deck in g.decks:
+			if deck.bridge:
+				continue
+			var id: int = game.city.overhead.filter(func(o): return o.edge == deck)[0].id
+			var full: float = game.city._of(id)[4]
+			await stand.call(deck.at(deck.length * 0.5) - lens * 4.0, deck.dir, 60)
+			await _frames(40)
+			_expect(game.city.height_shown(id) == full and game.rider_mark().is_finite(), "%s stands while you are under it" % deck.name)
+			await _snap("under_flyover")
+			pl.place(deck.at(deck.length * 0.5), deck.dir)
+			pl.deck = deck.id
+			for i in 60:
+				pl.grace = 9.0
+				await get_tree().physics_frame
+			await _frames(40)
+			_expect(pl.deck == deck.id and not game.under_deck(), "and does not hide you when you ride on it")
+			break
+	await stand.call(Vector2(-225, 320), Vector2(1, 0), 60)
+	await _frames(60)
+	_expect(not game.rider_mark().is_finite(), "no arrow out in the open")
+	game.buildings = 0
+	await stand.call(Vector2(-225, 320), Vector2(1, 0), 30)
 	# a real run dry, seen from both cameras
 	for view in [true, false]:
 		game.iso = view
@@ -644,6 +732,7 @@ func _people() -> void:
 	GS.toggle_poi(GS.route[0].poi)
 	await _ticks(4)
 	_expect(fares.booked == null and GS.pickups.is_empty(), "taking the stop off cancels it")
+	await _start_company()
 	# or choose them on the planner's map
 	await _tap(KEY_TAB)
 	var pick: Fares.Waiting = fares.people[0]
@@ -1087,7 +1176,7 @@ func _ui() -> void:
 	await _frames(120)
 	_expect(GS.money > had and not GS.cargo.has(p), "stopping in the ring delivers and pays")
 	await _snap("paid")
-	GS.up.phone = 3
+	GS.up.phone = 2
 	await _tap(KEY_TAB)
 	_expect(P.visible, "Tab opens the planner")
 	await _snap("planner_road")
@@ -1678,6 +1767,17 @@ func _lamps() -> void:
 	_expect(game.city.lamps.size() > 0 and wrong == 0, "every traffic light shows its own signal (%d wrong)" % wrong)
 
 func _fields() -> void:
+	var odd := 0
+	var sum := 0.0
+	for f: PackedVector2Array in game.city.fields:
+		sum += FarBank.area(f)
+		var turns := 0
+		for i in f.size():
+			turns += int(signf((f[i] - f[i - 1]).cross(f[(i + 1) % f.size()] - f[i])))
+		if f.size() > FarBank.CORNERS or absi(turns) != f.size() or FarBank.area(f) < FarBank.FIELD_LEAST or FarBank.breadth(f) < FarBank.FIELD_WIDTH:
+			odd += 1
+	print("%d rice fields, %d square metres each" % [game.city.fields.size(), sum / game.city.fields.size()])
+	_expect(game.city.fields.size() > 25 and odd == 0, "fields are large and plain (%d of %d are not)" % [odd, game.city.fields.size()])
 	var stray := 0
 	var total := 0
 	for mi: MultiMeshInstance3D in game.city._b.rice.nodes:

@@ -34,7 +34,7 @@ func _ready() -> void:
 	for t in Fares.TEMPERS.values():
 		ok(Chatter.TALK.has(t.tag), "lines for " + t.tag)
 	print("nodes %d edges %d signals %d addresses %d solids %d" % [g.nodes.size(), g.edges.size(), g.signals.size(), city.addresses.size(), city.solid.c.size()])
-	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size(), "all lots placed: %d" % city.pois.size())
+	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size() + Company.OFFICES.size(), "all lots placed: %d" % city.pois.size())
 	_junctions(city.graph)
 	var flats := CityData.BUILDINGS.filter(func(b): return b.kind == "tap_the")
 	ok(flats.size() == TapThe.ESTATES.size() and city.left_out.buildings.is_empty(), "%d housing blocks stand" % flats.size())
@@ -66,6 +66,7 @@ func _ready() -> void:
 	ok(g.islands.is_empty() and city.left_out.buildings.is_empty(), "nothing is left off the built-in map")
 	_heights(g, city)
 	_far_bank(g, city)
+	_edges(g, city)
 	_dead_ends(g, city)
 	_ba_dinh(g, city)
 	_editing()
@@ -224,6 +225,35 @@ func _ready() -> void:
 		ok(hidden == 0, "%s is in view when ridden (%d)" % [e.name, hidden])
 	city.open_roads(PackedInt32Array(), true)
 	ok(city._shown.is_empty(), "houses rise again behind you")
+	# landmarks sink for the roads behind them, and flyovers for whoever is underneath
+	var towers := 0
+	for it in CityData.BUILDINGS:
+		if not it.kind in ["glass_tower", "twin_towers"]:
+			continue
+		var at := Vector2(it.at[0], it.at[1])
+		var id := -1
+		for i in city._sights.size():
+			if city._sights[i][0].distance_to(at) < 0.1:
+				id = CityBuilder.SIGHTS + i
+		for road in city._view:
+			if city._view[road].any(func(h): return h[0] == id):
+				towers += 1
+				city.open_roads(PackedInt32Array([road]), true)
+				ok(city.height_shown(id) < city._of(id)[4] * 0.5, "%s sinks for %s" % [it.kind, g.edges[road].name])
+				city.open_roads(PackedInt32Array(), true)
+				ok(city.height_shown(id) == city._of(id)[4], "and stands up again")
+				break
+	ok(towers >= 2, "%d towers can sink" % towers)
+	for o in city.overhead:
+		var under := o.a + o.dir * o.length * 0.5
+		if o.edge != null and o.edge.bridge:
+			under = o.a + o.dir * 40.0
+		var spot := under - toward * 3.0
+		ok(city.covered(spot, 0.0, toward, rise), "a deck hides the rider below")
+		if o.edge != null:
+			ok(not city.covered(under, o.edge.lift(o.length * 0.5), toward, rise, o.edge.id), "but not whoever rides on it")
+		for road in city._view:
+			ok(not city._view[road].any(func(h): return h[0] == o.id), "and never sinks for a road")
 	city.cut_for_view(Vector2.ZERO)
 	ok(city._shown.is_empty(), "and all are whole in the chase view")
 	# food: every seller has a price, and each perk does what the prompt says
@@ -288,6 +318,32 @@ func _ready() -> void:
 	ok(seen_sky.size() == Weather.KINDS.size(), "every kind of weather turns up: %s" % [seen_sky.keys()])
 	ok(worst > 0.85 and wet_days >= 15 and wet_days <= 40, "%d of 60 days flood, the worst to %.2f" % [wet_days, worst])
 	print("flood days %d of 60, worst %.2f" % [wet_days, worst])
+	var wet_nights := 0
+	var bad_nights := 0
+	for d in range(1, 101):
+		GS.weather.roll(d)
+		var hardest := 0.0
+		for m in range(1170, 1800, 10):
+			hardest = maxf(hardest, GS.weather.rain(m))
+		wet_nights += int(hardest > 0.1)
+		bad_nights += int(hardest > 0.85)
+		var starts: Array = GS.weather.plan.map(func(q): return q[0])
+		var sorted_ := starts.duplicate()
+		sorted_.sort()
+		if starts != sorted_ or GS.weather.rain(1799.0) > 0.0:
+			ok(false, "day %d keeps its order and is dry by dawn: %s" % [d, GS.weather.plan])
+	ok(wet_nights >= 25 and wet_nights <= 55 and bad_nights >= 6, "%d of 100 nights are wet, %d of them stormy" % [wet_nights, bad_nights])
+	print("wet nights %d of 100, stormy %d" % [wet_nights, bad_nights])
+	GS.weather.force("sunny", 0.0)
+	GS.weather.carry_on("cloudy", 360.0, 0.6)
+	ok(GS.weather.water(360.0) > 0.3 and GS.weather.water(700.0) == 0.0, "water left by the night drains in the morning")
+	for d in range(1, 40): # the forecast at the start of the day
+		GS.weather.roll(d)
+		var whole := GS.weather.blocks(420.0, GS.DAWN)
+		var wet_told := whole.any(func(o): return o[2] in ["drizzle", "rain", "storm", "typhoon"])
+		if whole.size() != 6 or whole[0][0] != 420.0 or whole[0][1] != 660.0 or whole[-1][1] != GS.DAWN or wet_told != GS.weather.plan.any(func(q): return Weather.KINDS[q[1]].rain > 0.0) or whole.any(func(o): return Skies.tex(o[2]).get_width() != 40):
+			ok(false, "forecast for day %d: %s" % [d, whole])
+	ok(GS.weather.blocks(1080.0, GS.DAWN).size() == 3, "a shorter forecast for those who start in the evening")
 	GS.weather.roll(1)
 	ok(GS.weather.flood_from(420.0) < 0.0, "the first day stays above water")
 	var low := 0
@@ -445,9 +501,9 @@ func _ready() -> void:
 	GS.reset()
 	ok(GS.load_game() and [GS.money, GS.day, GS.up] == snap.slice(0, 3) and GS.bike == snap[3] and GS.owned.has_all(snap[4].keys()) and GS.owned[GS.bike].lv == snap[4][GS.bike].lv, "save round trip")
 	var old := FileAccess.open(GS.save_path, FileAccess.WRITE) # a save from before the bikes
-	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{"hands":2,"engine":2,"box":1},"fuel":0.7,"condition":0.8,"won":false}')
+	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{"hands":2,"engine":2,"box":1,"phone":3},"fuel":0.7,"condition":0.8,"won":false}')
 	old.close()
-	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 and GS.up.hands == 2 and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
+	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 + 600 and GS.up.hands == 2 and GS.up.phone == 2 and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(GS.save_path))
 	print("%d checks, %d failed" % [checks, fails])
 	get_tree().quit(1 if fails else 0)
@@ -561,6 +617,100 @@ func _homes() -> void:
 	GS.start_day()
 	ok(GS.energy == 1.0, "and a night in bed puts it right")
 
+## Registering, setting up, a working day, the bills, going broke and saving.
+func _company() -> void:
+	GS.reset()
+	GS.start_day()
+	var c := GS.company
+	ok(not c.register("X", Color.RED) and not c.registered, "no money, no company")
+	GS.money = 20000
+	ok(not c.take_office("of_giangvo") and not c.add_bike("song110", false), "nothing before you register")
+	ok(c.register("Rồng Vàng", Color.RED) and GS.money == 20000 - Company.FEE, "registered")
+	ok(not c.hire(c.applicants[0]) and not c.add_depot("ga"), "an office comes first")
+	for o in Company.OFFICES:
+		ok(not GS.poi(o.id).is_empty() and Vector2(o.at[0], o.at[1]).distance_to(GS.poi(o.id).stop) < 60.0, "%s stands where it should" % o.name)
+	ok(c.take_office("of_giangvo") and c.desks() == 4, "rented an office")
+	ok(c.hire(c.applicants[0]) and c.idle(c.staff[0]) == "no warehouse", "a rider without a warehouse waits")
+	ok(c.add_depot("giangvo") and c.staff[0].depot == "giangvo" and c.idle(c.staff[0]) == "no bike", "and without a bike")
+	ok(c.add_bike("song110", true) and c.at_work() == 1, "now they can work")
+	while c.applicants.size() > 0:
+		c.hire(c.applicants[0])
+	ok(c.staff.size() == 4 and c.riders().all(func(r): return r.depot != ""), "a full office")
+	c.applicants.append(c._person("rider", "Extra"))
+	ok(not c.hire(c.applicants[0]), "no desk, no job")
+	c.add_bike("dien", false)
+	c.add_bike("trau150", false)
+	ok(c.at_work() == 3 and c.bike_of(c.staff[0]) == "trau150", "the best bike goes to whoever came first")
+	var purse := GS.money
+	GS.advance(400.0)
+	ok(c.till > 0 and GS.money == purse and c.riders().any(func(r): return not r.trip.is_empty()), "money in the till: %d" % c.till)
+	GS.go_home()
+	GS.close_day()
+	ok(c.drops > 0 or c.last != 0, "the day is played to its end while you sleep")
+	ok(GS.day_log.company == c.last and GS.money == purse + c.last - GS.day_log.rent and c.till == 0, "and you get the rest: %d" % c.last)
+	var want := [c.name, c.hq, c.staff.size(), c.fleet.size(), c.depots.size(), c.last, c.staff[1].name, c.staff[1].wage]
+	GS.save_game()
+	GS.reset()
+	ok(not GS.company.registered and GS.load_game(), "saved")
+	c = GS.company
+	ok([c.name, c.hq, c.staff.size(), c.fleet.size(), c.depots.size(), c.last, c.staff[1].name, c.staff[1].wage] == want, "the company is all there again")
+	# the same day, played minute by minute or in one go
+	var sums := []
+	for how in 2:
+		GS.load_game()
+		GS.start_day()
+		GS.company.rng.seed = 5
+		for i in (780 if how == 0 else 1):
+			GS.advance(1.0 if how == 0 else 780.0)
+		sums.append(GS.company.drops)
+	ok(absi(sums[0] - sums[1]) <= sums[0] * 0.35, "riding or sleeping makes little odds: %s" % [sums])
+	# broke: things are lost, but no debt
+	c = GS.company
+	for r in c.riders():
+		r.off = true
+		r.trip = {}
+	c.till = 0
+	c.spent = 0
+	GS.money = 0
+	c.worked = Company.CLOSE
+	c.settle(GS.day + 1)
+	ok(GS.money == 0 and c.staff.is_empty() and c.hq == "" and c.count("song110", true) == 1, "broke: only what you own is left")
+	# what a company earns, small and large
+	for plan in [["of_giangvo", ["giangvo"], 3], ["of_longbien", ["battrang", "longbien"], 6], ["of_haiba", ["giangvo", "langha", "badinh", "chohom"], 12]]:
+		GS.reset()
+		GS.start_day()
+		GS.money = 90000
+		c = GS.company
+		c.found("X", Color.RED)
+		c.take_office(plan[0])
+		for d in plan[1]:
+			c.add_depot(d)
+		var spare := 0
+		for i in plan[2]:
+			c.add_bike("song110", false)
+			c.hire(c._person("rider", "R%d" % i))
+		GS.go_home()
+		GS.close_day()
+		var sum := 0
+		for i in 10:
+			GS.start_day()
+			GS.go_home()
+			GS.close_day()
+			sum += c.last
+		print("company with %d riders at %s: %d a day, bills %d, commute %s" % [plan[2], plan[0], sum / 10, c.daily(), c.depots.keys().map(func(d): return roundi(c.commute(d)))])
+		ok(sum > 0 and c.staff.size() == plan[2], "it pays")
+	ok(GS.won, "twelve riders make you the biggest")
+	# a save from when a company was only a button
+	GS.reset()
+	GS.won = true
+	GS.save_game()
+	var old: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GS.save_path))
+	old.erase("company")
+	var f := FileAccess.open(GS.save_path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(old))
+	f.close()
+	ok(GS.load_game() and GS.company.registered and GS.money == 80 + 4500, "whoever bought the old one has it, and the difference")
+
 ## The dyke is up, the rest is flat, and the flyovers can be ridden over and under.
 func _heights(g: RoadGraph, city: CityBuilder) -> void:
 	ok(is_equal_approx(Terrain.h(Vector2(245, 60)), Terrain.TALL), "the dyke road is raised")
@@ -613,6 +763,51 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 		over += int(g.path_to(g.explore(ends[0], 600.0), ends[1]).edges.has(e.id))
 	ok(over == g.decks.size(), "routes use the flyovers: %d" % over)
 
+## The airport can be reached by both its bridges, and the ways out of town are shut.
+func _edges(g: RoadGraph, city: CityBuilder) -> void:
+	var doors := city.addresses.filter(func(a): return a.label.contains("Nội Bài"))
+	var bends := CityData.shoreline(CityData.FAR)
+	var sharp := 0.0
+	for line in [bends, CityData.shoreline(CityData.FAR_NORTH)]:
+		for i in range(1, line.size() - 1):
+			sharp = maxf(sharp, absf((line[i] - line[i - 1]).angle_to(line[i + 1] - line[i])))
+	ok(sharp < 0.5, "the river has no corners (%.2f)" % sharp)
+	for h in city._houses:
+		if h[0].x > FarBank.EDGE:
+			ok(FarBank.dry(h[0]), "a house on dry land at %s" % h[0])
+	for z in range(-330, 370, 5): # riding west from the villages ends at the wall, or on a bridge
+		var bank := Vector2(FarBank.shore(z), z)
+		if not g.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(bank, e.pa, e.pb).distance_to(bank) < 12.0):
+			ok(city.solid.ray(bank + Vector2(6, 0), bank - Vector2(3, 0), 0.0) < 1.0, "a wall along the water at %d" % z)
+	ok(doors.size() == 4, "%d addresses at the airport" % doors.size())
+	for from in ["longbien", "battrang"]:
+		var x := g.explore({"edge": GS.poi(from).edge, "s": GS.poi(from).s}, 600.0)
+		for a in doors:
+			ok(g.time_to(x, a) < 400.0, "%s from %s" % [a.label, from])
+	for name in ["Cầu Nhật Tân", "Cầu Đông Trù"]:
+		var bridge := g.decks.filter(func(e): return e.name == name)
+		ok(bridge.size() == 1, name + " stands")
+		ok(city.solid.ray(g.nodes[bridge[0].b] + bridge[0].dir * 0.5, g.nodes[bridge[0].b] + bridge[0].dir * 9.0, 0.0) >= 1.0, name + " is open at its far end")
+	ok(city.exits.size() == Outskirts.EXITS.size(), "%d closed roads" % city.exits.size())
+	for e: Outskirts.Exit in city.exits:
+		for side: float in [-0.95, -0.5, 0.0, 0.5, 0.95]:
+			var p := e.at + e.dir.orthogonal() * side * (e.half + e.walk)
+			ok(city.solid.ray(p - e.dir * 1.0, p + e.dir * 3.0, 0.0) < 1.0, "the road to %s is shut" % e.to)
+		ok(city.addresses.all(func(a): return (a.stop - e.at).dot(e.dir) < 0.0 or absf((a.stop - e.at).dot(e.dir.orthogonal())) > e.half or a.stop.distance_to(e.at) > 40.0), "nobody lives behind it")
+	var old := CityData.built_in() # a map saved before there was an airport
+	old.version = 1
+	old.roads = CityData.BASE_ROADS.duplicate(true)
+	var f := FileAccess.open("user://old_map.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(old))
+	f.close()
+	var m := CityData.read("user://old_map.json")
+	ok(m.roads.size() == CityData.BASE_ROADS.size() + CityData.NEW_ROADS.size(), "older maps get the airport roads")
+	f = FileAccess.open("user://old_map.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(m))
+	f.close()
+	ok(CityData.read("user://old_map.json").roads.size() == m.roads.size(), "once only")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://old_map.json"))
+
 ## Everything beyond the river can be reached, over either bridge.
 func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
 	var homes := city.addresses.filter(func(a): return a.district == FarBank.DISTRICT)
@@ -626,7 +821,7 @@ func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
 		for ei in path.edges:
 			if g.edges[ei].bridge:
 				used[ei] = true
-		ok(g.time_to(x, a) < 400.0 and a.stop.x > FarBank.shore(a.stop.y) + 3.0, "%s can be reached" % a.label)
+		ok(g.time_to(x, a) < 400.0 and FarBank.dry(a.stop, 3.0), "%s can be reached" % a.label)
 	ok(used.size() >= 1, "over a bridge")
 	for e in g.decks:
 		if e.bridge:
@@ -875,6 +1070,7 @@ func _calendar() -> void:
 	GS.close_day()
 	ok(GS.day == 2 and absf(GS.minute + GS.SLEEP - GS.wake) < 3.0 and GS.energy == 1.0, "home in the morning: up again the same day, rested")
 	_homes()
+	_company()
 	GS.reset()
 	GS.day = 2
 	GS.friends["Tuấn"] = true

@@ -75,16 +75,23 @@ const KINDS := {
 	"tai_chi": {"name": "Tai chi group", "group": "Street life", "life": true, "plots": [[0, 0, 3.4, 3.4]]},
 	"chess": {"name": "Cờ tướng players", "group": "Street life", "life": true, "plots": [[0, 0, 1.4, 1.3]]},
 	"gym": {"name": "Outdoor gym", "group": "Street life", "life": true, "plots": [[0, 0, 3.3, 1.2]]},
-	"tra_da": {"name": "Trà đá stall", "group": "Street life", "stall": true, "plots": [[0, 0, 1.25, 0.8]]},
-	"cafe": {"name": "Street café", "group": "Street life", "stall": true, "plots": [[0, 0, 2.3, 0.8]]},
-	"pho": {"name": "Phở kitchen", "group": "Street life", "stall": true, "plots": [[0, 0, 2.1, 0.8]]},
-	"banh_mi_stand": {"name": "Bánh mì stand", "group": "Street life", "stall": true, "plots": [[0, 0, 1.35, 0.8]]},
-	"xang_le": {"name": "Petrol seller", "group": "Street life", "stall": true, "plots": [[0, 0, 1.1, 0.7]]},
-	"sua_xe": {"name": "Repair stand", "group": "Street life", "stall": true, "plots": [[0, 0, 1.5, 0.8]]},
-	"fruit_cart": {"name": "Fruit cart", "group": "Street life", "stall": true, "plots": [[0, 0, 0.85, 0.5]]},
-	"balloons": {"name": "Balloon seller", "group": "Street life", "stall": true, "plots": [[0, 0, 0.25, 0.25]]},
+	"tra_da": {"name": "Trà đá stall", "group": "Stalls", "stall": true, "plots": [[0, 0, 1.25, 0.8]]},
+	"cafe": {"name": "Street café", "group": "Stalls", "stall": true, "plots": [[0, 0, 2.3, 0.8]]},
+	"pho": {"name": "Phở kitchen", "group": "Stalls", "stall": true, "plots": [[0, 0, 2.1, 0.8]]},
+	"banh_mi_stand": {"name": "Bánh mì stand", "group": "Stalls", "stall": true, "plots": [[0, 0, 1.35, 0.8]]},
+	"xang_le": {"name": "Petrol seller", "group": "Stalls", "stall": true, "plots": [[0, 0, 1.1, 0.7]]},
+	"sua_xe": {"name": "Repair stand", "group": "Stalls", "stall": true, "plots": [[0, 0, 1.5, 0.8]]},
+	"fruit_cart": {"name": "Fruit cart", "group": "Stalls", "stall": true, "plots": [[0, 0, 0.85, 0.5]]},
+	"balloons": {"name": "Balloon seller", "group": "Stalls", "stall": true, "plots": [[0, 0, 0.25, 0.25]]},
+	"bench": {"name": "Bench", "group": "Objects", "small": true, "plots": [[0, 0, 0.9, 0.3]]},
+	"parked": {"name": "Parked motorbikes", "group": "Objects", "small": true, "plots": [[0, 0, 1.6, 1.0]]},
+	"lamp_post": {"name": "Lamp post", "group": "Objects", "small": true, "plots": [[0, 0, 0.3, 0.3]]},
+	"flag_pole": {"name": "Flag pole", "group": "Objects", "small": true, "plots": [[0, 0, 0.3, 0.3]]},
+	"planter": {"name": "Flower planter", "group": "Objects", "small": true, "plots": [[0, 0, 0.9, 0.4]]},
+	"wall": {"name": "Garden wall", "group": "Objects", "small": true, "plots": [[0, 0, 3.0, 0.15]]},
+	"billboard": {"name": "Billboard", "group": "Objects", "small": true, "plots": [[0, 0, 2.6, 0.3]]},
 }
-const GROUPS := ["Houses", "Ba Đình", "Sights", "Temples", "Parks", "Street life"]
+const GROUPS := ["Houses", "Ba Đình", "Sights", "Temples", "Parks", "Street life", "Stalls", "Objects"]
 
 ## The ground a building takes, as [centre, direction of its width, half size].
 static func plot(it: Dictionary, foot := false) -> Array:
@@ -126,6 +133,8 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 	elif not k.get("water", false):
 		for p in k.plots:
 			b._reserved.add(Vector2(p[0], p[1]), Vector2.RIGHT, Vector2(p[2], p[3]))
+	var boxes := b.solid.c.size()
+	var sight := b.begin_sight(at, CityBuilder.Batch.level) if not k.has("area") and not it.kind in ["tree", "flame_tree", "willow"] else -1
 	match it.kind:
 		"garden", "plaza": BaDinh.patch(b, Vector2(it.get("w", k.w), it.get("d", k.d)) * 0.5, it.kind == "garden")
 		"cathedral": b._cathedral(o)
@@ -157,8 +166,50 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		"tree": _tree(b, o)
 		"flame_tree": b.plant(o, 1.1, Color("d8432e"))
 		"willow": b.willow(o)
-		_: BaDinh.raise(b, it.kind)
+		_:
+			if k.has("small"):
+				_object(b, it.kind)
+			else:
+				BaDinh.raise(b, it.kind)
+	b.end_sight()
+	if sight >= 0:
+		for i in range(boxes, b.solid.c.size()):
+			b._sight_of[i] = sight
 	b.clear_frame()
+
+## Street furniture that can be put anywhere.
+static func _object(b: CityBuilder, kind: String) -> void:
+	var o := Vector2.ZERO
+	var iron := Color("4a5054")
+	match kind:
+		"bench": b.bench(o, D)
+		"parked":
+			for i in 4:
+				b._b.parked.add(Transform3D(Basis(Vector3.UP, b.rng.randf_range(-0.12, 0.12)), Vector3(-1.2 + i * 0.8, 0, 0)), Color(b._pick(CityBuilder.BIKE_PAINT), b.rng.randf()))
+			_solid(b, o, Vector2(1.5, 0.8), 1.1)
+		"lamp_post":
+			b.landmark(o, 3.2, Vector3(0.16, 6.4, 0.16), D, iron)
+			b.landmark(Vector2(0, 0.8), 6.4, Vector3(0.12, 0.1, 1.7), D, iron)
+			b.landmark(Vector2(0, 1.5), 6.3, Vector3(0.3, 0.12, 0.6), D, Color("ffe2a0"), 1.2)
+			_solid(b, o, Vector2(0.15, 0.15), 6.0)
+		"flag_pole":
+			_flag(b, o, 0.0)
+			_solid(b, o, Vector2(0.15, 0.15), 6.0)
+		"planter":
+			b.landmark(o, 0.3, Vector3(1.8, 0.6, 0.8), D, STONE)
+			for i in 4:
+				_round(b, "dome", Vector2(-0.6 + i * 0.4, 0), 0.7, Vector3(0.5, 0.5, 0.6), b._pick(["d8432e", "e8b83a", "e58fb0", "5f8f42"]))
+			_solid(b, o, Vector2(0.9, 0.4), 0.8)
+		"wall":
+			b.landmark(o, 0.9, Vector3(6.0, 1.8, 0.22), D, Color("d9b968"))
+			b.landmark(o, 1.85, Vector3(6.1, 0.12, 0.36), D, Color("9c5236"))
+			_solid(b, o, Vector2(3.0, 0.15), 1.8)
+		"billboard":
+			for x: float in [-2.0, 2.0]:
+				b.landmark(Vector2(x, 0), 2.0, Vector3(0.18, 4.0, 0.18), D, iron)
+				_solid(b, Vector2(x, 0), Vector2(0.15, 0.15), 4.0)
+			b.landmark(o, 5.0, Vector3(5.2, 2.6, 0.2), D, iron)
+			b._sign(CityData.SHOP_SIGNS[b.rng.randi() % CityData.SHOP_SIGNS.size()], Vector2(0, 0.13), 5.0, 5.0, 2.4, D)
 
 ## What belongs to the shores, the river and the metro rather than to a plot.
 static func scenery(b: CityBuilder) -> void:
@@ -175,7 +226,6 @@ static func scenery(b: CityBuilder) -> void:
 				if i % 3 == 0:
 					_round(b, "dome", p, 0.6, Vector3(0.8, 0.9, 0.8), Color("f08ab0"), 0.1)
 	_rail_bridge(b)
-	_cable_bridge(b)
 	_viaduct(b)
 
 # ---------------------------------------------------------------- helpers
@@ -492,7 +542,7 @@ static func _tay_ho(b: CityBuilder, h: Vector2) -> void:
 # ---------------------------------------------------------------- bridges and the metro
 static func _rail_bridge(b: CityBuilder) -> void:
 	var steel := Color("6e5a4e") # carries Train street over the river
-	for i in 16:
+	for i in 13:
 		var z := -508.0 - i * 20.0
 		var x := -82.0
 		b.landmark(Vector2(x, z), 0.1, Vector3(6, 0.5, 20), D, steel)
@@ -500,23 +550,6 @@ static func _rail_bridge(b: CityBuilder) -> void:
 			b.landmark(Vector2(x + s * 3.2, z), 5.0, Vector3(0.4, 0.5, 20), D, steel)
 			b.landmark(Vector2(x + s * 3.2, z - 10), 2.6, Vector3(0.4, 5.2, 0.4), D, steel)
 			b._b.far.add(Transform3D(Basis(Vector3.RIGHT, 0.46 if i % 2 else -0.46).scaled_local(Vector3(0.3, 0.3, 11.0)), Vector3(x + s * 3.2, 2.6, z)), Color(steel.r, steel.g, steel.b, 0))
-
-static func _cable_bridge(b: CityBuilder) -> void:
-	var c := Vector2(-385, -600) # Nhật Tân bridge, five towers for five city gates
-	var white := Color("e4e2da")
-	b.landmark(c + Vector2(0, -230), 12.0, Vector3(14, 1.2, 480), D, Color("8d9299"))
-	for t in 5:
-		var z := -40.0 - t * 95.0
-		var p := c + Vector2(0, z)
-		for s in [-1.0, 1.0]:
-			b._b.far.add(Transform3D(Basis(Vector3.BACK, s * 0.2).scaled_local(Vector3(2.0, 44.0, 2.4)), Vector3(p.x + s * 4.6, 32.0, p.y)), Color(white.r, white.g, white.b, 0.12))
-			b.landmark(p + Vector2(s * 6.0, 0), 5.5, Vector3(3.0, 12, 4.0), D, white.darkened(0.1))
-			for k in 5:
-				for e in [-1.0, 1.0]:
-					var a := Vector3(p.x + s * 1.2, 50.0 - k * 3.0, p.y)
-					var q := Vector3(p.x + s * 6.6, 12.8, p.y + e * (42.0 - k * 7.5))
-					var d := q - a
-					b._b.far.add(Transform3D(Basis.looking_at(d.normalized(), Vector3.UP).scaled_local(Vector3(0.22, 0.22, d.length())), (a + q) * 0.5), Color(0.93, 0.80, 0.42, 0.25))
 
 const METRO_Y := 9.0
 
@@ -550,6 +583,9 @@ static func _viaduct(b: CityBuilder) -> void:
 			b.landmark((w0 + w1) * 0.5 + side * s, 0.4, Vector3(0.4, 0.8, w0.distance_to(w1)), d, STONE)
 		b._reserved.add((a + w0 + e + w1) * 0.25, d, Vector2(l * 0.5 + 4.0, 14.5))
 		b.solid.add((w0 + w1) * 0.5, d, Vector2(l * 0.5 + 1.0, 5.4), 1.0)
+		var deck := b.begin_deck(a, d, l, 2.8)
+		deck.bottom = METRO_Y - 1.2
+		deck.top = METRO_Y + 0.9
 		b.landmark((a + e) * 0.5, METRO_Y - 0.6, Vector3(5.4, 1.2, l + 1.0), d, Color("c4c2ba"))
 		for s in [-2.6, 2.6]:
 			b.landmark((a + e) * 0.5 + side * s, METRO_Y + 0.4, Vector3(0.25, 0.9, l + 1.0), d, Color("d8d6cf"))
@@ -567,4 +603,7 @@ static func _viaduct(b: CityBuilder) -> void:
 				for k in [-1.0, 1.0]:
 					b.landmark(m + side * s + d * k * 14.0, 4.2, Vector3(0.9, 8.4, 0.9), d, Color("b5b3ab"))
 			_roof(b, m, METRO_Y + 3.7, 12.0, 1.8, 35.0, d, Color("3f8f6a"))
+			deck.half = 5.0
+			deck.top = METRO_Y + 4.0
+		b.end_sight()
 	b._water(creek.build(), Vector3.ZERO, Color("4a5a48"))

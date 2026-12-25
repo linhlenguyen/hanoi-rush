@@ -60,7 +60,8 @@ static func build(b: CityBuilder, e: RoadGraph.Edge) -> void:
 			k.quad(_v(e.at(s, -w - 0.3), 0.0), _v(e.at(s, w + 0.3), 0.0), _v(e.at(s, w + 0.3), e.lift(s)), _v(e.at(s, -w - 0.3), e.lift(s)), Vector3(out.x, 0, out.y), STONE)
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.build()
-	mi.material_override = Models.prop_material()
+	var deck := b.begin_deck(e.pa, e.dir, e.length, w + 0.3, e)
+	b.sheet(deck, mi)
 	b.add_child(mi)
 	# what a bike down below runs into
 	var s := 3.0
@@ -69,6 +70,7 @@ static func build(b: CityBuilder, e: RoadGraph.Edge) -> void:
 			b.solid.add(e.at(s), e.dir, Vector2(0.5, w + 0.25), 1.5)
 		s += 1.0
 	_pillars(b, e)
+	b.end_sight()
 	for end: float in [1.0, -1.0]:
 		var at := 5.0 if end > 0.0 else e.length - 5.0
 		var p := e.at(at, (w + 0.15) * end)

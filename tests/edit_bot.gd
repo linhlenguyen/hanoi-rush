@@ -3,16 +3,19 @@ extends "res://tests/bot.gd"
 ## The city is rebuilt half way, so the progress lives in static variables.
 
 const TEMP := "user://test_map.json"
+const OWN := "user://test_original.json"
 static var phase := 0
 static var snaps := 0
 static var stop_at := Vector2.ZERO
+static var street := []               ## houses that must not change when the city is built again
 
 func _ready() -> void:
 	shots = opt("shots", "")
 	GS.saving = false
 	CityData.file = TEMP
+	CityData.original = OWN
 	_shot_n = snaps
-	[_first, _second, _third][phase].call_deferred()
+	[_city, _rebuilt, _second, _third][phase].call_deferred()
 
 func _process(_dt: float) -> void:
 	pass
@@ -46,11 +49,247 @@ func _combo(code: Key) -> void:
 		Input.parse_input_event(e)
 		await _frames(2)
 
-func _first() -> void:
+## Where a thing shows in the 3D view, half way up.
+func _on(p: Vector2, y := 0.0) -> Vector2:
+	return game.editor.map3.lift(p, y)
+
+func _drawn(h: int) -> bool: # whether a house is in the city right now
+	return not game.city._away.has(h)
+
+func _city() -> void:
 	await _frames(20)
 	await _press(game.menus, "Map editor")
 	var ed: MapEditor = game.editor
-	_expect(ed.visible and game.state == game.EDIT, "the title screen opens the map editor")
+	var city: CityBuilder = game.city
+	_expect(ed.visible and game.view.visible and not MapEditor.flat, "the editor opens in the real city")
+	await _snap("city")
+	var was := _on(Vector2(40, -150))
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 3)
+	_expect(ed.map.zoom > 7.0, "the wheel zooms in (%.1f)" % ed.map.zoom)
+	var spun: float = ed.map3.yaw
+	await _press(ed, ">")
+	_expect(absf(wrapf(ed.map3.yaw - spun, -PI, PI) - PI / 4) < 0.01 and was != _on(Vector2(40, -150)), "the view turns")
+	await _press(ed, "<")
+	# pointer and picture agree
+	var off := 0.0
+	for p in [Vector2(-300, 40), Vector2(60, -160), Vector2(215, -100), Vector2(560, 60)]:
+		await _look(p, 9.0)
+		for d in [Vector2(-12, 5), Vector2(9, 9)]:
+			off = maxf(off, ed.map3.to_world(ed.map3.to_map(p + d)).distance_to(p + d))
+			var at: Vector2 = game.cam.unproject_position(CityBuilder.v3(p + d, Terrain.h(p + d))) * game.view.scale
+			off = maxf(off, at.distance_to(ed.map3.to_map(p + d)))
+	_expect(off < 1.0, "a spot on screen is that spot in the city (%.2f off)" % off)
+	# an ordinary house: replace, take back, move, remove
+	var home := -1
+	for i in city._houses.size():
+		var h: Array = city._houses[i]
+		if h.size() > 6 and h[6] == 0 and not h[9] and h[4] > 12.0 and h[0].distance_to(Vector2(-250, 130)) < 160.0 and not city.lot_houses.keys().any(func(l): return city._houses[l][0].distance_to(h[0]) < 45.0): # a depot in the way would move
+			await _look(h[0], 12.0)
+			ed.mouse = _on(h[0], h[4] * 0.9)
+			if ed.pointed() == ["house", i]:
+				home = i
+				break
+	_expect(home >= 0, "ordinary houses can be pointed at")
+	var h: Array = city._houses[home]
+	await _mouse(_on(h[0], h[4] * 0.9), true, true)
+	_expect(ed.sel == ["house", home], "clicking a house picks it")
+	await _snap("city_house")
+	var things := CityData.BUILDINGS.size()
+	await _press(ed, "Replace...  [R]")
+	ed._choose_kind("villa")
+	await _frames(3)
+	_expect(CityData.BUILDINGS.size() == things + 1 and CityData.BUILDINGS[-1].kind == "villa" and not _drawn(home), "a villa takes its place")
+	_expect(ed._models.size() == 1, "and stands in the city at once")
+	await _snap("city_villa")
+	ed._choose_kind("glass_tower")
+	await _frames(3)
+	_expect(CityData.BUILDINGS.size() == things + 1 and CityData.BUILDINGS[-1].kind == "glass_tower", "another kind can be tried in the same place")
+	await _snap("city_tower")
+	await _combo(KEY_Z)
+	await _combo(KEY_Z)
+	await _frames(3)
+	_expect(CityData.BUILDINGS.size() == things and _drawn(home) and ed._models.is_empty(), "undo brings the house back")
+	await _mouse(_on(h[0], h[4] * 0.9), true, true)
+	await _mouse(_on(h[0], h[4] * 0.9), true)
+	await _mouse(_on(h[0], h[4] * 0.9) + Vector2(60, 40), false)
+	await _mouse(_on(h[0], h[4] * 0.9) + Vector2(60, 40), false, true)
+	await _frames(3)
+	_expect(CityData.BUILDINGS.size() == things + 1 and MapEditor.at_of(CityData.BUILDINGS[-1]).distance_to(h[0]) > 4.0 and not _drawn(home), "a house can be dragged elsewhere")
+	_expect(CityData.BUILDINGS[-1].kind == "tube" and int(CityData.BUILDINGS[-1].floors) == h[7], "and stays the house it was")
+	await _snap("city_moved")
+	await _combo(KEY_Z)
+	await _frames(3)
+	await _mouse(_on(h[0], h[4] * 0.9), true, true)
+	await _tap(KEY_DELETE)
+	await _frames(3)
+	_expect(CityData.CLEARED.size() == 1 and not _drawn(home), "Del takes a house away")
+	# put something down: the houses in the way go
+	await _press(ed, "Build")
+	await _press(ed, "Objects")
+	ed._choose_kind("office")
+	var spot: Vector2 = h[0] + h[1].orthogonal() * 9.0
+	await _mouse(_on(spot))
+	await _snap("city_ghost")
+	await _mouse(_on(spot), true, true)
+	await _press(ed, "Select")
+	await _frames(3)
+	_expect(city._away.size() > 1, "a new office pushes %d houses aside" % (city._away.size() - 1))
+	await _snap("city_office")
+	# a sight moves
+	var temple := -1
+	for i in CityData.BUILDINGS.size():
+		if CityData.BUILDINGS[i].kind == "flag_tower":
+			temple = i
+	var t := MapEditor.at_of(CityData.BUILDINGS[temple])
+	await _look(t, 9.0)
+	await _mouse(_on(t, 4.0), true, true)
+	_expect(ed.sel == ["buildings", temple], "clicking a sight picks it (%s)" % [ed.sel])
+	await _snap("city_sight")
+	# a street, shown at once and built on demand
+	await _look(Vector2(-581, -210), 7.0)
+	await _press(ed, "Road")
+	await _press(ed, "Street")
+	for p in [Vector2(-581, -174), Vector2(-577, -210), Vector2(-581, -245)]:
+		await _mouse(_on(p), true, true)
+	await _snap("city_road")
+	await _tap(KEY_ENTER)
+	await _frames(3)
+	_expect(ed._pending and ed._ribbons.visible and ed.troubles.is_empty(), "a new street shows and asks for building")
+	await _snap("city_street")
+	# land: one piece by its corners, one drawn by hand
+	await _look(Vector2(100, 300), 7.0)
+	await _press(ed, "Land")
+	await _press(ed, "Outline")
+	await _press(ed, "Woodland")
+	for p in [Vector2(70, 270), Vector2(130, 275), Vector2(125, 325), Vector2(72, 330)]:
+		await _mouse(_on(p), true, true)
+	await _snap("city_land_draw")
+	var before: int = city._away.size()
+	await _tap(KEY_ENTER)
+	await _frames(3)
+	_expect(CityData.LANDS.size() == 1 and ed._plots.size() == 1 and city._away.size() > before + 5, "woodland shows at once and %d houses make way" % (city._away.size() - before))
+	await _snap("city_wood")
+	await _press(ed, "Select")
+	await _mouse(_on(Vector2(70, 270)), true, true)
+	if ed.sel != ["lands", 0]:
+		ed.pick("lands", 0)
+	await _press(ed, "Vegetables")
+	await _frames(3)
+	_expect(CityData.LANDS[0][0] == "garden", "its kind can be changed")
+	await _snap("city_garden")
+	await _press(ed, "Paving")
+	await _frames(3)
+	await _snap("city_paving")
+	await _press(ed, "Woodland")
+	var corner: float = CityData.LANDS[0][1][0]
+	await _mouse(_on(Vector2(70, 270)), true)
+	await _mouse(_on(Vector2(62, 270)), false)
+	await _mouse(_on(Vector2(62, 270)), false, true)
+	_expect(absf(CityData.LANDS[0][1][0] - corner + 8.0) < 1.6, "a corner can be dragged")
+	await _look(Vector2(720, 20), 6.0)
+	await _press(ed, "Land")
+	await _press(ed, "Rice field")
+	await _mouse(_on(Vector2(760, 20)), true)
+	for i in range(1, 32):
+		await _mouse(_on(Vector2(720, 20) + Vector2.from_angle(TAU * i / 32.0) * Vector2(40, 30)), false)
+	await _mouse(_on(Vector2(759, 14)), false, true)
+	await _frames(3)
+	_expect(CityData.LANDS.size() == 2 and CityData.LANDS[1][1].size() > 8 and CityData.LANDS[1][1].size() < 50, "holding the button draws a shape by hand (%d corners)" % (CityData.LANDS[-1][1].size() / 2))
+	await _snap("city_rice")
+	await _mouse(_on(Vector2(700, -60)), true, true)
+	await _mouse(_on(Vector2(712, -60)), true, true)
+	await _mouse(_on(Vector2(706, -48)), true, true)
+	await _tap(KEY_ENTER)
+	_expect(ed.message.begins_with("Too small for rice"), "a scrap of rice is refused (%s)" % ed.message)
+	await _combo(KEY_Z)
+	# painting: one sweep over a wide area becomes many fields
+	await _look(Vector2(700, 190), 4.0)
+	await _press(ed, "Large")
+	await _mouse(_on(Vector2(640, 215)), true)
+	for i in 14:
+		await _mouse(_on(Vector2(640 + i * 7, 215 - i * 5)), false)
+	await _snap("city_painting")
+	await _mouse(_on(Vector2(738, 145)), false, true)
+	await _frames(3)
+	var painted := CityData.LANDS.size()
+	_expect(CityData.LANDS[-1][0] == "rice" and ed.message.ends_with("rice fields laid out"), "rice can be painted (%s, %d corners)" % [ed.message, CityData.LANDS[-1][1].size() / 2])
+	await _snap("city_painted")
+	var size := FarBank.area(Lands.shape(CityData.LANDS[-1]))
+	await _mouse(_on(Vector2(700, 215)), true)
+	await _mouse(_on(Vector2(720, 215)), false)
+	await _mouse(_on(Vector2(720, 215)), false, true)
+	await _frames(3)
+	_expect(CityData.LANDS.size() == painted and FarBank.area(Lands.shape(CityData.LANDS[-1])) > size + 100.0, "painting on adds to the same land")
+	await _press(ed, "Rub out")
+	await _mouse(_on(Vector2(690, 180)), true)
+	await _mouse(_on(Vector2(690, 181)), false, true)
+	await _frames(3)
+	_expect(FarBank.area(Lands.shape(CityData.LANDS[-1])) < size, "and it can be rubbed out")
+	await _combo(KEY_Z)
+	await _combo(KEY_Z)
+	await _combo(KEY_Z)
+	_expect(CityData.LANDS.size() == painted - 1, "undo takes the paint back")
+	await _press(ed, "Select")
+	await _look(Vector2(0, 0), 1.0)
+	await _frames(30)
+	var t0 := Time.get_ticks_msec()
+	await _frames(60)
+	print("whole city: %.1f ms a frame" % ((Time.get_ticks_msec() - t0) / 60.0))
+	await _snap("city_whole")
+	await _look(Vector2(500, -232), 8.0)
+	await _snap("city_bridge")
+	await _look(h[0], 12.0)
+	stop_at = h[0]
+	for i in city._houses.size():
+		if _drawn(i) and city._houses[i].size() > 6 and city._houses[i][0].distance_to(stop_at) < 90.0:
+			street.append(str(city._houses[i]))
+	for i in city.lot_houses:
+		if city.lot_houses[i].kind == "garage":
+			var g: Array = city._houses[i]
+			await _look(g[0], 12.0)
+			ed.mouse = _on(g[0], g[4])
+			_expect(ed.pointed() != ["house", i] and city.house_at(g[0]) < 0, "a garage is not an ordinary house")
+			break
+	await _look(h[0], 12.0)
+	phase = 1
+	snaps = _shot_n
+	await _press(ed, "Build the city")
+
+func _rebuilt() -> void:
+	await _frames(30)
+	var ed: MapEditor = game.editor
+	var city: CityBuilder = game.city
+	_expect(ed.visible and game.state == game.EDIT, "building leads back to the editor")
+	_expect(not ed._pending and ed._models.is_empty(), "with nothing left to build")
+	_expect(game.graph.edges.any(func(e): return e.name.begins_with("Phố Mới")), "the new street is real now")
+	_expect(city.house_at(stop_at) < 0, "the house taken away stays away")
+	var now := city._houses.map(func(x): return str(x))
+	var lost := street.filter(func(x): return not now.has(x)).size()
+	_expect(street.size() > 40 and lost == 0, "the other houses are as they were (%d of %d changed)" % [lost, street.size()])
+	_expect(not city.addresses.any(func(a): return a.door.distance_to(stop_at) < 1.0), "nobody orders parcels there")
+	_expect(ed.map3.focus.distance_to(stop_at) < 1.0, "the view is where it was")
+	await _snap("city_rebuilt")
+	_expect(CityData.LANDS.size() == 2 and ed._plots.is_empty() and city.items.filter(func(i): return i.key.begins_with("land ")).size() == 2, "the land is part of the city now")
+	_expect(city.houses_on(Lands.shape(CityData.LANDS[0])).is_empty(), "with no houses left on it")
+	_expect(city.fields.all(func(f): return FarBank._is_field(f) and f.size() <= FarBank.CORNERS), "and every rice field is large and plain")
+	await _look(Vector2(100, 300), 7.0)
+	await _snap("city_wood_built")
+	await _look(Vector2(720, 20), 6.0)
+	await _snap("city_rice_built")
+	ed.pick("lands", 1)
+	await _tap(KEY_DELETE)
+	await _frames(3)
+	_expect(CityData.LANDS.size() == 1 and ed._pending, "land can be taken away again")
+	while not MapEditor.past.is_empty():
+		await _combo(KEY_Z)
+	stop_at = Vector2.ZERO
+	await _press(ed, "Flat map")
+	_expect(MapEditor.flat and not game.view.visible, "the flat map is still there")
+	await _first()
+
+func _first() -> void:
+	var ed: MapEditor = game.editor
+	await _look(Vector2(20, -20), 1.0)
 	_expect(ed.troubles.is_empty(), "the built-in map has no problems")
 	await _snap("editor")
 	await _wheel(MOUSE_BUTTON_WHEEL_UP, 3)
@@ -140,7 +379,7 @@ func _first() -> void:
 	await _press(ed, "Save *")
 	_expect(FileAccess.file_exists(TEMP) and not MapEditor.dirty and not CityData.read(TEMP).is_empty(), "Save writes the map")
 	await _look(Vector2(-577, -222), 5.0)
-	phase = 1
+	phase = 2
 	snaps = _shot_n
 	await _press(ed, "Test ride from here")
 
@@ -156,7 +395,7 @@ func _second() -> void:
 	await _snap("test_ride")
 	await _tap(KEY_ESCAPE)
 	await _snap("test_pause")
-	phase = 2
+	phase = 3
 	await _press(game.menus, "Back to map editor")
 	await _frames(5)
 	var ed: MapEditor = game.editor
@@ -165,6 +404,22 @@ func _second() -> void:
 	await _press(ed, "Original map...")
 	await _press(ed, "Use original")
 	_expect(CityData.ROADS.size() == n - 1 and MapEditor.dirty, "the original map can be restored")
+	# the player's own original
+	await _combo(KEY_Z)
+	await _press(ed, "Make this the original")
+	await _snap("editor_original")
+	_expect(not CityData.has_original(), "nothing is replaced before the answer")
+	await _press(ed, "Make original")
+	_expect(CityData.has_original() and not MapEditor.dirty and CityData.base().roads.size() == n, "the edited map becomes the original")
+	await _press(ed, "Original map...")
+	await _snap("editor_which")
+	await _press(ed, "Built-in city")
+	_expect(CityData.ROADS.size() == n - 1, "the built-in city is still there")
+	await _press(ed, "Original map...")
+	await _press(ed, "My original")
+	_expect(CityData.ROADS.size() == n and CityData.ROADS.any(func(r): return r[0] == "Phan"), "and so is the player's own")
+	await _press(ed, "Original map...")
+	await _press(ed, "Built-in city")
 	await _press(ed, "Exit")
 	_expect(ed.ask == "exit", "leaving asks about unsaved changes")
 	snaps = _shot_n
@@ -182,5 +437,8 @@ func _third() -> void: # reached with or without another rebuild
 	_expect(CityData.ROADS.any(func(r): return r[0] == "Phan"), "Discard goes back to the saved map")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP + ".bak"))
+	for f in [OWN, OWN + ".bak"]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 	print("EDIT DONE")
 	get_tree().quit()

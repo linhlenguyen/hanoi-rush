@@ -10,10 +10,9 @@ uniform float gloss = 0.0;
 uniform bool keep_whole = false;
 uniform float sway = 0.0;       // trees: how far they bend in the wind
 global uniform vec2 wind;       // direction times strength
-const float LEAVES = 2.2;       // branches and wires open only right over the rider
+const float OVERHEAD = 2.2;     // awnings and wires open only right over the rider
 varying vec3 v_col;
 varying float v_glow;
-varying flat float cover;
 
 const vec3 CLOTH[8] = {
 	vec3(0.86, 0.86, 0.82), vec3(0.22, 0.32, 0.52), vec3(0.72, 0.24, 0.24), vec3(0.24, 0.24, 0.27),
@@ -38,17 +37,12 @@ void vertex() {
 		c = INSTANCE_CUSTOM.rgb;
 	}
 	v_col = lin(c);
-	// roofs and big blocks have to be in the way themselves; small parts follow the wall behind them
-	cover = min(length(MODEL_MATRIX[0].xz), length(MODEL_MATRIX[2].xz)) > 2.5 ? hides(MODEL_MATRIX) : iso_open;
 }
 
 void fragment() {
-	// Isometric view: leaves, wires and roofs hanging over the rider turn to mesh.
+	// Isometric view: wires and awnings hanging over the rider turn to mesh.
 	if (!keep_whole && w.y > iso_focus.y + 2.4) {
-		// signs, roofs and balconies go with the wall they hang on
-		float beside = abs(dot(w.xz - iso_focus.xz, normalize(vec2(-iso_dir.z, iso_dir.x))));
-		float open = cover * (1.0 - smoothstep(4.0, 6.5, beside));
-		if (in_bubble(w, FRAGCOORD.xy, -1.5, max(min(LEAVES, iso_bubble), iso_bubble * open), 1.0)) discard;
+		if (in_bubble(w, FRAGCOORD.xy, -1.5, max(min(OVERHEAD, iso_bubble), iso_bubble * iso_open), 1.0)) discard;
 	}
 	ALBEDO = v_col * (1.0 - 0.18 * wetness);
 	ROUGHNESS = 0.9;

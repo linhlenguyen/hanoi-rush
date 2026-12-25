@@ -17,6 +17,8 @@ var _peek := false            ## an alert has brought the folded phone up
 var _alert := ""              ## the one showing now
 var _fold := 0.0              ## the same, eased
 var _mini := Minimap.new()
+var _outlook: Array = []      ## the day's weather, shown for a while as it starts
+var _outlook_t := 0.0
 
 const GLASS := Color(0.06, 0.07, 0.095, 0.86)   ## dark plates over the road
 const PERK_COL := {"full": Color("ff9152"), "awake": Color("7fd6e8")}
@@ -74,9 +76,9 @@ class Minimap extends PixelUI:
 					var q := c + (Vector2(m.position.x, m.position.z) - pl.pos) * k
 					draw_rect(Rect2(q.floor() - Vector2(2, 2), Vector2(4, 4)), Color("ff4a3a"))
 		for p in GS.city.pois:
-			if p.kind == "home" and p.id == GS.home:
+			if p.kind == "home" and p.id == GS.home or not MapView.listed(p):
 				continue
-			_place(c + (p.stop - pl.pos) * k, p.kind, p.kind == "warehouse" and GS.cargo.is_empty(), MapView.POI_COL[p.kind])
+			_place(c + (p.stop - pl.pos) * k, p.kind, p.kind == "warehouse" and GS.cargo.is_empty(), MapView.poi_col(p))
 			if p.kind == "warehouse" and GS.has_job(p.id):
 				Glyphs.put(self, "star", c + (p.stop - pl.pos) * k + Vector2(3, -11))
 		var home := GS.poi(GS.home) # always on the map, at its edge when far off
@@ -133,6 +135,25 @@ func _ready() -> void:
 		_purse = GS.money
 		_change_t = 0.0)
 
+## Puts up the forecast for the day that is starting.
+func show_forecast() -> void:
+	_outlook = GS.weather.blocks(GS.minute, GS.DAWN)
+	_outlook_t = 14.0
+
+## A picture for every four hours with the hours underneath, in the upper right corner.
+func _forecast_card() -> void:
+	if _outlook_t <= 0.0 or game.trouble.warning != "": # a warning needs the same corner
+		return
+	var a := snappedf(clampf(_outlook_t * 2.0, 0.0, 1.0), 0.1)
+	var cell := 50.0
+	var r := Rect2(size.x - 16 - cell * _outlook.size(), 8, cell * _outlook.size() + 8, 58)
+	rbox(r, Color(GLASS, GLASS.a * a), 9)
+	for i in _outlook.size():
+		var o: Array = _outlook[i]
+		var c := r.position.x + 4 + cell * (i + 0.5)
+		draw_texture(Skies.tex(o[2]), Vector2(floorf(c) - 20, 13), Color(1, 1, 1, a))
+		text_mid(Vector2(c, 48), "%02d-%02dh" % [int(o[0] / 60.0) % 24, int(o[1] / 60.0) % 24], Color(TEXT, a))
+
 ## Where the rider's phone sits: the lower right corner, its foot out of sight.
 func phone_rect() -> Rect2:
 	return Rect2(size.x - 160, size.y - lerpf(260.0, 33.0, smoothstep(0.0, 1.0, _fold)), 152, 272)
@@ -175,6 +196,7 @@ func _process(dt: float) -> void:
 	_change_t = maxf(0.0, _change_t - dt)
 	if visible:
 		_radio_t = maxf(0.0, _radio_t - dt)
+		_outlook_t = maxf(0.0, _outlook_t - dt)
 	if visible:
 		var alert := str(game.fares.request.get_instance_id()) if game.fares.request != null else ("help" if not game.mates.status().is_empty() else "")
 		if alert != _alert: # each new one brings the phone up, once
@@ -212,13 +234,15 @@ func _draw() -> void:
 	_home_chip()
 	_police_chip()
 	_radio_chip()
+	_forecast_card()
 	# messages
+	var top := 78.0 if _outlook_t > 0.0 else 60.0
 	for i in toasts.size():
 		var t: Array = toasts[i]
 		var a := snappedf(clampf((3.6 - t[2]) * 2.0, 0.0, 1.0), 0.1)
 		var c: Color = t[1]
 		var w := width(t[0]) + 14
-		var at := Vector2(floorf(size.x * 0.5 - w * 0.5), 60 + i * 18 - minf(t[2] * 20.0, 6.0))
+		var at := Vector2(floorf(size.x * 0.5 - w * 0.5), top + i * 18 - minf(t[2] * 20.0, 6.0))
 		at.x = clampf(at.x, 4.0, maxf(4.0, phone_rect().position.x - w - 4.0) if at.y > phone_rect().position.y - 18.0 else size.x)
 		rbox(Rect2(at.floor(), Vector2(w, 16)), Color(GLASS, GLASS.a * a), 6)
 		text(at + Vector2(7, 1), t[0], Color(c.r, c.g, c.b, a))
