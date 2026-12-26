@@ -53,7 +53,7 @@ void vertex() {
 
 void fragment() {
 	// the foot of the wall stays, so the plan of the block is still visible
-	if (w.y - base > 0.9 && in_bubble(w, FRAGCOORD.xy, 0.5, iso_bubble, iso_open)) discard;
+	if (w.y - base > 0.9 && in_bubble(w, FRAGCOORD.xy, 0.5)) discard;
 	float style = floor(cd.a);
 	float seed = fract(cd.a) * 97.0;
 	vec3 wall = lin(cd.rgb);

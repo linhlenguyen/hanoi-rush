@@ -176,7 +176,7 @@ func base(ui: PixelUI) -> void:
 
 ## People who want a ride and riders in trouble, as far as word of them reaches.
 func calls(ui: PixelUI, game: Node) -> void:
-	for w in game.fares.people:
+	for w in game.fares.on_offer():
 		if shows(w.spot.stop):
 			_pin(ui, w.spot.stop, "face")
 	for s in game.mates.stuck:

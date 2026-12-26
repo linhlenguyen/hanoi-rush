@@ -19,6 +19,59 @@ static func solid_material() -> ShaderMaterial:
 		_solid_mat.set_shader_parameter("keep_whole", true)
 	return _solid_mat
 
+## A thick sign to float over a place: its map icon in blocks on a plate, with a point underneath.
+static var _signs := {}
+static func place_sign(kind: String, col: Color) -> Mesh:
+	var key := kind + col.to_html()
+	if not _signs.has(key):
+		var k := MeshKit.new()
+		k.box(Vector3.ZERO, Vector3(3.3, 3.3, 0.5), col)
+		if kind != "home": # as on the map: white on its colour
+			k.box(Vector3.ZERO, Vector3(2.8, 2.8, 0.64), Color("f6f0de"))
+		k.cyl(Vector3(0, -2.25, 0), 0.02, 1.2, col, 4, 0.75)
+		var rows: Array = Glyphs.ART[Glyphs.PLACE[kind]]
+		var u := 0.27
+		for y in rows.size():
+			for x in rows[y].length():
+				if rows[y][x] != ".":
+					k.box(Vector3((x - (rows[y].length() - 1) * 0.5) * u, ((rows.size() - 1) * 0.5 - y) * u, 0), Vector3(u, u, 1.0), Color(Glyphs.PAL[rows[y][x]]).darkened(0.45 if kind == "garage" else 0.0))
+		_signs[key] = k.build()
+	return _signs[key]
+
+## A police shield in blocks, `hot` in red, with a point underneath.
+static func police_sign(hot: bool) -> Mesh:
+	var key := "police_hot" if hot else "police"
+	if not _signs.has(key):
+		var k := MeshKit.new()
+		var col := PixelUI.RED if hot else PixelUI.GOLD
+		var u := 0.27
+		k.box(Vector3.ZERO, Vector3(3.1, 3.1, 0.5), col)
+		k.box(Vector3.ZERO, Vector3(2.7, 2.7, 0.64), PixelUI.INK)
+		k.cyl(Vector3(0, -2.15, 0), 0.02, 1.2, col, 4, 0.75)
+		var rows: Array = Glyphs.ART[key]
+		for y in rows.size():
+			for x in rows[y].length():
+				if rows[y][x] != ".":
+					k.box(Vector3((x - 4) * u, (4 - y) * u, 0), Vector3(u, u, 1.0), Color(Glyphs.PAL[rows[y][x]]))
+		_signs[key] = k.build()
+	return _signs[key]
+
+## A pyramid standing on its tip.
+static func pointer(col: Color) -> Mesh:
+	var key := "pointer" + col.to_html()
+	if not _signs.has(key):
+		_signs[key] = MeshKit.new().cyl(Vector3.ZERO, 0.02, 2.6, col, 4, 1.45).build()
+	return _signs[key]
+
+static var _sign_mats := {}
+static func sign_material(in_front := false) -> ShaderMaterial:
+	if not _sign_mats.has(in_front):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/float_sign.gdshader")
+		m.set_shader_parameter("in_front", in_front)
+		_sign_mats[in_front] = m
+	return _sign_mats[in_front]
+
 static var _rice_mat: ShaderMaterial
 static func rice_material() -> ShaderMaterial:
 	if _rice_mat == null:
@@ -33,7 +86,6 @@ static func leaf_material() -> ShaderMaterial:
 		_leaf_mat = ShaderMaterial.new()
 		_leaf_mat.shader = load("res://shaders/prop.gdshader")
 		_leaf_mat.set_shader_parameter("sway", 1.0)
-		_leaf_mat.set_shader_parameter("keep_whole", true)
 	return _leaf_mat
 
 ## True in a browser, where the simpler Compatibility renderer is used.

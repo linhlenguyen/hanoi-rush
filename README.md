@@ -22,10 +22,10 @@ Open `project.godot` in Godot 4.6 or 4.7 and press F5.
 | F or Enter | Use a warehouse, garage or petrol station; order at a food stall |
 | Tab | Route planner (pauses the clock) |
 | H | Horn: riders ahead move over |
-| V | Switch between the chase and isometric cameras |
+| V | Next camera: isometric behind the bike (the default), isometric turned by hand, street view |
 | Mouse wheel | Zoom in and out (each camera remembers its own zoom); over the phone's map, zoom the map |
-| Q, E | Turn the camera gradually (hold) |
-| C | Look back; in the isometric view, turn it a quarter |
+| Q, E | Turn the camera gradually (hold); right-drag also turns the one you turn by hand |
+| C | Look back (hold); a quarter turn in the view you turn by hand |
 | R | Radio: next station, then off (d-pad up on a gamepad). Volume is in the settings |
 | P, Page Up/Down, or the arrow on the phone | Fold the phone away or bring it back (d-pad down on a gamepad) |
 | M, F11, Esc | Mute, fullscreen, pause |
@@ -69,7 +69,7 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Blocking the road:** stand in a lane with traffic waiting behind you and people honk, then someone calls the police. Red lights, barriers, jams and the kerb do not count.
 - **Tempers:** people you hit may yell, and some come after you to hit back.
 - **Battered bike:** below 55% it smokes, shakes, pulls to one side and misses beats, worse as it gets lower.
-- **Weather:** rain and storms come by day or by night (`WET_NIGHTS` in `scripts/weather.gd`). Each day starts with a forecast card, one picture for every four hours (the worst of those hours, drawn in `scripts/ui/skies.gd`); the planner and the phone's clock show what comes next: sun, cloud, fog, drizzle, rain, storm or typhoon. Storms and typhoons blow in gusts that push the bike sideways, most on the bridges and least in alleys (`WIND` in `scripts/player_bike.gd`, `wind` per kind in `scripts/weather.gd`). Rain cuts grip and raises fees. Storms fill the low streets (`BASE_BASINS` in `scripts/city_data.gd`); flooded roads turn blue on the maps, slow everyone down, and damage the engine if you ride fast through deep water. ETAs and routes allow for it. Tune it in `scripts/weather.gd`.
+- **Weather:** rain and storms come by day or by night (`WET_NIGHTS` in `scripts/weather.gd`). The planner and the phone's clock show what comes next: sun, cloud, fog, drizzle, rain, storm or typhoon. Storms and typhoons blow in gusts that push the bike sideways, most on the bridges and least in alleys (`WIND` in `scripts/player_bike.gd`, `wind` per kind in `scripts/weather.gd`). Rain cuts grip and raises fees. Storms fill the low streets (`BASE_BASINS` in `scripts/city_data.gd`); flooded roads turn blue on the maps, slow everyone down, and damage the engine if you ride fast through deep water. ETAs and routes allow for it. Tune it in `scripts/weather.gd`.
 - **Food:** stop beside a stall and press F. Phở and bánh mì make you full (you fall less easily, +10% tips); coffee and trà đá keep you awake (+10% speed, and planner ETAs allow for it). Each costs money and minutes. Prices and effects are in `MENU` in `scripts/game_state.gd`; sellers show on the phone's little map as a bowl, loaf, cup or glass, but not on the planner.
 - **Repairs:** pavement mechanics (Sửa xe, an orange spanner on the maps) put back 20% of the bike for 25k and 10 minutes, but never above 60%. A garage does a full repair for less per point. `PATCH`, `PATCH_UP_TO` and the price in `MENU` are in `scripts/game_state.gd`; `FIXER_GAP` in `scripts/city_builder.gd` sets how far apart they stand.
 - **Money:** police fines are owed even if you cannot pay, so your money can go below zero. Rent and other penalties never add to a debt. In debt you cannot buy, repair or eat, but a petrol station gives a little fuel on credit when you are nearly empty.
@@ -79,9 +79,9 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Special jobs:** now and then a depot gets a wedding cake (gentle bends), live fish (brake softly), a peach tree (under 36 km/h) or a fridge (very wide and heavy). Gold stars on the maps show where. They are in `GS.KINDS` and `GS.JOBS`.
 - **Calendar:** each month has 30 days, see `calendar.gd`. The roads beside Hoàn Kiếm close to traffic on two days a week, matches empty the streets and then fill them with fans, Mid-Autumn brings lanterns and mooncakes (days 15-16), and the Tết rush (24-29) pays 30% more in heavier traffic.
 - **Stamina:** there is no closing time. The S bar drains with every metre you ride (a night's sleep lasts about 5 km, less with a heavy load). The red mark on it is what the ride home would take. Get to your own door and press F to sleep before it is empty, or you pass out: undelivered parcels are lost and the next day starts at 60%. Food puts some back, less with each meal. `STAMINA_RANGE`, `GROGGY`, `MEAL_FADE` and `rest` in `MENU` are in `scripts/game_state.gd`.
-- **Passengers on the map:** click a face on the planner's map for the job: who, from where to where, how far, how long they wait and the fee, with a button to take it. While riding, click a face on the phone's little map.
+- **Passengers on the map:** click a face on the planner's map for the job, shown in the panel on the left: who, from where to where, how far, how long they wait and the fee, with a button to take it. While riding, click a face on the phone's little map.
 - **Where to next:** click anywhere on the phone's little map to put a flag there and be shown the way. Clicking a shop, a home or a parcel's number makes that the next stop. Click a flag, or the shop you are heading for, to cancel.
-- **Homes:** you start every day at your own door. Six places around the city (house icons, yours is green) can be rented by the day or bought. Better ones make a night's sleep last longer, the far ones cost you stamina to reach. Look at them at their door, on the end-of-day screen, or before a new game. Moving into a rented place takes three days' deposit; if you cannot pay the rent you end up in the cheapest room. They are listed in `HOMES` in `scripts/city_data.gd`.
+- **Homes:** you start every day at your own door. A new game begins in a free room at Ngã Tư Sở. Six other places around the city (house icons, yours is green) can be rented by the day or bought. Better ones make a night's sleep last longer, the far ones cost you stamina to reach. Ride to one and press F to rent or buy it; the others can be looked at there too. Moving into a rented place takes three days' deposit; if you cannot pay the rent you go back to the free one. They are listed in `HOMES` in `scripts/city_data.gd`.
 - **Night:** from 21:00 to dawn fees are 50% higher and the roads nearly empty, with only a handful of police (`AT_NIGHT` in `scripts/trouble.gd`), and racers come past. Stay out, or sleep in and start at 18:00. If you are still riding at 06:00 the date changes and the rent falls due.
 - **Friends:** riders with a broken bike (orange icons) need a hand. Whoever you help owes you one: they text you about police ahead, and most likely come when your fuel or bike bar is completely empty. The phone shows who is coming and how far off they are; when they pull up, press F.
 - **Street noise:** the seven nearest engines each have their own sound, horns come from real vehicles around you and get thicker with the traffic, and a recorded roar sits underneath. It all goes on, quieter, in the planner and menus. Numbers are at the top of `scripts/street_noise.gd`.
@@ -95,7 +95,7 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Heights:** the riverside roads run along a raised dyke (`scripts/terrain.gd`). Three bridges cross the Red River and one the Đuống (`BRIDGES` in `scripts/city_data.gd`), and three flyovers cross busy junctions (`FLYOVERS` in `scripts/city_data.gd`); trucks, buses and bicycles stay below. Neither can be changed in the map editor. The river bends through the points in `FAR`, `FAR_NORTH` and `NEAR_SOUTH`.
 - **Costs:** fuel (F), repairs and upgrades (G), daily rent, and 40% of the fee for parcels still on the bike when the day ends.
 
-The game saves at the end of each day and after each upgrade.
+The game saves at the end of each day and after each upgrade. There are three careers, each with its own save (`slots` in `scripts/game_state.gd`): Continue carries on the last one played, Careers on the title screen picks another, begins one in an empty slot or starts one over.
 
 ## Where things are
 
@@ -121,6 +121,8 @@ The game saves at the end of each day and after each upgrade.
 | `assets/icons/`, `tools/make_icons.py` | Garage icons and the script that draws them |
 | `scripts/ui/` | Planner, HUD, garage, menus |
 
+Floating signs over warehouses, petrol stations, homes and garages are the map icons in blocks (`place_sign` in `scripts/models.gd`, height `SIGN_UP` in `scripts/main.gd`). Officers you have noticed carry a shield of the same kind, visible through houses, and pyramids on their tip float over waiting passengers (blue), their destinations (blue) and parcel addresses (green).
+
 Interface: styled as the rider's phone. `scripts/ui/pixel_ui.gd` has the colours and shared shapes, `hud.gd` the phone and dashboard while riding, `menus.gd` the home screen, settings and controls.
 
 Pixel size: the interface is laid out on a 640x360 grid and scaled up by whole numbers. The 3D view renders at 640x360 by default; Settings > Pixels cycles fine (640x360), sharp (full window resolution) and chunky (320x180). The pixel size and camera are remembered in `user://settings.cfg`.
@@ -131,7 +133,7 @@ Village ponds have `shaders/pond.gdshader`; `cover` is how much of them the duck
 
 Rice: `shaders/rice.gdshader` draws the stalks on long upright planes, one to a row (`ROW` in `scripts/far_bank.gd` is the distance between them, `FIELD_SIZE` how big the fields are, `FIELD_LEAST` and `FIELD_WIDTH` the smallest worth sowing, `CORNERS` the most corners one may have), rolls the gusts over the field and parts the crop round the rider. `strength` is how far a gust bends the tips, `speed` how fast it travels; flooded paddies are the water shader with `shallow` at 1.
 
-Isometric view: houses that would hide a road are cut down to size (`cut_for_view` in `scripts/city_builder.gd`), and when something really hides the rider, only that turns see-through, in a circle (`rider_hidden` and `BUBBLE` in `scripts/main.gd`, `shaders/bubble.gdshaderinc`). Trees, flyovers and the metro line always stay whole; an arrow marks the bike while one covers it. Settings > Buildings switches this: lowered (both), see-through (circle only) or whole (neither; an arrow marks the bike). Settings > Hiding makes this gradual (the default) or instant. Zoom is `ISO_SIZE` in `scripts/main.gd`.
+Isometric view: nothing is lowered. When a wall, roof, tree or flyover really hides the rider, everything in front of them opens in one round window (`rider_hidden` and `BUBBLE` in `scripts/main.gd`, `shaders/bubble.gdshaderinc`). Settings > See-through circle: gradual, instant, always on, or off (an arrow then marks the bike). Zoom is `ISO_SIZE`.
 
 ## The city
 
@@ -142,8 +144,6 @@ Khu tập thể: nine old collective housing blocks with shops below and caged b
 Bicycles, flower sellers on bicycles and xích lô ride in traffic; `PEDAL` in `scripts/traffic.gd` sets their share per district. Pavement cafés, phở kitchens with a steaming stock pot, bánh mì stands, trà đá stalls, bánh mì and fruit carts, basket and flower sellers and balloon men stand on the pavement; Alleys are lined with shallower cafés, bún chả grills, tables and chairs (`ALLEY_TRADE`, `ALLEY_BUSY`). `trade` in `_furniture` and `_pick_stall` (`scripts/city_builder.gd`) set how many and which. From 22:00 to 05:00 about three in four go home, a few at a time and out of your sight: `LATE`, `LATE_SHARE` and `LATE_REST` in the same file.
 
 The railway is in `scripts/train.gd`: edit `TIMETABLE` for departures and `KINDS` for speeds and cars. It is a single track, and the logic test checks that no two trains meet.
-
-In the isometric view, houses are lowered only where they would hide the road being ridden, the junction ahead, or nearby parts of the route (`_roads_in_use` in `scripts/main.gd`).
 
 Customers live within `reach()` metres of a depot (`scripts/game_state.gd`): short trips at first, across town at higher ranks. In the planner, the wheel zooms the map and dragging with the right button moves it.
 

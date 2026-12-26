@@ -30,7 +30,7 @@ const LINES := {
 	"bye": ["Cảm ơn nhé!", "Đi cẩn thận nhé!"],
 	"grumble": ["Lần sau không đi nữa!", "Đau hết cả người!"],
 }
-const TALK_GAP := [6.0, 14.0]      ## seconds of silence between remarks
+const TALK_GAP := [9.0, 19.0]      ## seconds of silence between remarks
 const QUITS := 0.2                 ## comfort at which they get off
 const LAT_SEAT := 14.0             ## sideways pull, m/s2, that bothers a passenger
 const LAT_CAKE := 12.0             ## and a wedding cake
@@ -98,9 +98,9 @@ static func say(list: String, r: RandomNumberGenerator) -> String:
 ## A short reaction to the riding. It cuts into whatever they were talking about.
 func _speak(list: String, always := false) -> void:
 	if always or _hush <= 0.0:
-		_hush = 7.0
+		_hush = 9.0
 		if list in ["happy", "thrill", "wait", "slow"]:
-			_hush = 18.0
+			_hush = 23.0
 		_next_talk = rng.randf_range(4.0, 7.0)
 		game.trouble.shout(player, say(list, rng), Color("bfe8ff"))
 
@@ -121,6 +121,9 @@ func step(dt: float) -> void:
 				people.remove_at(i)
 		if people.size() < WANTED:
 			_appear()
+	var full := not GS.passenger().is_empty()
+	for w in people:
+		w.node.visible = not full
 	_phone_calls(dt)
 	_ride(dt)
 
@@ -238,7 +241,8 @@ func add(from: Dictionary, to: Dictionary, temper: String) -> Waiting:
 	w.metres = path.dist
 	w.fee = roundi((12.0 + path.dist * 0.06) * GS.fee_factor())
 	w.until = GS.minute + rng.randf_range(60.0, 130.0)
-	w.node = game._marker(Color("56c8ff"), 1.9, 5.0)
+	w.node = game._marker(game.FARE_COL, 1.9, 5.0)
+	game.float_point(w.node, game.FARE_COL)
 	w.node.position = Vector3(from.stop.x, 0.07 + Terrain.h(from.stop), from.stop.y)
 	var who := MeshInstance3D.new()
 	who.mesh = Models.get_mesh("hail_%d" % w.look)
@@ -250,15 +254,18 @@ func add(from: Dictionary, to: Dictionary, temper: String) -> Waiting:
 	people.append(w)
 	return w
 
+## Those who can be picked up: nobody else asks while someone is on your seat.
+func on_offer() -> Array[Waiting]:
+	var none: Array[Waiting] = []
+	return people if GS.passenger().is_empty() else none
+
 func near() -> Waiting:
-	for w in people:
+	for w in on_offer():
 		if w.spot.stop.distance_to(player.pos) < REACH:
 			return w
 	return null
 
 func offer(w: Waiting) -> String:
-	if GS.passenger() != {}:
-		return "%s needs a ride: your seat is taken" % w.name
 	return "[F] Take %s (%s) to %s  %.1f km, %s" % [w.name, TEMPERS[w.temper].tag, graph.edges[w.to.edge].name, w.metres / 1000.0, GS.cash(w.fee)]
 
 func board(w: Waiting) -> bool:

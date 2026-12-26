@@ -15,6 +15,7 @@ const NIGHT_START := 1260.0        ## 21:00: from here until dawn it is dark, em
 const DAWN := 1800.0               ## 06:00 the next morning
 const SLEEP := 540.0               ## minutes between going home and setting out again
 const STAMINA_RANGE := 5000.0      ## metres you can ride on a night's sleep
+const START_MONEY := 80
 const GROGGY := 0.6                ## stamina you start with after passing out in the street
 const DEPOSIT := 3                 ## days of rent to pay when moving into a rented place
 const MEAL_FADE := 0.85            ## each meal of the day helps this much as well as the one before
@@ -120,8 +121,10 @@ const PATCH := 0.2             ## what a pavement mechanic puts back
 const PATCH_UP_TO := 0.6       ## and as good as they can get it; the rest takes a garage
 const PERKS := {"full": "fewer falls, +10% tips", "awake": "+10% speed", "fix": "bike +20%, up to 60%"}
 
-var save_path := "user://save.json"
-var money := 80
+var slots := ["user://save.json", "user://save_2.json", "user://save_3.json"] ## one file per career
+var slot := 0                      ## the career being played
+var save_path: String = slots[0]
+var money := START_MONEY
 var day := 1
 var minute := MORNING
 var energy := 1.0                  ## stamina: 1 rested, 0 and you pass out
@@ -169,7 +172,7 @@ func _ready() -> void:
 	reset()
 
 func reset() -> void:
-	money = 80
+	money = START_MONEY
 	day = 1
 	rating = 4.5
 	delivered_total = 0
@@ -355,17 +358,22 @@ func rent() -> int:
 func deposit(id: String) -> int:
 	return CityData.home(id).rent * DEPOSIT
 
-## Move into a rented place. The very first one asks for no deposit.
-func rent_home(id: String, first := false) -> bool:
-	if id == home or homes.has(id) or money < (CityData.home(id).rent if first else deposit(id)):
+func can_rent(id: String) -> bool:
+	return id != home and not homes.has(id) and (deposit(id) == 0 or money >= deposit(id))
+
+func can_buy(id: String) -> bool:
+	return not homes.has(id) and CityData.home(id).price > 0 and money >= CityData.home(id).price
+
+## Move into a rented place. The first room is free, even for those in debt.
+func rent_home(id: String) -> bool:
+	if not can_rent(id):
 		return false
-	if not first:
-		money -= deposit(id)
+	money -= deposit(id)
 	home = id
 	return true
 
 func buy_home(id: String) -> bool:
-	if homes.has(id) or money < CityData.home(id).price:
+	if not can_buy(id):
 		return false
 	money -= CityData.home(id).price
 	homes[id] = true
@@ -379,15 +387,15 @@ func move_home(id: String) -> bool:
 	home = id
 	return true
 
-## Whoever cannot pay the landlord ends up in the cheapest room, or in a place of their own.
+## Whoever cannot pay the landlord ends up in the free first room, or in a place of their own.
 func _pay_rent() -> void:
 	var due := rent()
-	var short := money < due
+	var short := due > 0 and money < due
 	day_log.rent += mini(due, maxi(0, money))
 	_charge(due)
-	if short and home != CityData.CHEAPEST:
+	if short:
 		var was: String = CityData.home(home).name
-		home = homes.keys()[0] if homes.size() else CityData.CHEAPEST
+		home = homes.keys()[0] if homes.size() else CityData.FIRST_HOME
 		day_log.note = "No money for rent: you had to leave %s" % was
 		toast.emit(day_log.note, BAD)
 
@@ -1018,9 +1026,35 @@ func save_game() -> void:
 		return
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"v": 2, "money": money, "day": day, "rating": rating, "total": delivered_total,
+		f.store_string(JSON.stringify({"v": 2, "played": Time.get_unix_time_from_system(), "money": money, "day": day, "rating": rating, "total": delivered_total,
 			"up": up, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
 			"friends": friends, "wake": wake, "home": home, "homes": homes.keys(), "groggy": groggy, "company": company.pack()}))
+
+func use_slot(i: int) -> void:
+	slot = clampi(i, 0, slots.size() - 1)
+	save_path = slots[slot]
+
+## What is saved in a career, or {} when there is nothing that can be read.
+func peek(i: int) -> Dictionary:
+	if FileAccess.file_exists(slots[i]):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(slots[i]))
+		if d is Dictionary and d.has("money"):
+			return d
+	return {}
+
+## The career played last, or -1.
+func last_slot() -> int:
+	var best := -1
+	var when := -1.0
+	for i in slots.size():
+		var d := peek(i)
+		if d.is_empty():
+			continue
+		var at := float(d.get("played", FileAccess.get_modified_time(slots[i]))) # older saves do not say
+		if at > when:
+			when = at
+			best = i
+	return best
 
 func has_save() -> bool:
 	return FileAccess.file_exists(save_path)

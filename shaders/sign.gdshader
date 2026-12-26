@@ -13,7 +13,7 @@ void vertex() {
 	uv = (vec2(mod(i, cells.x), floor(i / cells.x)) + UV) / cells;
 }
 void fragment() {
-	if (w.y > iso_focus.y + 2.4 && in_bubble(w, FRAGCOORD.xy, -1.5, iso_bubble, iso_open)) discard;
+	if (w.y > iso_focus.y + 2.4 && in_bubble(w, FRAGCOORD.xy, -1.5)) discard;
 	vec3 c = texture(atlas, uv).rgb;
 	ALBEDO = c;
 	EMISSION = c * (0.12 + 1.1 * night);

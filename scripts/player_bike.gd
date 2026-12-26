@@ -272,6 +272,12 @@ func step(dt: float) -> void:
 		var closing := -rel.dot(c[1])
 		pos += c[1] * minf(c[2], 0.25)
 		traffic.nudge(a, -c[1] * minf(c[2], 0.08))
+		for i in 3: # out of one must not mean into the next
+			var next := traffic.contact(pos, RADIUS - 0.18)
+			if next.is_empty():
+				break
+			pos += next[1] * minf(next[2], 0.25)
+			vel += next[1] * maxf(0.0, -(vel - next[0].dir * next[0].speed).dot(next[1]))
 		if closing > 0.0:
 			if hard_hit(rel, -c[1]):
 				if vel.dot(-c[1]) > 3.0: # you rode into them, not they into you
@@ -316,7 +322,7 @@ func step(dt: float) -> void:
 	GS.burn(moved)
 	GS.tire(moved)
 	GS.day_log.metres += moved
-	_lean = lerpf(_lean, clampf(_steer * v * 0.055, -0.62, 0.62), 1.0 - exp(-9.0 * dt))
+	_lean = lerpf(_lean, clampf(_steer * v * 0.055, -0.62, 0.62) * smoothstep(1.0, 4.0, absf(v)), 1.0 - exp(-9.0 * dt))
 	_spin += v * dt / 0.3
 	_sync(dt)
 
@@ -481,8 +487,9 @@ func _sync(dt: float) -> void:
 	var fall := 0.0
 	if down > 0.0:
 		fall = clampf(minf(down * 4.0, 1.0), 0.0, 1.0) * 1.35
-	_tilt.rotation.z = -_lean - blown.dot(Vector2(-forward().y, forward().x)) * 0.16 - (0.09 * near_side if pushing else 0.0) - fall - signf(_steer) * sway * (0.35 + 0.08 * sin(Time.get_ticks_msec() * 0.03))
-	var w := GS.wreck() * clampf(0.25 + vel.length() / 8.0, 0.0, 1.0) # a loose, rattling frame
+	var going := smoothstep(1.0, 6.0, vel.length()) # upright at a standstill, whatever the wind and the state of the bike
+	_tilt.rotation.z = -_lean - going * blown.dot(Vector2(-forward().y, forward().x)) * 0.16 - (0.09 * near_side if pushing else 0.0) - fall - signf(_steer) * sway * (0.35 + 0.08 * sin(Time.get_ticks_msec() * 0.03))
+	var w := GS.wreck() * going # a loose, rattling frame
 	_tilt.position = Vector3(sin(_age * 47.0) * 0.022, absf(sin(_age * 39.0)) * 0.05, 0) * w
 	_tilt.rotation.z += sin(_age * 31.0) * 0.05 * w
 	_front.rotation = Vector3(-_spin, 0, 0)

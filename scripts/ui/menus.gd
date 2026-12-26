@@ -6,21 +6,21 @@ var mode := ""
 var log := {}
 var pixels := 1
 var iso := false
-var buildings := 0
-var instant := false
+var by_hand := false
+var circle := 0
 var testing := false         ## riding a map from the editor
 
-var page := ""               ## "" the home screen, or an app: "settings", "controls"
-var _saved := {}             ## what the title screen shows of the saved game
+var page := ""               ## "" the home screen, or an app: "settings", "controls", "careers"
+var _careers: Array = []     ## what is saved in each, {} when empty
+var _last := -1              ## the one played last
+var _wipe := 0               ## the one about to be started over
 
 func open(m: String) -> void:
 	mode = m
 	page = ""
-	_saved = {}
-	if m == "title" and GS.has_save():
-		var d = JSON.parse_string(FileAccess.get_file_as_string(GS.save_path))
-		if d is Dictionary and d.has("money"):
-			_saved = d
+	if m == "title":
+		_careers = range(GS.slots.size()).map(func(i): return GS.peek(i))
+		_last = GS.last_slot()
 	show()
 	queue_redraw()
 
@@ -66,24 +66,22 @@ func _draw() -> void:
 		"settings": _settings(s)
 		"controls": _controls(s)
 		"home": _go_home(s)
-		_:
-			if mode == "confirm":
-				_confirm(s)
-			else:
-				_home(s)
+		"careers": _pick_career(s)
+		"wipe": _confirm(s)
+		_: _home(s)
 
 func _home(s: Rect2) -> void:
 	var top := Rect2(s.position, Vector2(s.size.x, 84 if mode == "pause" else 56))
 	if mode == "pause":
 		_card(top, "Resume", "[Esc]", GS.money, "resume")
-	elif not _saved.is_empty():
-		_card(top, "Continue", "Day %d" % int(_saved.day), int(_saved.money), "continue")
+	elif _last >= 0:
+		_card(top, "Continue", "Career %d, day %d" % [_last + 1, int(_careers[_last].day)], int(_careers[_last].money), "continue")
 	else:
-		_card(top, "New game", "Day 1", 0, "new")
+		_card(top, "New game", "Day 1", GS.START_MONEY, "careers")
 	var apps := []
 	if mode == "title":
-		if not _saved.is_empty():
-			apps.append(["box", "New game", "New game", "d8432e", _pick.bind("new")])
+		if _last >= 0:
+			apps.append(["box", "Careers", "New game", "d8432e", _pick.bind("careers")])
 		apps.append(["picture", "Map editor", "Map editor", "2f6fd0", _pick.bind("edit")])
 	else:
 		apps.append(["radio", "Radio", "Radio", "8a5a34", _pick.bind("radio")])
@@ -125,12 +123,43 @@ func _app(p: Vector2, a: Array) -> void:
 	Glyphs.put(self, a[0], tile.position + Vector2(10, 10), 2)
 	text_mid(p + Vector2(31, 43), a[1], Color.WHITE)
 
+## Three saved games side by side: carry one on, or begin in an empty one.
+func _pick_career(s: Rect2) -> void:
+	text(s.position + Vector2(1, 0), "Choose a career", Color.WHITE)
+	for i in _careers.size():
+		var d: Dictionary = _careers[i]
+		var r := Rect2(s.position + Vector2(0, 20 + i * 78), Vector2(s.size.x, 72))
+		var x := r.position.x + 9
+		var tap := Rect2(r.position, Vector2(r.size.x, 48)) if not d.is_empty() else r
+		var over := hit(tap, _pick.bind("career_%d" % i))
+		labels["Career %d" % (i + 1)] = tap
+		rbox(r, APP if not d.is_empty() else PANEL2, 7, Color.WHITE if over else Color.TRANSPARENT)
+		text(Vector2(x, r.position.y + 5), "Career %d" % (i + 1), Color.WHITE)
+		if d.is_empty():
+			text(Vector2(x, r.position.y + 27), "New game", LIME)
+			text(Vector2(x, r.position.y + 47), "Empty", DIM)
+			continue
+		text_right(Vector2(r.end.x - 9, r.position.y + 5), "Day %d" % int(d.day), Color("d4f5e0"))
+		var money := int(d.money)
+		text(Vector2(x, r.position.y + 18), GS.cash(money), GOLD if money >= 0 else Color("ffc2b8"), 32)
+		var firm = d.get("company")
+		var owns: bool = firm is Dictionary and firm.get("registered", false)
+		text(Vector2(x, r.position.y + 52), fit(str(firm.name) if owns else "%d deliveries" % int(d.get("total", 0)), r.size.x - 96), Color("d4f5e0"))
+		var b := Rect2(r.end.x - 78, r.position.y + 50, 72, 18)
+		button(b, "Start over", _ask_wipe.bind(i), true, Color("d85545"))
+		labels["Start over %d" % (i + 1)] = b
+	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
+
+func _ask_wipe(i: int) -> void:
+	_wipe = i
+	turn_to("wipe")
+
 func _confirm(s: Rect2) -> void:
 	text(s.position + Vector2(2, 4), "Start over?", GOLD, 32)
-	text(s.position + Vector2(2, 44), "Your current save will be", TEXT)
-	text(s.position + Vector2(2, 59), "replaced.", TEXT)
-	button(Rect2(s.position + Vector2(0, 92), Vector2(s.size.x, 26)), "Start over", _pick.bind("new_home"), true, Color("d85545"))
-	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 26)), "Keep it", _pick.bind("title"))
+	text(s.position + Vector2(2, 44), "Career %d, day %d, will be" % [_wipe + 1, int(_careers[_wipe].get("day", 1))], TEXT)
+	text(s.position + Vector2(2, 59), "replaced by a new game.", TEXT)
+	button(Rect2(s.position + Vector2(0, 92), Vector2(s.size.x, 26)), "Start over", _pick.bind("over_%d" % _wipe), true, Color("d85545"))
+	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 26)), "Keep it", turn_to.bind("careers"))
 
 ## The way home, or giving up right here.
 func _go_home(s: Rect2) -> void:
@@ -154,9 +183,8 @@ func _settings(s: Rect2) -> void:
 	text(s.position + Vector2(1, 0), "Settings", Color.WHITE)
 	var y := s.position.y + 20
 	for q in [["Pixels", ["chunky", "fine", "sharp"][pixels], "pixels", true],
-			["Camera", "isometric" if iso else "chase", "view", true],
-			["Buildings", ["lowered", "see-through", "whole"][buildings], "buildings", iso],
-			["Hiding", "instant" if instant else "gradual", "instant", iso and buildings < 2],
+			["Camera", ("isometric, by hand" if by_hand else "isometric") if iso else "chase", "view", true],
+			["See-through circle", ["gradual", "instant", "off", "always on"][circle], "circle", iso],
 			["Radio", Sfx.radio.station_name() if Sfx.radio.station >= 0 else "off", "radio", true],
 			["Radio volume", ["quiet", "normal", "loud"][Sfx.radio.level], "radio_level", Sfx.radio.station >= 0],
 			["Sound", "off" if Sfx.muted else "on", "mute", true]]:
@@ -170,11 +198,11 @@ func _settings(s: Rect2) -> void:
 		text_right(Vector2(r.end.x - 8, y + 5), q[1], Color("6fe3a0") if q[3] else DIM.darkened(0.3))
 		y += 28
 	if not iso:
-		text(Vector2(s.position.x + 1, y - 1), "Buildings: isometric camera only", DIM)
+		text(Vector2(s.position.x + 1, y - 1), "The circle is for the isometric views", DIM)
 	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
 
 const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"], ["F", "enter, buy"], ["Tab", "route planner"], ["Q E", "turn the camera"],
-	["C", "look back, quarter turn"], ["V", "chase or isometric"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
+	["C", "look back, quarter turn"], ["V", "next camera (3)"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
 
 func _controls(s: Rect2) -> void:
 	text(s.position + Vector2(1, 0), "Controls", Color.WHITE)
@@ -238,10 +266,9 @@ func _summary(cx: float) -> void:
 		text(Vector2(r.position.x + 20, y + 15), "You passed out in the street: %d%% stamina tomorrow" % roundi(GS.GROGGY * 100.0), RED)
 	elif log.note != "":
 		text(Vector2(r.position.x + 20, y + 15), fit(log.note, 350), RED)
-	button(Rect2(cx - 262, size.y - 30, 110, 20), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
-	button(Rect2(cx - 146, size.y - 30, 110, 20), "Homes", _pick.bind("homes"), true, MapView.OWN_HOME)
-	button(Rect2(cx - 30, size.y - 30, 160, 20), "Sleep in, start 18:00", _pick.bind("evening"), GS.wake < GS.EVENING, Color("8f6fd8"))
-	button(Rect2(cx + 136, size.y - 30, 126, 20), "Day %d, %s" % [GS.day, GS.clock_text(GS.wake)], _pick.bind("next"))
+	button(Rect2(cx - 204, size.y - 30, 110, 20), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
+	button(Rect2(cx - 88, size.y - 30, 160, 20), "Sleep in, start 18:00", _pick.bind("evening"), GS.wake < GS.EVENING, Color("8f6fd8"))
+	button(Rect2(cx + 78, size.y - 30, 126, 20), "Day %d, %s" % [GS.day, GS.clock_text(GS.wake)], _pick.bind("next"))
 	var line := "After 21:00: pay +50% and empty roads"
 	var today := Calendar.names(Calendar.on(GS.day))
 	draw_rect(Rect2(0, 2, size.x, 23), Color(0.05, 0.06, 0.1, 0.6))

@@ -10,7 +10,6 @@ uniform float gloss = 0.0;
 uniform bool keep_whole = false;
 uniform float sway = 0.0;       // trees: how far they bend in the wind
 global uniform vec2 wind;       // direction times strength
-const float OVERHEAD = 2.2;     // awnings and wires open only right over the rider
 varying vec3 v_col;
 varying float v_glow;
 
@@ -40,10 +39,7 @@ void vertex() {
 }
 
 void fragment() {
-	// Isometric view: wires and awnings hanging over the rider turn to mesh.
-	if (!keep_whole && w.y > iso_focus.y + 2.4) {
-		if (in_bubble(w, FRAGCOORD.xy, -1.5, max(min(OVERHEAD, iso_bubble), iso_bubble * iso_open), 1.0)) discard;
-	}
+	if (!keep_whole && w.y > iso_focus.y + 2.4 && in_bubble(w, FRAGCOORD.xy, -1.5)) discard;
 	ALBEDO = v_col * (1.0 - 0.18 * wetness);
 	ROUGHNESS = 0.9;
 	EMISSION = v_col * v_glow * (0.25 + 2.2 * night);

@@ -36,7 +36,6 @@ var rain := CPUParticles3D.new()
 var state := TITLE
 var path_points := PackedVector2Array()
 var path_edges: Array = []
-var _look := 0.0              ## countdown to checking which roads to keep in view
 var turn_hint := {}
 var _path_wait := 0.0
 var _hand := 0.0
@@ -48,26 +47,30 @@ var _signal_wait := 0.0
 var _red_node := -1
 var _markers := {}            ## parcel id -> Node3D
 var _poi_rings: Array = []
+var _signs: Array = []        ## the signs floating over them
 var _ribbon := MeshInstance3D.new()
 var _orbit := 0.0
 var _fuel_warned := false
 var _leaves := CPUParticles3D.new()
-var _open := 0.0                   ## how far the hole in front of the rider has opened
+var _open := 0.0                   ## how far the see-through circle has opened
 var _open_hold := 0.0
-var _covered := 0.0                ## seconds spent behind a tree or flyover, half a second at most
-var buildings := 0           ## isometric view: 0 lower houses in the way, 1 only the see-through circle, 2 leave all whole
-var instant := false         ## houses in the way lower and open at once instead of gradually
+var circle := 0              ## the see-through circle: 0 opens gradually, 1 at once, 2 never, 3 is always open
 var pixels := 1              ## 3D detail: 0 chunky (320x180), 1 fine (640x360), 2 sharp (window resolution)
-var iso := false              ## isometric view instead of the chase camera
-var zoom := [1.0, 1.0]        ## wheel zoom of the chase and isometric views, 1 = normal, more = further out
-var _zoom := [1.0, 1.0]       ## the same, eased
+var iso := true               ## isometric view instead of the chase camera
+var by_hand := false          ## the isometric view stays as you turn it, instead of following the bike
+var _turned := PI / 4           ## which way you have turned it
+var zoom := [CHASE_ZOOM, 1.0]        ## wheel zoom of the chase and isometric views, 1 = normal, more = further out
+var _zoom := [CHASE_ZOOM, 1.0]       ## the same, eased
 var _iso_on := false          ## what the world is currently set up for
-var _iso_want := PI / 4       ## where Q, E and C have turned the isometric view
-var _iso_yaw := PI / 4         ## the same, eased
-var _swing := 0.0             ## how far Q and E have swung the chase camera round the bike
+var _iso_yaw := PI / 4         ## which way the isometric camera lies from the bike: behind it, like the chase camera
+var _swing := 0.0             ## how far Q and E have swung the camera round the bike
 var _swing_rest := 0.0        ## seconds since they were let go
 var _bubble_at := Vector2.INF ## the see-through circle, following the bike smoothly
 var _iso_focus := Vector2.INF
+var _back := 0.0               ## how far behind the bike the street camera is
+var _room := 1.0               ## the share of the distance asked for that walls leave it
+var _tilt := 0.0               ## the slope it looks along
+var _beneath := -1            ## the flyover or bridge the rider has gone under, while it is in the way
 var _eye := 0.0                ## ground height the camera has settled on
 var _rain_drop := BoxMesh.new()
 ## Day and night light levels against the desktop renderer, matched to screenshots for browsers.
@@ -81,6 +84,9 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--bot"):
 		if not _started and not OS.get_cmdline_user_args().has("--my-map"):
 			CityData.use_base() # tests know the built-in map
+		iso = false # and its streets from close by
+		zoom = [1.0, 1.0]
+		_zoom = [1.0, 1.0]
 	else:
 		_load_settings()
 	_started = true
@@ -108,7 +114,6 @@ func _ready() -> void:
 	train = Train.new()
 	world.add_child(train)
 	train.setup(graph)
-	city.prepare_views(range(4).map(func(i): return Vector2(sin(PI / 4 + i * PI / 2), cos(PI / 4 + i * PI / 2))), tan(ISO_PITCH))
 	traffic.train = train
 	world.add_child(airport)
 	world.add_child(metro)
@@ -351,7 +356,8 @@ func _storm(dt: float) -> void:
 		_flood_told = false
 
 func _make_markers() -> void:
-	_home_ring = _marker(MapView.OWN_HOME, 3.7, 14.0)
+	_home_ring = _marker(MapView.OWN_HOME, 3.7, 9.0)
+	_float_sign(_home_ring, "home", MapView.OWN_HOME)
 	world.add_child(_home_ring)
 	for p in city.pois:
 		var small: bool = p.kind in ["home", "office"]
@@ -359,6 +365,8 @@ func _make_markers() -> void:
 		n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 		world.add_child(n)
 		_poi_rings.append(n)
+		if p.kind != "office": # that one has the company's name on it
+			_float_sign(n, p.kind, MapView.POI_COL[p.kind])
 		if p.kind == "home":
 			n.set_meta("home", p.id)
 		elif p.kind == "office":
@@ -369,6 +377,71 @@ func _make_markers() -> void:
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ribbon.custom_aabb = AABB(Vector3(-1200, -5, -1200), Vector3(2400, 20, 2400))
 	world.add_child(_ribbon)
+
+const SIGN_SIZE := 0.8           ## of everything that floats
+const SIGN_UP := 10.0           ## metres from the ring to the middle of its sign
+
+func _float_sign(ring: Node3D, kind: String, col: Color) -> void:
+	var m := MeshInstance3D.new()
+	m.mesh = Models.place_sign(kind, col)
+	m.material_override = Models.sign_material()
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.position.y = SIGN_UP
+	ring.add_child(m)
+	_signs.append(m)
+
+const POINT_UP := 8.0          ## the same for the pyramids over people and drop-offs
+const FARE_COL := Color("56c8ff")
+
+## A pyramid on its tip over a place to pick someone up or drop something off.
+func float_point(ring: Node3D, col: Color) -> void:
+	var m := MeshInstance3D.new()
+	m.mesh = Models.pointer(col)
+	m.material_override = Models.sign_material()
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.position.y = POINT_UP
+	m.add_to_group("points")
+	ring.add_child(m)
+
+var _shields: Array = []      ## signs for the officers you have noticed, reused
+
+## How much bigger to draw something at `at` for it to stay readable.
+func _afar(at: Vector3, near: float, most: float) -> float:
+	return clampf(cam.size / 34.0 if _iso_on else cam.global_position.distance_to(at) / near, 1.0, most)
+
+func _shield_police() -> void:
+	var seen: Array = trouble.spotted() if state not in [TITLE, EDIT] else []
+	while _shields.size() < seen.size():
+		var m := MeshInstance3D.new()
+		m.material_override = Models.sign_material(true)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world.add_child(m)
+		_shields.append(m)
+	var t := Time.get_ticks_msec() / 1000.0
+	for i in _shields.size():
+		var m: MeshInstance3D = _shields[i]
+		m.visible = i < seen.size()
+		if not m.visible:
+			continue
+		var h: Trouble.Hunter = seen[i]
+		var hot := h.state == Trouble.HUNT
+		m.mesh = Models.police_sign(hot and fmod(t, 0.5) < 0.35)
+		var at := Vector3(h.pos.x, graph.height(h.pos, h.deck) + 2.4, h.pos.y)
+		var s := 0.55 * SIGN_SIZE * _afar(at, 24.0, 4.0)
+		m.transform = Transform3D(Basis(Vector3.UP, cam.global_rotation.y + sin(t * 1.3 + i) * 0.4).scaled(Vector3.ONE * s), at + Vector3.UP * (s * 2.8 + sin(t * 2.0 + i) * 0.08))
+
+## They bob, swing a little to show their thickness, and grow with distance so they can be told apart from afar.
+func _turn_signs() -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	var yaw := cam.global_rotation.y
+	for i in _signs.size():
+		var m: MeshInstance3D = _signs[i]
+		var s := SIGN_SIZE * _afar(m.global_position, 45.0, 2.2)
+		m.transform = Transform3D(Basis(Vector3.UP, yaw + sin(t * 1.1 + i) * 0.4).scaled(Vector3.ONE * s), Vector3(0, SIGN_UP + (s - SIGN_SIZE) * 2.8 + sin(t * 1.8 + i) * 0.25, 0))
+	for m: MeshInstance3D in get_tree().get_nodes_in_group("points"):
+		var s := SIGN_SIZE * _afar(m.global_position, 45.0, 2.2)
+		m.transform = Transform3D(Basis(Vector3.UP, t * 1.6).scaled(Vector3.ONE * s), Vector3(0, POINT_UP + (s - SIGN_SIZE) * 1.3 + sin(t * 2.4) * 0.35, 0))
+	_shield_police()
 
 func _marker(col: Color, r: float, tall: float) -> Node3D:
 	var n := Node3D.new()
@@ -515,7 +588,6 @@ func begin_day(evening := false) -> void:
 	_yawned = false
 
 func _announce() -> void:
-	hud.show_forecast()
 	for ev in GS.events:
 		GS.toast.emit("%s: %s" % [Calendar.EVENTS[ev].name, Calendar.EVENTS[ev].text], Color("ff9ec4"))
 
@@ -562,22 +634,14 @@ func _planner_closed() -> void:
 	if planner.loaded > 0:
 		GS.advance(2.0 * planner.loaded) # strapping parcels down takes time
 
-func open_homes(how: String, door := "") -> void:
-	if state == RIDE:
-		state = SCREEN
+func open_homes(door: String) -> void:
+	state = SCREEN
 	_show_only(homes)
-	homes.open(how, door)
+	homes.open(door)
 
 func _homes_closed() -> void:
-	match homes.mode:
-		"door":
-			_home_wait = 0.0
-			_ride()
-		"evening":
-			_show_only(menus)
-			menus.open("summary")
-		"first":
-			begin_day()
+	_home_wait = 0.0
+	_ride()
 
 func _shop_closed() -> void:
 	player.refresh_look()
@@ -597,20 +661,22 @@ func _shift_over() -> void:
 	Sfx.play("rank")
 
 func _menu(what: String) -> void:
+	if what.begins_with("career_"):
+		GS.use_slot(int(what))
+		what = "resume_career" if GS.has_save() else "new_yes"
+	elif what.begins_with("over_"):
+		GS.use_slot(int(what))
+		what = "new_yes"
 	match what:
 		"continue":
+			GS.use_slot(maxi(0, GS.last_slot()))
+			_menu("resume_career")
+		"resume_career":
 			if GS.load_game():
+				GS.save_game() # so that Continue brings back this one, even if you leave before the day is over
 				begin_day()
-		"new":
-			if GS.has_save():
-				menus.open("confirm")
-			else:
-				_menu("new_home")
-		"new_home": # choose where to live first
-			GS.reset()
-			open_homes("first")
-		"homes":
-			open_homes("evening")
+		"careers":
+			menus.turn_to("careers")
 		"way_home":
 			if GS.route.has({"poi": GS.home}):
 				GS.toggle_poi(GS.home)
@@ -621,6 +687,7 @@ func _menu(what: String) -> void:
 			GS.pass_out()
 		"new_yes":
 			GS.reset()
+			GS.save_game() # the career exists from its first minute
 			begin_day()
 		"title":
 			menus.open("title")
@@ -630,13 +697,8 @@ func _menu(what: String) -> void:
 			pixels = (pixels + 1) % 3
 			_fit_view()
 			_save_settings()
-		"buildings":
-			buildings = (buildings + 1) % 3
-			if _iso_on:
-				city.open_roads(_roads_in_use(), true)
-			_save_settings()
-		"instant":
-			instant = not instant
+		"circle":
+			circle = [1, 3, 0, 2][circle]
 			_save_settings()
 		"view":
 			_switch_view()
@@ -696,8 +758,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		Sfx.toggle_mute()
 	elif e.is_action_pressed("view") and state == RIDE:
 		_switch_view()
-	elif e.is_action_pressed("back_look") and state == RIDE and _iso_on:
-		_iso_want = snappedf(_iso_want - PI / 4, PI / 2) + PI * 0.75 # on to the next corner
+	elif by_hand and iso and state == RIDE and e.is_action_pressed("back_look"): # on to the next corner
+		_turned = snappedf(_turned - PI / 4, PI / 2) + PI * 0.75
+	elif by_hand and iso and state == RIDE and e is InputEventMouseMotion and e.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
+		_turned -= e.relative.x * 0.01
 	elif e.is_action_pressed("pause"):
 		if menus.visible and menus.back():
 			pass
@@ -711,8 +775,6 @@ func _unhandled_input(e: InputEvent) -> void:
 			planner.close()
 		elif shop.visible:
 			shop.close()
-		elif homes.visible and homes.mode == "first":
-			_title()
 		elif homes.visible:
 			homes.close()
 	elif e.is_action_pressed("plan"):
@@ -829,7 +891,7 @@ func use() -> void:
 		"garage":
 			open_shop()
 		"home":
-			open_homes("door", p.id)
+			open_homes(p.id)
 		"office":
 			open_planner()
 			planner.show_tab(1)
@@ -849,7 +911,9 @@ func _cargo_changed() -> void:
 	for p in GS.cargo:
 		alive[p.id] = true
 		if not _markers.has(p.id):
-			var n := _marker(Color("35e07c"), 2.4 if graph.edges[p.edge].type > 0 else 1.7, 11.0)
+			var col := FARE_COL if p.get("kind", "") == "fare" else Color("35e07c")
+			var n := _marker(col, 2.4 if graph.edges[p.edge].type > 0 else 1.7, 7.0)
+			float_point(n, col)
 			n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 			var who := MeshInstance3D.new()
 			who.mesh = Models.get_mesh("person")
@@ -945,7 +1009,7 @@ func _handover(dt: float) -> void:
 			"office":
 				hud.prompt = "[F] %s: %s in the till" % [GS.company.name, GS.cash(GS.company.till)]
 			"home":
-				hud.prompt = "[F] Home: go to bed, or move" if q.id == GS.home else "[F] Look at %s: %s" % [q.name, "yours" if GS.homes.has(q.id) else "%s a day" % GS.cash(q.data.rent)]
+				hud.prompt = "[F] Home: go to bed, or move" if q.id == GS.home else ("[F] %s: move in" if GS.homes.has(q.id) or q.data.rent == 0 else "[F] %s: rent or buy") % q.name
 			"fuel":
 				hud.prompt = ("[F] Swap battery  %s" if GS.electric() else "[F] Fill up  %s") % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else ("Battery is full" if GS.electric() else "Tank is full")
 	elif speed < 3.0:
@@ -1023,13 +1087,9 @@ func _process(dt: float) -> void:
 		cam.look_at(c + Vector3(sin(_orbit * 1.3) * 6.0, 5, -14))
 	elif _iso_on:
 		_iso_camera(dt)
-		_look -= dt
-		if _look <= 0.0:
-			_look = 0.2
-			city.open_roads(_roads_in_use())
-		city.ease_cut(99.0 if instant else dt)
 	else:
 		_camera(dt)
+	_turn_signs()
 	_set_rain(GS.weather.rain(GS.minute))
 	_storm(dt)
 	rain.position = Vector3(player.pos.x, 13 + player.height, player.pos.y) if _iso_on else cam.position + Vector3(0, 6, 0) - cam.global_basis.z * 5.0
@@ -1060,8 +1120,8 @@ func _process(dt: float) -> void:
 const ISO_PITCH := 0.6155       ## true isometric: atan(1 / sqrt 2)
 const ISO_SIZE := 34.0          ## metres from the bottom to the top of the screen
 const ISO_FAR := 140.0
-const BUBBLE := [9.6, 0.36]      ## see-through circle round the bike: least radius, and share of the view height
-const VIEW_REACH := 60.0        ## metres around the rider where the route is kept in view
+const BUBBLE := [12.5, 0.47]     ## see-through circle round the bike: least radius, and share of the view height
+const CHASE_ZOOM := 1.7          ## how far out the chase view starts
 const ZOOM_MIN := [0.65, 0.45]
 const ZOOM_MAX := [2.6, 1.65]
 var _zoom_dirty := 0.0          ## counts down to saving a new zoom
@@ -1073,20 +1133,26 @@ func _fold_phone(down: bool) -> void:
 		_save_settings()
 
 func _switch_view() -> void:
-	iso = not iso
+	if iso and not by_hand:
+		by_hand = true
+		_turned = _iso_yaw
+	else:
+		iso = not iso
+		by_hand = false
 	_apply_view()
 	_save_settings()
+	GS.toast.emit("Camera: " + ("turn it yourself with Q, E or the right mouse button" if by_hand else "isometric, follows the bike" if iso else "chase"), GS.INFO)
 
 ## Sets the camera, shadows, rain and houses up for the chosen view.
 func _apply_view() -> void:
 	menus.iso = iso
+	menus.by_hand = by_hand
 	menus.queue_redraw()
 	var on := iso and state != TITLE or state == EDIT
 	if on == _iso_on:
 		return
 	_cam_pos = Vector3.INF
 	_iso_focus = Vector2.INF
-	_iso_yaw = _iso_want
 	_swing = 0.0
 	_iso_on = on
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL if on else Camera3D.PROJECTION_PERSPECTIVE
@@ -1096,54 +1162,17 @@ func _apply_view() -> void:
 	_rain_level = -1
 	_rain_drop.size = Vector3(0.07, 0.9, 0.07) if on else Vector3(0.025, 0.7, 0.025)
 	RenderingServer.global_shader_parameter_set("iso", 1.0 if on else 0.0)
-	city.cut_for_view(_cut_dir() if on else Vector2.ZERO, tan(ISO_PITCH))
-	if on and state != EDIT:
-		city.open_roads(_roads_in_use(), true)
-
-## Roads the isometric view must not hide: the one being ridden, those off the
-## junction coming up, and nearby stretches of the route, stops and depots.
-func _roads_in_use() -> PackedInt32Array:
-	if buildings > 0:
-		return PackedInt32Array()
-	var use := {}
-	var here := graph.edges[player.loc.edge if not player.loc.is_empty() else graph.locate(player.pos).edge]
-	use[here.id] = true
-	if here.deck: # up on a flyover: what hides the road below it hides you too
-		for ei in graph.near(player.pos):
-			var e := graph.edges[ei]
-			if not e.deck and Geometry2D.get_closest_point_to_segment(player.pos, e.pa, e.pb).distance_to(player.pos) < e.half + 1.0:
-				use[ei] = true
-	for n in [here.a, here.b]:
-		if graph.nodes[n].distance_to(player.pos) < 34.0:
-			for ei in graph.node_edges[n]:
-				use[ei] = true
-	for ei in path_edges:
-		use[ei] = true
-	for p in GS.cargo + city.pois:
-		if p.stop.distance_to(player.pos) < VIEW_REACH:
-			use[p.edge] = true
-	var out := PackedInt32Array()
-	for ei in use:
-		var e := graph.edges[ei]
-		if not e.deck and Geometry2D.get_closest_point_to_segment(player.pos, e.pa, e.pb).distance_to(player.pos) < VIEW_REACH:
-			out.append(ei)
-	out.sort()
-	return out
+	city.far_sight(on)
 
 const TURN := 1.7               ## radians a second while Q or E is held
 
-## Houses are cut for the nearest of sixteen directions.
-func _cut_dir() -> Vector2:
-	var yaw := snappedf(_iso_yaw, PI / 8)
-	return Vector2(sin(yaw), cos(yaw))
-
-## Whether a flyover or the metro line does.
-func under_deck() -> bool:
-	return city.covered(player.pos, player.height, Vector2(sin(_iso_yaw), cos(_iso_yaw)), tan(ISO_PITCH), player.deck)
-
-## Whether a wall or roof stands between the isometric camera and the rider.
+## Whether a wall, roof, tree or flyover stands between the isometric camera and the rider.
 func rider_hidden() -> bool:
 	var toward := Vector2(sin(_iso_yaw), cos(_iso_yaw))
+	if city.covered(player.pos, player.height, toward, tan(ISO_PITCH), player.deck):
+		return true
+	if city.behind_tree(player.pos, player.height + 1.0, Vector3(toward.x * cos(ISO_PITCH), sin(ISO_PITCH), toward.y * cos(ISO_PITCH))):
+		return true
 	var solid := city.solid
 	var d := 0.8
 	while d < 160.0:
@@ -1165,9 +1194,12 @@ func rider_hidden() -> bool:
 	return false
 
 func _iso_camera(dt: float) -> void:
-	_iso_want += Input.get_axis("turn_left", "turn_right") * TURN * dt
-	_iso_yaw = lerpf(_iso_yaw, _iso_want, 1.0 - exp(-9.0 * dt))
-	city.turn_view(_cut_dir(), tan(ISO_PITCH))
+	if by_hand:
+		_turned += Input.get_axis("turn_left", "turn_right") * TURN * dt
+		_iso_yaw = lerp_angle(_iso_yaw, _turned, 1.0 - exp(-12.0 * dt))
+	else:
+		var d := _behind(dt)
+		_iso_yaw = atan2(-d.x, -d.y)
 	var toward := Vector3(sin(_iso_yaw) * cos(ISO_PITCH), sin(ISO_PITCH), cos(_iso_yaw) * cos(ISO_PITCH))
 	# lean the view ahead so there is time to read the traffic
 	var want := player.pos + player.vel * 0.75
@@ -1190,22 +1222,17 @@ func _iso_camera(dt: float) -> void:
 		_bubble_at = player.pos
 	_bubble_at = _bubble_at.lerp(player.pos, 1.0 - exp(-10.0 * dt))
 	RenderingServer.global_shader_parameter_set("iso_focus", Vector3(_bubble_at.x, player.height, _bubble_at.y))
-	_open_hold = 0.35 if buildings != 2 and rider_hidden() else _open_hold - dt # no blinking in the gaps between houses
+	_open_hold = 0.5 if circle == 3 or circle != 2 and rider_hidden() else _open_hold - dt # no blinking in the gaps between houses
 	_open = move_toward(_open, 1.0 if _open_hold > 0.0 else 0.0, dt * (5.0 if _open_hold > 0.0 else 2.5))
-	if instant:
+	if circle == 1:
 		_open = 1.0 if _open_hold > 0.0 else 0.0
 	RenderingServer.global_shader_parameter_set("iso_open", _open)
-	# trees and flyovers are never opened: an arrow shows where the rider is
-	if under_deck() or city.behind_tree(player.pos, player.height + 1.0, toward):
-		_covered = minf(_covered + dt, 0.5)
-	else:
-		_covered = maxf(_covered - dt, 0.0)
-	RenderingServer.global_shader_parameter_set("iso_snap", 1.0 if instant else 0.0)
+	RenderingServer.global_shader_parameter_set("iso_snap", 1.0 if circle == 1 else 0.0)
 	var seen := Vector2(-player.forward().y, player.forward().x).dot(Vector2(sin(_iso_yaw), cos(_iso_yaw)))
 	if absf(seen) > 0.15:
 		player.near_side = -signf(seen)
 	RenderingServer.global_shader_parameter_set("iso_scroll", Vector2(posmod(roundi(p.dot(b.x) / px), 4), posmod(-roundi(p.dot(b.y) / px), 4)))
-	RenderingServer.global_shader_parameter_set("iso_bubble", 0.0 if buildings == 2 else maxf(BUBBLE[0], cam.size * BUBBLE[1]))
+	RenderingServer.global_shader_parameter_set("iso_bubble", maxf(BUBBLE[0], cam.size * BUBBLE[1]))
 
 ## Where a spot in the world shows on screen, 0..1, or INF when out of view.
 func on_screen(p: Vector2, y: float) -> Vector2:
@@ -1215,9 +1242,9 @@ func on_screen(p: Vector2, y: float) -> Vector2:
 	var q := cam.unproject_position(at) / Vector2(world.size)
 	return q if Rect2(0, 0, 1, 1).has_point(q) else Vector2.INF
 
-## Where the rider is on screen when whole buildings may hide them, 0..1, or INF.
+## Where the rider is on screen when they may be hidden and the circle is off, 0..1, or INF.
 func rider_mark() -> Vector2:
-	if not _iso_on or buildings != 2 and _covered < 0.25:
+	if not _iso_on or circle != 2:
 		return Vector2.INF
 	return cam.unproject_position(player.position + Vector3(0, 2.6, 0)) / Vector2(world.size)
 
@@ -1227,30 +1254,36 @@ func _load_settings() -> void:
 	var f := ConfigFile.new()
 	if f.load(SETTINGS) == OK:
 		pixels = clampi(int(f.get_value("view", "pixels", pixels)), 0, 2)
-		iso = bool(f.get_value("view", "isometric", iso))
-		buildings = clampi(int(f.get_value("view", "buildings", buildings)), 0, 2)
-		menus.buildings = buildings
-		instant = bool(f.get_value("view", "instant", instant))
-		menus.instant = instant
+		var older := not f.has_section_key("view", "defaults") # from when the game began in a close chase view
+		if not older:
+			iso = bool(f.get_value("view", "isometric", iso))
+			by_hand = iso and bool(f.get_value("view", "by_hand", false))
+			_turned = float(f.get_value("view", "hand", _turned))
+		var was := 2 if int(f.get_value("view", "buildings", 0)) == 2 else 1 if bool(f.get_value("view", "instant", false)) else 0 # from when there were two settings
+		circle = clampi(int(f.get_value("view", "circle", was)), 0, 3)
+		menus.circle = circle
 		hud.folded = bool(f.get_value("view", "phone_down", false))
 		hud._mini.zoom = clampf(float(f.get_value("view", "zoom_phone", Hud.Minimap.ZOOM)), Hud.Minimap.FAR, Hud.Minimap.NEAR)
 		Sfx.radio.tune_to(int(f.get_value("radio", "station", 0)))
 		Sfx.radio.set_level(int(f.get_value("radio", "level", 1)))
 		for k in 2:
-			zoom[k] = clampf(float(f.get_value("view", ["zoom_chase", "zoom_iso"][k], 1.0)), ZOOM_MIN[k], ZOOM_MAX[k])
+			zoom[k] = clampf(float(f.get_value("view", ["zoom_chase", "zoom_iso"][k], zoom[k])), ZOOM_MIN[k], ZOOM_MAX[k])
+		if older and is_equal_approx(zoom[0], 1.0): # never touched
+			zoom[0] = CHASE_ZOOM
 		_zoom = zoom.duplicate()
 
 func _save_settings() -> void:
 	menus.pixels = pixels
-	menus.buildings = buildings
-	menus.instant = instant
+	menus.circle = circle
 	menus.queue_redraw()
 	if GS.saving:
 		var f := ConfigFile.new()
 		f.set_value("view", "pixels", pixels)
 		f.set_value("view", "isometric", iso)
-		f.set_value("view", "buildings", buildings)
-		f.set_value("view", "instant", instant)
+		f.set_value("view", "by_hand", by_hand)
+		f.set_value("view", "hand", wrapf(_turned, -PI, PI))
+		f.set_value("view", "defaults", 2)
+		f.set_value("view", "circle", circle)
 		f.set_value("view", "phone_down", hud.folded)
 		f.set_value("view", "zoom_chase", zoom[0])
 		f.set_value("view", "zoom_iso", zoom[1])
@@ -1259,8 +1292,8 @@ func _save_settings() -> void:
 		f.set_value("radio", "level", Sfx.radio.level)
 		f.save(SETTINGS)
 
-func _camera(dt: float) -> void:
-	player.near_side = 1.0
+## The way both cameras look: along with the bike, swung round by Q and E, or back while C is held.
+func _behind(dt: float) -> Vector2:
 	var f := player.forward()
 	var back := Input.is_action_pressed("back_look")
 	_cam_dir = _cam_dir.slerp(f, 1.0 - exp(-5.5 * dt)) if _cam_dir.dot(f) > -0.95 else f
@@ -1269,34 +1302,88 @@ func _camera(dt: float) -> void:
 	_swing_rest = 0.0 if turn != 0.0 else _swing_rest + dt
 	if _swing_rest > 1.5 and player.vel.length() > 4.0: # riding on: settle behind the bike again
 		_swing *= exp(-1.8 * dt)
-	var d := -f if back else _cam_dir.normalized().rotated(-_swing)
+	return -f if back else _cam_dir.normalized().rotated(-_swing)
+
+func _camera(dt: float) -> void:
+	player.near_side = 1.0
+	var back := Input.is_action_pressed("back_look")
+	var d := _behind(dt)
 	var v := player.vel.length()
 	_zoom[0] = lerpf(_zoom[0], zoom[0], 1.0 - exp(-12.0 * dt))
 	var dist: float = (4.6 + v * 0.07) * _zoom[0]
 	var free := 1.0 if player.deck >= 0 else city.solid.ray(player.pos, player.pos - d * (dist + 0.5), 1.9 if _zoom[0] < 1.05 else 2.1) # from further out, look past poles and trunks
-	var asked := dist
-	dist = maxf(1.5, free * (dist + 0.5) - 0.5)
-	# a wall behind the bike: climb instead of backing off
-	var climb := minf((asked - dist) * 0.6, 5.0) * clampf(_zoom[0] - 1.0, 0.0, 1.0)
-	var up := lerpf(2.9, 2.45, clampf(dist / 5.0, 0.0, 1.0)) + maxf(0.0, dist - 6.0) * 0.4 + climb
-	var spot := player.pos - d * dist
-	var floor_y := graph.height(spot, player.deck)
-	_eye = lerpf(_eye, maxf(player.height, floor_y), 1.0 - exp(-10.0 * dt)) if _cam_pos.is_finite() else player.height
+	var fresh := not _cam_pos.is_finite() or back
+	# a wall behind: come in at once, but back off slowly, and always at the same height. Between
+	# close walls that keeps it still.
+	var room := clampf(free * (dist + 0.5) - 0.5, minf(2.2, dist), dist)
+	room /= dist
+	_room = room if fresh else lerpf(_room, room, 1.0 - exp(-(12.0 if room < _room else 1.3) * dt))
+	_back = dist * _room
+	var up := lerpf(2.9, 2.45, clampf(dist / 5.0, 0.0, 1.0)) + maxf(0.0, dist - 6.0) * 0.4
+	var spot := player.pos - d * _back
+	var rest := maxf(player.height, Terrain.h(spot) - 1.0)
+	# small ups and downs pass under the camera, a real climb takes it along
+	_eye = player.height if fresh else lerpf(_eye, rest, 1.0 - exp(-(1.6 + 9.0 * clampf(absf(rest - _eye) - 0.25, 0.0, 1.0)) * dt))
+	_tilt = lerpf(_tilt, clampf(player.slope * d.dot(player.forward()), -0.4, 0.4), 1.0 - exp(-4.0 * dt))
 	var want := Vector3(spot.x, _eye + up, spot.y)
-	if player.deck < 0:
-		for e in graph.decks: # stay under a flyover while riding beneath it
-			var q := spot - e.pa
-			var above := e.lift(q.dot(e.dir))
-			if absf(q.dot(e.right)) < e.half + 0.6 and above > Flyover.CLEAR:
-				want.y = minf(want.y, above - Flyover.THICK - 0.35)
-	if not _cam_pos.is_finite() or back or _cam_pos.distance_to(want) > 14.0:
+	if fresh or Vector2(_cam_pos.x - want.x, _cam_pos.z - want.z).length() > 14.0:
 		_cam_pos = want
+		_beneath = -1
+	want.y = _between_decks(want)
+	var level := lerpf(_cam_pos.y, want.y, 1.0 - exp(-(6.0 if want.y < _cam_pos.y else 4.0) * dt)) # never in one jump
 	_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-14.0 * dt))
+	_cam_pos.y = want.y if fresh else maxf(level, _ground(Vector2(_cam_pos.x, _cam_pos.z)) + 0.9)
 	_shake = maxf(0.0, _shake - dt * 1.8)
 	var j := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.5
 	cam.position = _cam_pos + j
-	cam.look_at(Vector3(player.pos.x + d.x * 3.5, 1.35 + player.height + clampf(player.slope * d.dot(f), -0.4, 0.4) * 3.0, player.pos.y + d.y * 3.5) + j)
+	var ahead := lerpf(1.5, 3.5, clampf(_back / 5.0, 0.0, 1.0)) # keeps the bike in the picture from close by
+	cam.look_at(Vector3(player.pos.x + d.x * ahead, 1.35 + lerpf(player.height, _eye, 0.5) + _tilt * 3.0, player.pos.y + d.y * ahead) + j)
 	cam.fov = lerpf(cam.fov, 66.0 + v * 0.8, 1.0 - exp(-4.0 * dt))
+
+## How high the street camera may be at `want`: over the ramps and flyovers it is above, and under
+## the one the rider has gone beneath. Both limits come on little by little, or the view would jump.
+func _between_decks(want: Vector3) -> float:
+	var y := want.y
+	var least := Terrain.h(Vector2(want.x, want.z)) + 1.4
+	var spot := Vector2(want.x, want.z)
+	var head := player.height + 1.2
+	for e in graph.decks:
+		var mine := player.pos - e.pa
+		var on := mine.dot(e.dir)
+		var here := absf(mine.dot(e.right)) < e.half and on > 0.0 and on < e.length
+		if here and e.id != player.deck and e.lift(on) - player.height > Flyover.CLEAR - 0.6: # bridges start up on the dyke, so what counts is the room above the rider
+			_beneath = e.id
+		var q := spot - e.pa
+		var s := clampf(q.dot(e.dir), 0.0, e.length)
+		var out := Vector2(q.dot(e.dir) - s, maxf(0.0, absf(q.dot(e.right)) - e.half - 0.6)).length()
+		if e.id == _beneath and e.id != player.deck:
+			var crossed := here
+			for i in range(1, 17): # what the line of sight passes under
+				var p := player.pos.lerp(spot, i / 16.0) - e.pa
+				var at := p.dot(e.dir)
+				if at > 0.0 and at < e.length and absf(p.dot(e.right)) < e.half + 0.6 and e.lift(at) > head:
+					crossed = true
+					y = minf(y, head + maxf(0.6, e.lift(at) - Flyover.THICK - 0.35 - head) * 16.0 / i)
+			if not crossed:
+				_beneath = -1
+		elif out < 6.0 and _over(e, s):
+			least = maxf(least, e.lift(s) + 1.4 - out * 0.7)
+	return maxf(y, least)
+
+## Whether the camera is above this ramp or flyover at `s`, rather than below it.
+func _over(e: RoadGraph.Edge, s: float) -> bool:
+	var up := e.lift(s)
+	return e.id == player.deck or up - Terrain.h(e.pa + e.dir * s) <= Flyover.CLEAR or e.id != _beneath and _cam_pos.y > up - 0.25
+
+## The ground under the street camera, ramps included.
+func _ground(p: Vector2) -> float:
+	var y := Terrain.h(p)
+	for e in graph.decks:
+		var q := p - e.pa
+		var s := q.dot(e.dir)
+		if s > 0.0 and s < e.length and absf(q.dot(e.right)) < e.half and _over(e, s):
+			y = maxf(y, e.lift(s))
+	return y
 
 func _path_clear() -> void:
 	path_points = PackedVector2Array()

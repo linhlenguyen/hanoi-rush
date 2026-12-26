@@ -46,6 +46,11 @@ class Hunter:
 	var wait := 0.0
 	var asked := false            ## friends have thought of telling you about this one
 	var tipped := false           ## and did
+	var mad := 0.0                ## seconds since they lost their temper
+	var solid := false            ## rides round other vehicles, not through them
+	var lift := 0.0               ## how high up a flyover
+	var held := 0.0               ## seconds without getting on
+	var veer := 0.0               ## the way round they are taking
 
 var game: Node
 var city: CityBuilder
@@ -145,6 +150,7 @@ func _officer(p: Vector2, d: Vector2) -> Hunter:
 	h.pos = p
 	h.dir = d
 	h.vmax = COP_SPEED
+	h.solid = true
 	h.node = Node3D.new()
 	h.node.add_child(_part("police"))
 	h.node.add_child(_part("police_moto", Vector3(1.1, 0, 0.3)))
@@ -191,6 +197,7 @@ func step(dt: float) -> void:
 		_watch(dt)
 		_holding_up(dt)
 		_walkers()
+	traffic.chasers = (cops + angry).filter(func(h): return h.solid and h.state != POST and h.wait <= 0.0)
 	for i in range(cops.size() - 1, -1, -1):
 		var h := cops[i]
 		if h.state != POST and h != _fined:
@@ -264,10 +271,10 @@ func _watch(dt: float) -> void:
 				if Geometry2D.get_closest_point_to_segment(player.pos, o.pa, o.pb).distance_to(player.pos) < o.half + 0.45:
 					doing.pavement = false
 	for k in _wrong:
-		_wrong[k] = _wrong[k] + dt if doing[k] else maxf(0.0, _wrong[k] - dt * 2.0)
+		_wrong[k] = minf(_wrong[k] + dt, PATIENCE[k] + 0.1) if doing[k] else maxf(0.0, _wrong[k] - dt * 2.0)
 		if _wrong[k] > 0.5:
 			warning = k
-		if _wrong[k] > PATIENCE[k]:
+		if doing[k] and _wrong[k] > PATIENCE[k]: # not for what you have already stopped doing
 			offence(k)
 
 ## The rider broke the law. Any officer who can see it gives chase.
@@ -502,15 +509,21 @@ func _walkers() -> void:
 			enrage(w)
 		offence("hit")
 
+const FUME := 2.5                 ## seconds an angry person glares at you before coming after you
+
 ## Someone in the traffic, or on foot, has had enough and comes after the rider.
 func enrage(who: Object) -> void:
 	var h := Hunter.new()
 	h.who = who
+	if who is Traffic.Agent:
+		who.sway = 0.0
+		h.solid = true
 	h.state = HUNT
 	h.pos = who.pos
 	h.dir = who.dir
 	h.vmax = RIDER_SPEED if who is Traffic.Agent else WALKER_SPEED
-	h.wait = 0.8 if who is Traffic.Agent else 2.3 # up off the ground first
+	h.wait = FUME + (who.fallen if who is Traffic.Walker else 0.0) # up off the ground first
+	who.fuming = true
 	h.crumb = _trail_from + _trail.size() - 1
 	who.hunted = true
 	angry.append(h)
@@ -519,10 +532,15 @@ func enrage(who: Object) -> void:
 ## Returns false when they have finished with you.
 func _chase_angrily(h: Hunter, dt: float) -> bool:
 	h.wait -= dt
+	h.mad += dt
 	if h.wait > 0.0:
-		if h.who is Traffic.Walker and h.who.fallen > 0.0: # still sliding along the road
+		if h.who is Traffic.Walker: # still sliding along the road, then on their feet and facing you
 			h.pos = h.who.pos
+			if h.who.fallen <= 0.0 and player.pos.distance_to(h.pos) > 0.1:
+				h.who.dir = (player.pos - h.pos).normalized()
+				h.dir = h.who.dir
 		return true
+	h.who.fuming = false
 	h.time += dt
 	var afoot := h.who is Traffic.Walker
 	if h.time > (9.0 if afoot else 16.0) or h.pos.distance_to(player.pos) > 75.0:
@@ -558,7 +576,7 @@ func _hunt(h: Hunter, dt: float) -> void:
 			h.crumb = _nearest_crumb(h.pos)
 	else:
 		h.crumb = maxi(h.crumb, _trail_from)
-		while h.crumb < _trail_from + _trail.size() - 1 and h.pos.distance_to(_trail[h.crumb - _trail_from]) < 2.5:
+		while h.crumb < _trail_from + _trail.size() - 1 and h.pos.distance_to(_trail[h.crumb - _trail_from]) < (4.0 if h.solid else 2.5): # a bus may stand on it
 			h.crumb += 1
 		_move(h, _trail[h.crumb - _trail_from], h.vmax, dt)
 
@@ -581,7 +599,55 @@ func _move(h: Hunter, to: Vector2, v: float, dt: float) -> void:
 	var want := (to - h.pos).normalized()
 	if want == Vector2.ZERO:
 		return
+	if h.solid:
+		var way := _round(h, want, h.pos.distance_to(to))
+		want = way[0]
+		v = minf(v, way[1])
 	h.dir = h.dir.slerp(want, 1.0 - exp(-7.0 * dt)).normalized() if h.dir.dot(want) > -0.95 else want
-	h.speed = move_toward(h.speed, v, 8.0 * dt)
+	h.speed = move_toward(h.speed, v, (22.0 if v < h.speed and h.solid else 8.0) * dt)
+	var was := h.pos
 	h.pos += (h.dir if h.dir.dot(want) > 0.4 else want) * minf(h.speed * dt, h.pos.distance_to(to))
 	h.deck = graph.deck_at(h.pos, h.deck)
+	h.lift = graph.edges[h.deck].lift((h.pos - graph.edges[h.deck].pa).dot(graph.edges[h.deck].dir)) if h.deck >= 0 else 0.0
+	if h.solid:
+		_bump_off(h, was, dt)
+
+const GIRTH := 0.55               ## a motorbike's elbows
+
+## The way past whatever stands between a chaser and where they want to go: [direction, top speed].
+func _round(h: Hunter, want: Vector2, far: float) -> Array:
+	var best := want
+	var room := -1.0
+	var side := signf(h.veer) if h.veer != 0.0 else 1.0
+	for turn: float in [0.0, 0.3, -0.3, 0.6, -0.6, 1.0, -1.0, 1.45, -1.45]:
+		var d := want.rotated(turn * side) # the side taken last time first, so they do not dither
+		var free := 0.0
+		var reach := minf(6.5, far)
+		while free < reach:
+			var p := h.pos + d * minf(free + 0.9, reach)
+			if not traffic.contact(p, GIRTH + 0.1, h.lift).is_empty() or h.deck < 0 and turn != 0.0 and city.solid.push_out(p, GIRTH)[1] != Vector2.ZERO:
+				break
+			free += 0.9
+		if free >= reach:
+			h.veer = turn * side
+			return [d, INF]
+		if free > room + 0.5:
+			room = free
+			best = d
+	return [best, 1.0 + maxf(0.0, room) * 2.2]
+
+## Vehicles push a chaser out, and walls as well. Held up for long, they get the traffic to let them by.
+func _bump_off(h: Hunter, was: Vector2, dt: float) -> void:
+	for i in 4:
+		var hit := traffic.contact(h.pos, GIRTH, h.lift)
+		if hit.is_empty():
+			break
+		h.pos += hit[1] * (hit[2] + 0.01)
+		h.speed = minf(h.speed, maxf(1.5, hit[0].speed + 1.0))
+	if h.deck < 0:
+		h.pos = city.solid.push_out(h.pos, GIRTH)[0]
+	h.held = h.held + dt if h.pos.distance_to(was) < 1.2 * dt else maxf(0.0, h.held - dt * 2.0)
+	if h.held > 1.0:
+		h.held = 0.0
+		h.veer = -h.veer
+		traffic.make_way(h.pos, h.lift)

@@ -514,16 +514,15 @@ static var GARAGES: Array = []
 
 ## Places to live. rent: a day, price: to buy, rest: how much further a night's sleep there takes you.
 const HOMES := [
-	{"id": "ngatuso", "name": "Nhà Trọ Ngã Tư Sở", "at": [-560, 505], "rent": 45, "price": 1400, "rest": 1.0, "floors": 3, "wall": "e3c98f", "roof": "tile", "text": "Where every courier starts out."},
-	{"id": "tro", "name": "Phòng Trọ Bạch Mai", "at": [110, 460], "rent": 30, "price": 900, "rest": 0.9, "floors": 2, "wall": "c9b184", "roof": "tin", "text": "A bed, a fan, thin walls. The cheapest."},
+	{"id": "ngatuso", "name": "Nhà Trọ Ngã Tư Sở", "at": [-560, 505], "rent": 0, "price": 0, "rest": 1.0, "floors": 3, "wall": "e3c98f", "roof": "tile", "text": "Your first room, rent-free."},
+	{"id": "tro", "name": "Phòng Trọ Bạch Mai", "at": [110, 460], "rent": 30, "price": 900, "rest": 0.9, "floors": 2, "wall": "c9b184", "roof": "tin", "text": "A bed, a fan, thin walls."},
 	{"id": "tapthe", "name": "Tập Thể Khâm Thiên", "at": [-190, 150], "rent": 60, "price": 1900, "rest": 1.0, "floors": 5, "wall": "d8b15e", "roof": "flat", "text": "An old block near the station."},
 	{"id": "lang", "name": "Chung Cư Cầu Giấy", "at": [-440, 60], "rent": 75, "price": 2300, "rest": 1.05, "floors": 8, "wall": "d5dbe0", "roof": "flat", "text": "A small new flat with a lift."},
 	{"id": "vuon", "name": "Nhà Vườn Long Biên", "at": [470, 30], "rent": 50, "price": 1700, "rest": 1.15, "floors": 1, "wall": "efe3c2", "roof": "tile", "text": "Quiet garden, long way to work."},
 	{"id": "phoco", "name": "Nhà Ống Phố Cổ", "at": [70, -190], "rent": 110, "price": 3800, "rest": 1.1, "floors": 4, "wall": "e9c46a", "roof": "tile", "text": "In the middle of everything."},
 	{"id": "hotay", "name": "Biệt Thự Hồ Tây", "at": [-290, -330], "rent": 150, "price": 5200, "rest": 1.25, "floors": 3, "wall": "f4efe2", "roof": "tile", "text": "Lake breeze, and you sleep like a log."},
 ]
-const FIRST_HOME := "ngatuso"
-const CHEAPEST := "tro"
+const FIRST_HOME := "ngatuso"          ## free, for as long as you like; also where you end up without money for rent
 
 static func home(id: String) -> Dictionary:
 	for h in HOMES:

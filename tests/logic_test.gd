@@ -3,6 +3,8 @@ extends Node
 var fails := 0
 var checks := 0
 
+var own := "user://%d_" % OS.get_process_id()   ## two runs side by side must not share files
+
 func ok(c: bool, what: String) -> void:
 	checks += 1
 	if not c:
@@ -10,7 +12,7 @@ func ok(c: bool, what: String) -> void:
 		print("FAIL ", what)
 
 func _ready() -> void:
-	GS.save_path = "user://test_save.json"
+	GS.save_path = (own + "test_save.json")
 	CityData.use_base()
 	var g := RoadGraph.new()
 	g.build()
@@ -178,72 +180,9 @@ func _ready() -> void:
 			many += 1
 	ok(tall / many > 4.5, "alley houses average %.1f floors" % (tall / many))
 	print("alley houses: %d, %.1f floors on average" % [many, tall / many])
-	# isometric view: tall alley houses stay up except where one hides the way
+	# a flyover hides whoever is underneath, and nobody else
 	var toward := Vector2(sin(PI / 4), cos(PI / 4))
 	var rise := tan(0.6155)
-	var t_cut := Time.get_ticks_msec()
-	city.cut_for_view(toward, rise)
-	print("first cut %d ms" % (Time.get_ticks_msec() - t_cut))
-	var up := func() -> float:
-		var sum := 0.0
-		var n := 0
-		for i in city._houses.size():
-			var h: Array = city._houses[i]
-			var by: RoadGraph.Edge = g.edges[g.locate(h[0] + h[1] * (h[3] + 1.5)).edge]
-			if by.type == CityData.ALLEY and not Riverside.here(by):
-				sum += city.height_shown(i) / 3.3
-				n += 1
-		return sum / n
-	ok(up.call() > 4.5, "alley houses stay tall in the isometric view")
-	for ei in [g.locate(Vector2(-190, 75)).edge, g.locate(Vector2(-33, -185)).edge, g.locate(Vector2(-40, 322)).edge]:
-		city.open_roads(PackedInt32Array([ei]), true)
-		var e := g.edges[ei]
-		var hidden := 0
-		for i in city._houses.size(): # does any house still cover the middle of this alley?
-			var h: Array = city._houses[i]
-			if h[0].distance_to((e.pa + e.pb) * 0.5) > 70.0:
-				continue
-			for k in 9:
-				var p := e.at(e.length * (0.1 + 0.1 * k))
-				var d := 1.0
-				while d < 30.0:
-					var q: Vector2 = p + toward * d - h[0]
-					if absf(q.dot(h[1])) < h[3] - 1.0 and absf(q.dot(h[1].orthogonal())) < h[2] - 0.5 and d * rise < city.height_shown(i) - 1.7:
-						hidden += 1
-						break
-					d += 0.8
-		print("%s: %d houses lowered" % [e.name, city._shown.size()])
-		var facing := 0
-		var flat := 0
-		for i in city._houses.size(): # fronts that look at the camera hide nothing of their own road
-			var h: Array = city._houses[i]
-			if g.locate(h[0] + h[1] * (h[3] + 1.5)).edge == ei and h[1].dot(toward) > 0.3:
-				facing += 1
-				if city.height_shown(i) < h[4]:
-					flat += 1
-		ok(flat <= facing * 0.15, "%d of %d houses facing the camera are lowered" % [flat, facing])
-		ok(hidden == 0, "%s is in view when ridden (%d)" % [e.name, hidden])
-	city.open_roads(PackedInt32Array(), true)
-	ok(city._shown.is_empty(), "houses rise again behind you")
-	# landmarks sink for the roads behind them, and flyovers for whoever is underneath
-	var towers := 0
-	for it in CityData.BUILDINGS:
-		if not it.kind in ["glass_tower", "twin_towers"]:
-			continue
-		var at := Vector2(it.at[0], it.at[1])
-		var id := -1
-		for i in city._sights.size():
-			if city._sights[i][0].distance_to(at) < 0.1:
-				id = CityBuilder.SIGHTS + i
-		for road in city._view:
-			if city._view[road].any(func(h): return h[0] == id):
-				towers += 1
-				city.open_roads(PackedInt32Array([road]), true)
-				ok(city.height_shown(id) < city._of(id)[4] * 0.5, "%s sinks for %s" % [it.kind, g.edges[road].name])
-				city.open_roads(PackedInt32Array(), true)
-				ok(city.height_shown(id) == city._of(id)[4], "and stands up again")
-				break
-	ok(towers >= 2, "%d towers can sink" % towers)
 	for o in city.overhead:
 		var under := o.a + o.dir * o.length * 0.5
 		if o.edge != null and o.edge.bridge:
@@ -252,10 +191,25 @@ func _ready() -> void:
 		ok(city.covered(spot, 0.0, toward, rise), "a deck hides the rider below")
 		if o.edge != null:
 			ok(not city.covered(under, o.edge.lift(o.length * 0.5), toward, rise, o.edge.id), "but not whoever rides on it")
-		for road in city._view:
-			ok(not city._view[road].any(func(h): return h[0] == o.id), "and never sinks for a road")
-	city.cut_for_view(Vector2.ZERO)
-	ok(city._shown.is_empty(), "and all are whole in the chase view")
+	# vehicles are solid, even the ones edging out of a knot
+	var jam := Traffic.new()
+	jam.setup(g)
+	var lane: RoadGraph.Edge = g.edges[g.locate(Vector2(-225, 320)).edge]
+	var car := jam.make(Traffic.CAR)
+	car.edge = lane
+	car.fwd = true
+	car.dir = lane.dir
+	car.s = lane.length * 0.5
+	car.lat = 3.0
+	car.pos = lane.at(car.s, car.lat)
+	car.ghost = 1.8
+	jam._hash[Vector2i(floori(car.pos.x / Traffic.HASH), floori(car.pos.y / Traffic.HASH))] = [car]
+	ok(not jam.contact(car.pos - lane.dir * 2.2, 0.35).is_empty(), "a car edging out of a jam is solid")
+	jam.agents.append(car)
+	jam.make_way(car.pos - lane.dir * 2.6)
+	ok(not jam.contact(car.pos - lane.dir * 2.2, 0.35).is_empty(), "and still is when you push at it")
+	ok(jam.contact(car.pos + lane.dir * 1.9, 0.35)[1].dot(lane.dir) > 0.9, "out of its front you come out in front")
+	jam.free()
 	# food: every seller has a price, and each perk does what the prompt says
 	GS.start_day()
 	GS.money = 100
@@ -341,7 +295,7 @@ func _ready() -> void:
 		GS.weather.roll(d)
 		var whole := GS.weather.blocks(420.0, GS.DAWN)
 		var wet_told := whole.any(func(o): return o[2] in ["drizzle", "rain", "storm", "typhoon"])
-		if whole.size() != 6 or whole[0][0] != 420.0 or whole[0][1] != 660.0 or whole[-1][1] != GS.DAWN or wet_told != GS.weather.plan.any(func(q): return Weather.KINDS[q[1]].rain > 0.0) or whole.any(func(o): return Skies.tex(o[2]).get_width() != 40):
+		if whole.size() != 6 or whole[0][0] != 420.0 or whole[0][1] != 660.0 or whole[-1][1] != GS.DAWN or wet_told != GS.weather.plan.any(func(q): return Weather.KINDS[q[1]].rain > 0.0):
 			ok(false, "forecast for day %d: %s" % [d, whole])
 	ok(GS.weather.blocks(1080.0, GS.DAWN).size() == 3, "a shorter forecast for those who start in the evening")
 	GS.weather.roll(1)
@@ -495,8 +449,10 @@ func _ready() -> void:
 		var loud := sqrt(power * 5.0 / maxi(1, samples))
 		ok(samples > 60 * Lofi.RATE and loud > 0.08 and loud < 0.25 and clipped < samples / 2000, "radio %s: %d s, loudness %.2f, %d clipped" % [Lofi.STATIONS[i].name, samples / Lofi.RATE, loud, clipped])
 	GS.money = 500
+	var lost := GS.make_parcel("parcel", CityData.WAREHOUSES[0])
+	GS.cargo = [lost]
 	GS.close_day()
-	ok(GS.money < 500 and GS.cargo.is_empty(), "failed parcels cost money")
+	ok(GS.money == 500 - int(lost.fee * 0.4) and GS.money < 500 and GS.cargo.is_empty(), "failed parcels cost money")
 	var snap := [GS.money, GS.day, GS.up.duplicate(), GS.bike, GS.owned.duplicate(true)]
 	GS.reset()
 	ok(GS.load_game() and [GS.money, GS.day, GS.up] == snap.slice(0, 3) and GS.bike == snap[3] and GS.owned.has_all(snap[4].keys()) and GS.owned[GS.bike].lv == snap[4][GS.bike].lv, "save round trip")
@@ -571,7 +527,7 @@ func _homes() -> void:
 	GS.reset()
 	GS.money = 10000
 	GS.start_day()
-	ok(GS.rent() == CityData.home(CityData.FIRST_HOME).rent, "you begin in a rented room")
+	ok(GS.rent() == 0 and GS.home == CityData.FIRST_HOME, "the first room is free")
 	for h in CityData.HOMES:
 		ok(not GS.poi(h.id).is_empty() and Vector2(h.at[0], h.at[1]).distance_to(GS.poi(h.id).stop) < 60.0, "%s stands in its own district" % h.name)
 	var far := GS.effort(1000.0)
@@ -592,7 +548,15 @@ func _homes() -> void:
 	GS.start_day()
 	GS.go_home()
 	GS.close_day()
-	ok(GS.home == CityData.CHEAPEST, "or to the cheapest room")
+	ok(GS.home == CityData.FIRST_HOME, "or to the free first room")
+	GS.home = "lang"
+	GS.homes = {"lang": true}
+	GS.money = -50
+	GS._pay_rent()
+	ok(GS.home == "lang", "debts never cost you a home of your own")
+	ok(not GS.can_buy(CityData.FIRST_HOME) and not GS.rent_home("tro") and GS.rent_home(CityData.FIRST_HOME) and GS.money == -50, "in debt you can still move back to the free room")
+	GS.homes = {}
+	GS.money = 0
 	GS.start_day()
 	var p := GS.make_parcel("parcel", CityData.WAREHOUSES[0])
 	GS.cargo = [p]
@@ -609,7 +573,7 @@ func _homes() -> void:
 	GS.homes = {"lang": true}
 	GS.save_game()
 	GS.reset()
-	ok(GS.load_game() and GS.homes.has("lang") and GS.home == CityData.CHEAPEST and GS.groggy, "all of it is saved")
+	ok(GS.load_game() and GS.homes.has("lang") and GS.home == CityData.FIRST_HOME and GS.groggy, "all of it is saved")
 	GS.start_day()
 	ok(is_equal_approx(GS.energy, GS.GROGGY), "you start the next day short of stamina")
 	GS.go_home()
@@ -780,6 +744,8 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 		if not g.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(bank, e.pa, e.pb).distance_to(bank) < 12.0):
 			ok(city.solid.ray(bank + Vector2(6, 0), bank - Vector2(3, 0), 0.0) < 1.0, "a wall along the water at %d" % z)
 	ok(doors.size() == 4, "%d addresses at the airport" % doors.size())
+	var quiet := g.edges.filter(func(e): return Traffic._nobody(e))
+	ok(quiet.size() >= 3 and quiet.all(func(e): return city.stalls_on.get(e.id, []).all(func(q): return q[2] in ["sua_xe", "xang_le"])), "no food stalls and their guests on the %d roads by the airport" % quiet.size())
 	for from in ["longbien", "battrang"]:
 		var x := g.explore({"edge": GS.poi(from).edge, "s": GS.poi(from).s}, 600.0)
 		for a in doors:
@@ -797,16 +763,16 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 	var old := CityData.built_in() # a map saved before there was an airport
 	old.version = 1
 	old.roads = CityData.BASE_ROADS.duplicate(true)
-	var f := FileAccess.open("user://old_map.json", FileAccess.WRITE)
+	var f := FileAccess.open((own + "old_map.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(old))
 	f.close()
-	var m := CityData.read("user://old_map.json")
+	var m := CityData.read((own + "old_map.json"))
 	ok(m.roads.size() == CityData.BASE_ROADS.size() + CityData.NEW_ROADS.size(), "older maps get the airport roads")
-	f = FileAccess.open("user://old_map.json", FileAccess.WRITE)
+	f = FileAccess.open((own + "old_map.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(m))
 	f.close()
-	ok(CityData.read("user://old_map.json").roads.size() == m.roads.size(), "once only")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://old_map.json"))
+	ok(CityData.read((own + "old_map.json")).roads.size() == m.roads.size(), "once only")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path((own + "old_map.json")))
 
 ## Everything beyond the river can be reached, over either bridge.
 func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
@@ -893,7 +859,7 @@ func _bottles_and_wind() -> void:
 
 ## A map survives being written and read, and one bad edit does not spoil the rest.
 func _editing() -> void:
-	var path := "user://logic_test_map.json"
+	var path := (own + "logic_test_map.json")
 	ok(CityData.write(CityData.current(), path), "the map can be written")
 	var m := CityData.read(path)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -1047,11 +1013,13 @@ func _calendar() -> void:
 	hold.due = GS.minute + 600.0
 	GS.cargo = [hold]
 	var left: float = hold.due - GS.minute
+	GS.home = "lang" # the first room would cost nothing
 	money = GS.money
 	GS.advance(500.0) # 06:20
 	ok(ended[0] == 0 and GS.day == 2 and GS.minute < 420.0 and not GS.night, "the date changes under way (day %d, %s)" % [GS.day, GS.clock_text(GS.minute)])
 	ok(absf(hold.due - GS.minute - left + 500.0) < 0.01, "deadlines carry over midnight")
 	ok(GS.money == maxi(0, money - GS.rent()) and GS.day_log.rent == GS.rent(), "the rent still falls due")
+	GS.home = CityData.FIRST_HOME
 	GS.tire(GS.STAMINA_RANGE * 0.5)
 	var half := GS.energy
 	ok(half < 0.5 and half > 0.4 and GS.tired() == 0.0, "riding tires you (%.2f)" % half)

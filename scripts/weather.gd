@@ -145,7 +145,7 @@ func next(minute: float) -> Array:
 	return plan[i] if i < plan.size() else []
 
 ## The rest of the day in blocks of four hours, as [from, to, picture]: the worst
-## each block brings, so that a shower is never left out. For pictures see Skies.
+## each block brings, so that a shower is never left out.
 const BLOCK := 240.0
 const WORSE := ["sunny", "cloudy", "fog", "drizzle", "rain", "storm", "typhoon"]
 func blocks(minute: float, until: float) -> Array:

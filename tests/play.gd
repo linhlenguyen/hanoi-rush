@@ -73,7 +73,8 @@ func _ready() -> void:
 	zeal = float(opt("zeal", "1.15"))
 	leap = int(opt("leap", "3000"))
 	start_at = int(opt("start", "2300"))
-	GS.save_path = "user://autoplay_none.json" # there is no such file, so the title offers a new game
+	GS.slots = ["user://autoplay_none.json", "user://autoplay_none_2.json", "user://autoplay_none_3.json"] # there are no such files, so the title offers a new game
+	GS.use_slot(0)
 	game._title()
 	var layer := CanvasLayer.new()
 	layer.layer = 20
@@ -169,8 +170,8 @@ func _opening() -> void:
 	_begun = true
 	await _say("A new game. The goal: a company with 12 riders", 4.0)
 	await _label(game.menus, "New game")
-	await _say("80k to start with. This room is central and cheap", 3.0)
-	await _label(game.homes, "Start here")
+	await _label(game.menus, "Career 1")
+	await _say("80k to start with, and a room that costs nothing", 3.0)
 	GS.money = int(opt("money", str(GS.money)))
 	_note("started")
 	top.line = "First job: find a warehouse"

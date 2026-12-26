@@ -103,15 +103,7 @@ var fields: Array[PackedVector2Array] = []   ## the rice fields across the river
 var _b := {}
 var _limits := points(CityData.LIMITS)
 var _houses: Array = []                ## [centre, front, half width, half depth, height]
-var _road_map := PackedInt32Array()    ## 1 m cells: 0 nothing, else road + 1
-var _lids := {}                        ## view direction -> what _sightlines found
-var _view := {}                        ## the one in use; empty when nothing is cut
-var _view_key := Vector2i.ZERO
-var _jobs := {}                        ## view direction -> [task, result]
-var _easing := {}                      ## house -> height it is moving to
-var _shown := {}                       ## houses currently drawn cut -> height
-var _parts := {}                       ## house or sight -> its pieces
-## Landmarks sink out of the way too; flyovers and trees stay whole. Their ids start at SIGHTS.
+## Landmarks and flyovers, for telling whether they hide the rider. Their ids start at SIGHTS.
 const SIGHTS := 100000
 var _sights: Array = []                ## [centre, front, 0, 0, height, base], like _houses
 var _blocks := {}                      ## sight -> its big pieces: [centre, front, half width, half depth, bottom, top]
@@ -149,7 +141,6 @@ class Overhead:
 					return true
 			q += toward * 0.6
 		return false
-var _open := PackedInt32Array()        ## roads kept in view
 var _numbers := {}
 var _sign_ids := {}
 var _sign_texts: Array = []
@@ -277,135 +268,7 @@ func clear_frame() -> void:
 	solid.frame = Transform2D.IDENTITY
 	_reserved.frame = Transform2D.IDENTITY
 
-## Works out in the background which houses hide which roads, per direction.
-func prepare_views(dirs: Array, rise: float) -> void:
-	_map_roads()
-	for d in dirs:
-		var out := [null]
-		_jobs[_dir_key(d)] = [WorkerThreadPool.add_task(func(): out[0] = _sightlines(d, rise)), out]
-
-func _exit_tree() -> void:
-	for k in _jobs:
-		WorkerThreadPool.wait_for_task_completion(_jobs[k][0])
-	_jobs.clear()
-
-static func _dir_key(d: Vector2) -> Vector2i:
-	return Vector2i((d * 100.0).round())
-
-## Sets up the cutaway for an isometric camera looking from `toward` (ground
-## direction to the camera). `rise` is the tangent of the camera pitch.
-## Houses stay whole until open_roads() names the roads to keep in view.
-## Vector2.ZERO puts the full-height city back.
-func cut_for_view(toward: Vector2, rise := 1.0) -> void:
-	var cut := toward != Vector2.ZERO
-	_view = {}
-	_view_key = Vector2i.ZERO
-	_easing.clear()
-	_open = PackedInt32Array()
-	if cut:
-		var key := _dir_key(toward)
-		if _jobs.has(key):
-			WorkerThreadPool.wait_for_task_completion(_jobs[key][0])
-			_lids[key] = _jobs[key][1][0]
-			_jobs.erase(key)
-		if not _lids.has(key):
-			_map_roads()
-			_lids[key] = _sightlines(toward, rise)
-		_view = _lids[key]
-		_view_key = key
-	if _parts.is_empty():
-		for i in _houses.size():
-			_parts[i] = []
-		for i in _sights.size():
-			_parts[SIGHTS + i] = []
-		for k in _b:
-			for o in _b[k].owned:
-				_parts[o[3]].append([o, k == "house", _shape(k) if o[3] >= SIGHTS else 0])
-	for k in _b:
-		for mi in _b[k].nodes: # an isometric camera sits far away, so distance culling is off
-			mi.visibility_range_end = 0.0 if cut else _b[k].reach
-	for i in _shown.keys():
-		_set_height(i, _of(i)[4])
-
-## Follows a turning camera without a pause: the sightlines for a new direction
-## are worked out in the background and taken up when they are ready.
-func turn_view(toward: Vector2, rise: float) -> void:
-	var key := _dir_key(toward)
-	if key == _view_key:
-		return
-	if not _lids.has(key):
-		if not _jobs.has(key):
-			prepare_views([toward], rise)
-			return
-		if not WorkerThreadPool.is_task_completed(_jobs[key][0]):
-			return
-		WorkerThreadPool.wait_for_task_completion(_jobs[key][0])
-		_lids[key] = _jobs[key][1][0]
-		_jobs.erase(key)
-	var ids := _open
-	_view_key = key
-	_view = _lids[key]
-	_open = PackedInt32Array()
-	_easing.clear()
-	for h in _shown:
-		_easing[h] = _of(h)[4]
-	open_roads(ids)
-
-## Draws one house, and all that hangs on it, cut down to `lid` metres.
-func _set_height(house: int, lid: float) -> void:
-	var full: float = _of(house)[4]
-	var base: float = _of(house)[5]
-	if lid >= full:
-		_shown.erase(house)
-	else:
-		_shown[house] = lid
-	var n := 0
-	for part in _parts[house]:
-		var o: Array = part[0]
-		var x: Transform3D = o[2]
-		if lid < full:
-			if part[2] > 0 and x.basis.y.normalized().y > 0.999: # cut straight through
-				n += 1
-				var tall := x.basis.y.y
-				var low := x.origin.y - (tall * 0.5 if part[2] == 1 else 0.0)
-				var cut := base + lid - (n % 9) * 0.012 # tops at one height would flicker
-				if low > cut - 0.05:
-					x = Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), x.origin)
-				elif low + tall > cut:
-					x.basis.y *= (cut - low) / tall
-					if part[2] == 1:
-						x.origin.y = (cut + low) * 0.5
-			elif part[1]:
-				x.basis.y *= lid / full
-				x.origin.y = base + lid * 0.5
-			elif x.origin.y - base >= full - 0.01 and lid >= 3.3:
-				x.origin.y -= full - lid # roofs ride down with the walls
-			elif x.origin.y - base > lid - 0.4:
-				x = Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), x.origin)
-		o[0].set_instance_transform(o[1], x)
-
-## Roads that must stay in view right now. Houses hiding one sink out of the
-## way; those that hid a road no longer listed rise again.
-func open_roads(ids: PackedInt32Array, at_once := false) -> void:
-	if _view.is_empty() or ids == _open:
-		return
-	var goal := {}
-	for id in _open:
-		for h in _view.get(id, []):
-			goal[h[0]] = _of(h[0])[4]
-	for id in ids:
-		for h in _view.get(id, []):
-			goal[h[0]] = minf(goal.get(h[0], _of(h[0])[4]), h[1])
-	_open = ids
-	for h in goal:
-		if goal[h] != height_shown(h):
-			_easing[h] = goal[h]
-		else:
-			_easing.erase(h)
-	if at_once:
-		ease_cut(99.0)
-
-## How high the thing behind a collision box reaches as drawn right now.
+## How high the thing behind a collision box reaches.
 var _house_at := {}
 func top_of(id: int) -> float:
 	if _house_at.is_empty():
@@ -415,15 +278,12 @@ func top_of(id: int) -> float:
 	if _sight_of.has(id): # its pieces are looked at one by one
 		return -INF
 	var i: int = _house_at.get(Vector2i((c * 10.0).round()), -1)
-	return height_shown(i) + _houses[i][5] if i >= 0 else solid.height[id] + Terrain.h(c)
-
-func height_shown(house: int) -> float:
-	return _shown.get(house, _of(house)[4])
+	return _houses[i][4] + _houses[i][5] if i >= 0 else solid.height[id] + Terrain.h(c)
 
 func _of(id: int) -> Array:
 	return _sights[id - SIGHTS] if id >= SIGHTS else _houses[id]
 
-## Everything added until end_sight() sinks together when it is in the way.
+## Everything added until end_sight() belongs to one landmark.
 func begin_sight(c: Vector2, base := 0.0) -> int:
 	Batch.owner = SIGHTS + _sights.size()
 	_sights.append([c, Vector2.DOWN, 0.0, 0.0, 0.0, base])
@@ -490,6 +350,12 @@ func _measure_crowns() -> void:
 					_crowns[key] = []
 				_crowns[key].append([c, wide * size, box.end.y * 0.32 * size])
 
+## The isometric camera sits far away, so distance culling is off for it.
+func far_sight(on: bool) -> void:
+	for k in _b:
+		for mi in _b[k].nodes:
+			mi.visibility_range_end = 0.0 if on else _b[k].reach
+
 ## Whether a tree top stands between a rider at p, height y, and the camera.
 func behind_tree(p: Vector2, y: float, toward: Vector3) -> bool:
 	var eye := Vector3(p.x, y, p.y)
@@ -506,11 +372,11 @@ func behind_tree(p: Vector2, y: float, toward: Vector3) -> bool:
 					return true
 	return false
 
-## Whether part of a landmark, as drawn right now, stands at p and height y.
+## Whether part of a landmark, stands at p and height y.
 func sight_at(p: Vector2, y: float) -> bool:
 	for e in _block_cells.get(Vector2i(floori(p.x / CollisionGrid.CELL), floori(p.y / CollisionGrid.CELL)), []):
 		var bl: Array = e[1]
-		if y < bl[4] or y > bl[5] or y > _of(e[0])[5] + height_shown(e[0]):
+		if y < bl[4] or y > bl[5]:
 			continue
 		var q: Vector2 = p - bl[0]
 		if absf(q.dot(bl[1])) < bl[3] + 0.4 and absf(q.dot(bl[1].orthogonal())) < bl[2] + 0.4:
@@ -529,9 +395,8 @@ func begin_deck(a: Vector2, dir: Vector2, length: float, half: float, edge: Road
 	overhead.append(o)
 	return o
 
-## The mesh of a deck is never cut or seen through.
 func sheet(o: Overhead, mi: MeshInstance3D) -> void:
-	mi.material_override = Models.solid_material()
+	mi.material_override = Models.prop_material()
 	_sights[o.id - SIGHTS][4] = mi.mesh.get_aabb().end.y + 0.1
 
 ## Whether a deck stands between the camera and a rider at p, on deck `on` if any.
@@ -541,84 +406,6 @@ func covered(p: Vector2, y: float, toward: Vector2, rise: float, on := -1) -> bo
 			return true
 	return false
 
-## Moves houses towards the height they should have.
-func ease_cut(dt: float) -> void:
-	for h in _easing.keys():
-		var to: float = _easing[h]
-		var now := move_toward(height_shown(h), to, dt * 45.0)
-		_set_height(h, now)
-		if now == to:
-			_easing.erase(h)
-
-const MAP_X := 690
-const MAP_Y := 600
-const MAP_W := 1490
-const MAP_H := 1190
-const LOWEST := 1.6
-
-## Marks which road covers each square metre; wide roads win where two overlap.
-func _map_roads() -> void:
-	if not _road_map.is_empty():
-		return
-	_road_map.resize(MAP_W * MAP_H)
-	for t in 3:
-		for e in graph.streets:
-			if e.type != t:
-				continue
-			var n := ceili(e.length / 0.7)
-			var wide := e.half - 0.8 # inset, or fronts on the kerb share a cell with the road
-			var m := ceili(wide * 2.0 / 0.7)
-			for i in n + 1:
-				for j in m + 1:
-					var p := e.at(e.length * i / n, lerpf(-wide, wide, float(j) / m))
-					var at := (floori(p.y) + MAP_Y) * MAP_W + floori(p.x) + MAP_X
-					if at >= 0 and at < _road_map.size():
-						_road_map[at] = e.id + 1
-
-## For one view direction: road -> [[house, height that keeps the road in view]]
-func _sightlines(toward: Vector2, rise: float) -> Dictionary:
-	var out := {}
-	for i in _houses.size():
-		var h: Array = _houses[i]
-		var c: Vector2 = h[0]
-		var f: Vector2 = h[1] * h[3]
-		var r: Vector2 = h[1].orthogonal() * h[2]
-		var far: float = h[4] / rise
-		var over := {}
-		_look_back([c + f + r, c + f - r, c - f + r, c - f - r, c + f, c - f, c + r, c - r], toward, 0.4, far, over)
-		for id in over:
-			if not out.has(id):
-				out[id] = []
-			out[id].append([i, clampf(over[id] * rise, LOWEST, h[4])])
-	for i in _blocks:
-		var base: float = _of(i)[5]
-		var over := {}
-		for bl in _blocks[i]:
-			var f: Vector2 = bl[1] * bl[3]
-			var r: Vector2 = bl[1].orthogonal() * bl[2]
-			var rim := []
-			for side in [[f, r], [-f, r], [r, f], [-r, f]]:
-				var n := maxi(2, ceili(side[1].length() * 2.0 / 2.5))
-				for k in n + 1:
-					rim.append(bl[0] + side[0] + side[1] * (2.0 * k / n - 1.0))
-			_look_back(rim, toward, maxf(0.4, (bl[4] - base) / rise), (bl[5] - base) / rise, over)
-		for id in over:
-			if not out.has(id):
-				out[id] = []
-			out[id].append([i, clampf(over[id] * rise, LOWEST, _of(i)[4])])
-	return out
-
-## Notes how near behind any of these points each road comes, between two distances.
-func _look_back(from: Array, toward: Vector2, near: float, far: float, over: Dictionary) -> void:
-	for q in from:
-		var d := near
-		while d < far:
-			var p: Vector2 = q - toward * d
-			var at := (floori(p.y) + MAP_Y) * MAP_W + floori(p.x) + MAP_X
-			if at >= 0 and at < _road_map.size() and _road_map[at] != 0:
-				var id := _road_map[at] - 1
-				over[id] = minf(over.get(id, INF), d)
-			d += 0.8
 
 func _claim(c: Vector2, front: Vector2, w: float, depth: float, tall: float) -> void:
 	Batch.owner = _houses.size()
@@ -1181,6 +968,12 @@ func _crown(style: int, c: Vector2, hh: float, front: Vector2, w: float, depth: 
 			block(c - out * depth * 0.25, hh + 1.3, Vector3(w * 0.9, 2.6, depth * 0.4), out, col.darkened(0.06))
 			for i in 4:
 				block(c + out * depth * (0.05 + i * 0.12), hh + 2.6, Vector3(w * 0.9, 0.12, 0.14), out, Color("7a5a40"))
+			var reach := depth * 0.46 + 0.1 # from the wall of the roof room to just past the last slat
+			var posts := [0.41] if depth * 0.41 < 4.5 else [0.17, 0.41]
+			for sx in [-0.41, 0.41]: # carried by a bar down each side, on posts
+				block(c + along * w * sx + out * (reach * 0.5 - depth * 0.05), hh + 2.46, Vector3(0.14, 0.16, reach), out, Color("6b4d36"))
+				for at in posts:
+					block(c + along * w * sx + out * depth * at, hh + 1.2, Vector3(0.14, 2.4, 0.14), out, Color("6b4d36"))
 			block(front - out * 0.6, hh + 0.75, Vector3(w * 0.85, 0.7, 0.6), out, _pick(LEAF))
 			if rng.randf() < 0.6:
 				_tank(c - out * depth * 0.25, hh + 2.6, along)
@@ -1510,7 +1303,7 @@ func _furniture(e: RoadGraph.Edge) -> void:
 		var leafy := 0.5
 		if e.name in ["Phan Đình Phùng", "Thanh Niên", "Lạc Long Quân"] or district in [1, 3]:
 			leafy = 0.8
-		var trade: float = 0.34 if district == 0 or e.name in LAKESIDE else 0.2
+		var trade: float = 0.0 if Traffic._nobody(e) else 0.34 if district == 0 or e.name in LAKESIDE else 0.2
 		while s < end:
 			var p := e.at(s, kerb * side)
 			if _blocked(e, s, side) or vistas.overlaps(p, e.dir, Vector2(1.5, 0.5)):
@@ -1555,6 +1348,8 @@ func _furniture(e: RoadGraph.Edge) -> void:
 					put("parked", e.at(s + i * 0.72, (kerb + 0.55) * side), 0.0, Vector3.ONE, out, _pick(BIKE_PAINT))
 				solid.add(e.at(s + (n - 1) * 0.36, (kerb + 0.55) * side), e.dir, Vector2(n * 0.36, 0.8), 1.1)
 				s += n * 0.72 + rng.randf_range(2.0, 5.0)
+			elif r < leafy + 0.4 and trade == 0.0: # no one sits or stands here
+				s += rng.randf_range(5.0, 9.0)
 			elif r < leafy + 0.34:
 				var mark := _goes(e.at(s, (kerb + 0.8) * side))
 				for i in rng.randi_range(1, 3):
@@ -2250,11 +2045,18 @@ func house_at(p: Vector2) -> int:
 			return i
 	return -1
 
+var _house_parts := {}                 ## house -> its pieces
 var _away := {}                        ## what the editor has taken out of sight
 var _item_parts := {}
 
 ## Takes houses and items out of sight, and puts back the ones no longer named.
 func hide_things(houses: Dictionary, which: Dictionary) -> void:
+	if _house_parts.is_empty():
+		for k in _b:
+			for o in _b[k].owned:
+				if not _house_parts.has(o[3]):
+					_house_parts[o[3]] = []
+				_house_parts[o[3]].append(o)
 	if _item_parts.is_empty():
 		for i in items.size():
 			_item_parts[i] = []
@@ -2275,7 +2077,7 @@ func hide_things(houses: Dictionary, which: Dictionary) -> void:
 	_away = now
 
 func _draw_thing(id: int, on: bool) -> void:
-	var parts: Array = _parts.get(id, []).map(func(p): return p[0]) if id >= 0 else _item_parts[-1 - id]
+	var parts: Array = _house_parts.get(id, []) if id >= 0 else _item_parts[-1 - id]
 	for o in parts:
 		o[0].set_instance_transform(o[1], o[2] if on else Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), o[2].origin))
 	if id < 0:

@@ -17,8 +17,6 @@ var _peek := false            ## an alert has brought the folded phone up
 var _alert := ""              ## the one showing now
 var _fold := 0.0              ## the same, eased
 var _mini := Minimap.new()
-var _outlook: Array = []      ## the day's weather, shown for a while as it starts
-var _outlook_t := 0.0
 
 const GLASS := Color(0.06, 0.07, 0.095, 0.86)   ## dark plates over the road
 const PERK_COL := {"full": Color("ff9152"), "awake": Color("7fd6e8")}
@@ -64,7 +62,7 @@ class Minimap extends PixelUI:
 		for s in GS.city.seller_marks(): # places to eat and drink; not the alley ones, they are everywhere
 			if k > 0.28 and s[0].distance_to(pl.pos) < sight: # from further out they would cover the streets
 				Glyphs.put(self, Glyphs.STALL[s[1]], c + (s[0] - pl.pos) * k - Vector2(4, 4))
-		for w in hud.game.fares.people:
+		for w in hud.game.fares.on_offer():
 			_call(c + (w.spot.stop - pl.pos) * k, "face", w == hud.game.fares.request and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35)
 		for s in hud.game.mates.stuck:
 			_call(c + (s.spot.stop - pl.pos) * k, "help")
@@ -135,25 +133,6 @@ func _ready() -> void:
 		_purse = GS.money
 		_change_t = 0.0)
 
-## Puts up the forecast for the day that is starting.
-func show_forecast() -> void:
-	_outlook = GS.weather.blocks(GS.minute, GS.DAWN)
-	_outlook_t = 14.0
-
-## A picture for every four hours with the hours underneath, in the upper right corner.
-func _forecast_card() -> void:
-	if _outlook_t <= 0.0 or game.trouble.warning != "": # a warning needs the same corner
-		return
-	var a := snappedf(clampf(_outlook_t * 2.0, 0.0, 1.0), 0.1)
-	var cell := 50.0
-	var r := Rect2(size.x - 16 - cell * _outlook.size(), 8, cell * _outlook.size() + 8, 58)
-	rbox(r, Color(GLASS, GLASS.a * a), 9)
-	for i in _outlook.size():
-		var o: Array = _outlook[i]
-		var c := r.position.x + 4 + cell * (i + 0.5)
-		draw_texture(Skies.tex(o[2]), Vector2(floorf(c) - 20, 13), Color(1, 1, 1, a))
-		text_mid(Vector2(c, 48), "%02d-%02dh" % [int(o[0] / 60.0) % 24, int(o[1] / 60.0) % 24], Color(TEXT, a))
-
 ## Where the rider's phone sits: the lower right corner, its foot out of sight.
 func phone_rect() -> Rect2:
 	return Rect2(size.x - 160, size.y - lerpf(260.0, 33.0, smoothstep(0.0, 1.0, _fold)), 152, 272)
@@ -196,7 +175,6 @@ func _process(dt: float) -> void:
 	_change_t = maxf(0.0, _change_t - dt)
 	if visible:
 		_radio_t = maxf(0.0, _radio_t - dt)
-		_outlook_t = maxf(0.0, _outlook_t - dt)
 	if visible:
 		var alert := str(game.fares.request.get_instance_id()) if game.fares.request != null else ("help" if not game.mates.status().is_empty() else "")
 		if alert != _alert: # each new one brings the phone up, once
@@ -230,13 +208,12 @@ func _draw() -> void:
 			rbox(Rect2(px, b - 72, width(t) + 10, 15), GLASS)
 			text(Vector2(px + 5, b - 72), t, PERK_COL[id])
 			px += width(t) + 13
-	_minded(b - (90.0 if px > 8.0 else 72.0))
+	_aside(_minded(b - (90.0 if px > 8.0 else 72.0)))
 	_home_chip()
 	_police_chip()
 	_radio_chip()
-	_forecast_card()
 	# messages
-	var top := 78.0 if _outlook_t > 0.0 else 60.0
+	var top := 60.0
 	for i in toasts.size():
 		var t: Array = toasts[i]
 		var a := snappedf(clampf((3.6 - t[2]) * 2.0, 0.0, 1.0), 0.1)
@@ -265,9 +242,9 @@ func _draw() -> void:
 	if pl.down > 0.0:
 		text_mid(Vector2(size.x * 0.5, size.y * 0.4), "Ouch!", RED, 32, true)
 
-## How the passenger and the delicate loads are doing, stacked upwards from y.
-func _minded(y: float) -> void:
-	for p in GS.cargo:
+## How the passenger and the delicate loads are doing, stacked upwards from y. Returns where the stack ends.
+func _minded(y: float) -> float:
+	for p in GS.cargo.filter(func(q): return q.kind != "fare") + GS.cargo.filter(func(q): return q.kind == "fare"): # the passenger on top
 		var k: Dictionary = GS.KINDS[p.kind]
 		if p.kind != "fare" and not k.has("rule"):
 			continue
@@ -284,6 +261,74 @@ func _minded(y: float) -> void:
 			Glyphs.put(self, "coin", r.position + Vector2(144, 15))
 			bar(Rect2(r.position + Vector2(156, 17), Vector2(51, 5)), p.fun, GOLD)
 		y -= 30.0
+	return y
+
+## Where what is said on the bike was last drawn: tests look at this.
+var said := Rect2()
+
+## What is said on your own bike: a comic speech bubble over the passenger's panel, its tail on
+## their face, in every view. Over the bike it would cover the road.
+func _aside(y: float) -> void:
+	said = Rect2()
+	for s in game.trouble.shouts:
+		if s[0] != game.player:
+			continue
+		var words: String = s[1]
+		var who := str(GS.passenger().get("name", ""))
+		if who != "": # the panel says who it is
+			words = words.trim_prefix(who + ": ")
+		var loud := words.ends_with("!")
+		var lines := _wrap(words, 168.0)
+		var inner := Vector2(maxf(30.0, lines.map(func(l): return width(l)).max()), 14.0 * lines.size())
+		var pad := Vector2(15, 11) if loud else Vector2(11, 6)
+		var r := Rect2(Vector2(10, y + 6 - inner.y - pad.y * 2.0), inner + pad * 2.0)
+		var pop := 1.0 - 0.25 * maxf(0.0, 1.0 - s[2] * 9.0) # it pops up
+		var tip := Vector2(17, y + 17)
+		r = Rect2(tip + (r.position - tip) * pop, r.size * pop)
+		said = r
+		var shape := _bubble(r, loud)
+		var root := Vector2(r.position.x + 26, r.end.y - pad.y)
+		var tail := PackedVector2Array([root + Vector2(-9, 0), root + Vector2(6, 0), tip])
+		for o: Vector2 in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(-1, -1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1)]:
+			draw_colored_polygon(Transform2D(0.0, o) * shape, INK_LINE)
+			draw_colored_polygon(Transform2D(0.0, o) * tail, INK_LINE)
+		draw_colored_polygon(shape, PAPER)
+		draw_colored_polygon(tail, PAPER)
+		if pop >= 0.99:
+			for i in lines.size():
+				text_mid(Vector2(r.get_center().x, r.position.y + pad.y - 1 + i * 14.0), lines[i], INK_LINE)
+
+const PAPER := Color("fffdf6")
+const INK_LINE := Color("15161c")
+
+## A bubble's outline: an egg-shaped box for talking, a jagged burst for shouting.
+func _bubble(r: Rect2, loud: bool) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var c := r.get_center()
+	var n := 44 if loud else 40
+	for i in n:
+		var u := Vector2.from_angle(TAU * i / n)
+		var p := Vector2(signf(u.x) * pow(absf(u.x), 0.45), signf(u.y) * pow(absf(u.y), 0.45)) * r.size * 0.5
+		if loud:
+			p -= Vector2(4.5, 4.5) * p.sign() if i % 2 else -p.normalized() * (2.0 + (i * 7 % 5) * 0.6)
+		out.append((c + p).round())
+	return out
+
+## A red "!" over everyone who has had enough of you, from the knock until they let it go.
+func _tempers() -> void:
+	for h in game.trouble.angry:
+		var at: Vector2 = game.on_screen(h.who.pos, 2.1 + h.lift)
+		if not at.is_finite():
+			continue
+		var t: float = Time.get_ticks_msec() / 1000.0
+		var big: float = 1.0 + 0.6 * maxf(0.0, 1.0 - h.mad * 5.0) # jumps up, then trembles until they set off
+		at = (at * size + Vector2(sin(t * 40.0) if h.wait > 0.0 else 0.0, sin(t * 7.0) * 1.5)).floor()
+		var w := roundf(5.0 * big)
+		var tall := roundf(13.0 * big)
+		for q in [[2.0, INK_LINE], [0.0, Color("ff2d2d")]]:
+			var g: float = q[0]
+			draw_colored_polygon(PackedVector2Array([at + Vector2(-w * 0.5 - 1 - g, -tall - 6 - g), at + Vector2(w * 0.5 + 1 + g, -tall - 6 - g), at + Vector2(w * 0.5 - 1 + g, -6 + g), at + Vector2(-w * 0.5 + 1 - g, -6 + g)]), q[1])
+			draw_rect(Rect2(at + Vector2(-w * 0.5 - g, -4 - g), Vector2(w + g * 2.0, 4 + g * 2.0)), q[1])
 
 ## The station and tune, for a few seconds after either changes.
 func _radio_chip() -> void:
@@ -424,7 +469,7 @@ func face_at(p: Vector2) -> Fares.Waiting:
 		return null
 	var best: Fares.Waiting = null
 	var least := 9.0
-	for w in game.fares.people:
+	for w in game.fares.on_offer():
 		var d := (_mini.position + _mini.spot(w.spot.stop)).distance_to(p)
 		if d < least:
 			least = d
@@ -509,43 +554,33 @@ func _dash() -> void:
 			draw_rect(Rect2(floorf(at), y + 2, 2, 11), Color("c8281e"))
 		y += 13
 
-## What people shout, and a shield over every officer you have noticed.
+## What people shout, and what the sellers around you have.
 func _street_talk() -> void:
-	for h in game.trouble.spotted():
-		var at: Vector2 = game.on_screen(h.pos, 2.7)
-		if at.is_finite():
-			var hot: bool = h.state == Trouble.HUNT
-			var big := 1
-			at = (at * size).floor() - Vector2(0, 4.5 * big + 9)
-			draw_colored_polygon(PackedVector2Array([at + Vector2(-4, 4.5 * big + 2), at + Vector2(4, 4.5 * big + 2), at + Vector2(0, 4.5 * big + 7)]), RED if hot else GOLD)
-			police_sign(at, big, hot)
 	for v in _vendors():
 		var at: Vector2 = game.on_screen(v[0], 2.75)
 		if at.is_finite():
 			at = (at * size).floor() - Vector2(4, 9)
 			Glyphs.bare(self, Glyphs.STALL[v[1]], at)
-	for call in game.fares.people.map(func(w): return [w.spot.door, "face"]) + game.mates.stuck.map(func(s): return [s.spot.door, "help"]):
+	for call in game.fares.on_offer().map(func(w): return [w.spot.door, "face"]) + game.mates.stuck.map(func(s): return [s.spot.door, "help"]):
 		if call[0].distance_to(game.player.pos) < 75.0:
 			var at: Vector2 = game.on_screen(call[0], 2.6)
 			if at.is_finite():
 				at = (at * size).floor() - Vector2(0, 8)
 				Glyphs.bare(self, call[1], at - Vector2(4, 4))
-	var home := GS.poi(GS.home)
-	if not home.is_empty() and home.stop.distance_to(game.player.pos) < 90.0:
-		var at: Vector2 = game.on_screen(home.stop + home.out * -5.0, 5.0)
-		if at.is_finite():
-			place_badge((at * size).floor(), "home", MapView.OWN_HOME)
 	for s in game.mates.stuck:
 		if s.spot.door.distance_to(game.player.pos) < 26.0:
 			_name_tag(s.spot.door, "%s %s" % [s.name, Mates.TROUBLES[s.what].text], Color("b5651d"), 3.3)
 	var friend: Trouble.Hunter = game.mates.saviour
 	if friend != null and not game.mates._going:
 		_name_tag(friend.pos, "%s, your friend" % game.mates.saviour_name, Color("14915a"), 2.9)
+	_tempers()
 	for s in game.trouble.shouts:
+		if s[0] == game.player: # see _aside
+			continue
 		var at: Vector2 = game.on_screen(s[0].pos, 2.3)
 		if not at.is_finite():
 			continue
-		at = (at * size).floor() - Vector2(0, 34 if s[0] is Trouble.Hunter and s[0] in game.trouble.cops else 16) # over an officer's sign
+		at = (at * size).floor() - Vector2(0, 34 if s[0] is Trouble.Hunter and s[0] in game.trouble.cops or s[0].get("hunted") == true else 16) # over an officer's sign, or the mark of someone angry
 		at.y = maxf(at.y, 72.0)
 		var lines := _wrap(s[1], 210.0)
 		var w: float = lines.map(func(l): return width(l)).max() + 8

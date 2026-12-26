@@ -517,7 +517,15 @@ func _sights() -> void:
 		for i in frames:
 			game.traffic.agents.clear()
 			await get_tree().physics_frame
-	await stand.call(Vector2(-225, 320), Vector2(1, 0), 120)
+	var clear := Vector2.INF
+	var clear_dir := Vector2.RIGHT
+	for e in g.streets: # somewhere nothing stands in the way
+		if e.type == CityData.AVENUE and e.length > 60.0 and not e.deck and clear == Vector2.INF:
+			await stand.call(e.at(e.length * 0.5, 3.0), e.dir, 90)
+			if not game.rider_hidden():
+				clear = pl.pos
+				clear_dir = e.dir
+	await stand.call(clear, clear_dir, 120)
 	_expect(not game.rider_hidden() and game._open == 0.0, "nothing turns transparent when nothing is in the way")
 	await _snap("clear_view")
 	var hid := 0
@@ -531,11 +539,11 @@ func _sights() -> void:
 		var e := g.streets[i]
 		if e.length < 20.0 or e.pa.x > 400.0:
 			continue
-		await stand.call(e.at(e.length * 0.5, e.inner + 1.0 if e.inner > 0.0 else 0.0), e.dir, 110)
+		await stand.call(e.at(e.length * 0.5, e.inner + 1.0 if e.inner > 0.0 else 0.0), e.dir if i % 2 else e.right, 110) # half of them across the street, so that the camera is behind the houses
 		if game.rider_hidden():
 			hid += 1
 			hid_at = pl.pos
-			hid_dir = e.dir
+			hid_dir = e.dir if i % 2 else e.right
 			open += int(game._open > 0.95)
 			if not shown[0]:
 				shown[0] = true
@@ -548,26 +556,19 @@ func _sights() -> void:
 				await _snap("alley_free")
 		if hid > 0 and free > 24:
 			break
-		if free > 24: # lowered houses hide nobody here, so leave them whole
-			game.buildings = 1
 	_expect(hid > 0, "somewhere a house hides the rider")
-	game.instant = true
-	var kept: int = game.buildings
-	game.buildings = 0
-	await stand.call(Vector2(-225, 320), Vector2(1, 0), 60)
+	game.circle = 1
+	await stand.call(clear, clear_dir, 60)
 	_expect(not game.rider_hidden() and game._open == 0.0, "nor with the animation off")
-	game.buildings = kept
 	if hid > 0:
 		await stand.call(hid_at, hid_dir, 40)
 		_expect(game._open == 1.0, "which opens at once")
 		await _snap("behind_instant")
-	game.instant = false
-	game.buildings = 0
+	game.circle = 0
 	print("hidden %d, opened %d; in view %d, left whole %d" % [hid, open, free, whole])
 	_expect(open == hid and whole >= free - 1, "walls open only when they hide the rider")
-	# trees and flyovers stay whole whatever the setting; an arrow marks the rider
-	_expect(Models.leaf_material().get_shader_parameter("keep_whole") == true, "nothing opens in a tree")
-	var lens := Vector2(sin(game._iso_yaw), cos(game._iso_yaw))
+	# the same circle opens in trees and flyovers, unless it is switched off
+	var lens := Vector2.LEFT # the camera follows, and they ride east
 	var under := Vector2.INF
 	for pool in game.city._crowns.values():
 		for t in pool:
@@ -575,34 +576,31 @@ func _sights() -> void:
 			var at := g.locate(p)
 			if t[1] > 2.0 and under == Vector2.INF and at.dist < 2.0 and g.edges[at.edge].type > 0 and p.x < 260.0:
 				under = p
-	for mode in 2:
-		game.buildings = mode
+	for mode in [0, 2]:
+		game.circle = mode
 		await stand.call(under, Vector2.RIGHT, 60)
-		await _frames(40) # the view is worked out as often as it is drawn, which on a busy computer is seldom
-		_expect(game.rider_mark().is_finite(), "behind a tree an arrow shows where you are")
+		await _frames(50) # the view is worked out as often as it is drawn, which on a busy computer is seldom
+		_expect((game._open > 0.95) == (mode == 0) and game.rider_mark().is_finite() == (mode == 2), "behind a tree, circle %d: open %.2f" % [mode, game._open])
 		await _snap("behind_tree")
 		for deck in g.decks:
 			if deck.bridge:
 				continue
-			var id: int = game.city.overhead.filter(func(o): return o.edge == deck)[0].id
-			var full: float = game.city._of(id)[4]
-			await stand.call(deck.at(deck.length * 0.5) - lens * 4.0, deck.dir, 60)
-			await _frames(40)
-			_expect(game.city.height_shown(id) == full and game.rider_mark().is_finite(), "%s stands while you are under it" % deck.name)
+			await stand.call(deck.at(deck.length * 0.5) + deck.right * 4.0, deck.right, 60)
+			await _frames(50)
+			_expect((game._open > 0.95) == (mode == 0), "under %s, circle %d: open %.2f" % [deck.name, mode, game._open])
 			await _snap("under_flyover")
 			pl.place(deck.at(deck.length * 0.5), deck.dir)
 			pl.deck = deck.id
 			for i in 60:
 				pl.grace = 9.0
 				await get_tree().physics_frame
-			await _frames(40)
-			_expect(pl.deck == deck.id and not game.under_deck(), "and does not hide you when you ride on it")
+			await _frames(50)
+			_expect(pl.deck == deck.id and not game.city.covered(pl.pos, pl.height, -deck.dir, tan(game.ISO_PITCH), deck.id), "and it does not hide you when you ride on it")
 			break
-	await stand.call(Vector2(-225, 320), Vector2(1, 0), 60)
+	game.circle = 0
+	await stand.call(clear, clear_dir, 60)
 	await _frames(60)
-	_expect(not game.rider_mark().is_finite(), "no arrow out in the open")
-	game.buildings = 0
-	await stand.call(Vector2(-225, 320), Vector2(1, 0), 30)
+	_expect(game._open == 0.0, "closed again out in the open")
 	# a real run dry, seen from both cameras
 	for view in [true, false]:
 		game.iso = view
@@ -618,7 +616,7 @@ func _sights() -> void:
 		if view:
 			var toward := Vector2(sin(game._iso_yaw), cos(game._iso_yaw))
 			var at := pl._walker.global_position
-			_expect((Vector2(at.x, at.z) - pl.pos).dot(toward) > 0.2, "on the side you can see")
+			_expect(absf((Vector2(at.x, at.z) - pl.pos).dot(toward.orthogonal())) > 0.4, "beside it, where you can see them")
 		await _snap("push_iso" if view else "push_chase")
 		Input.action_release("throttle")
 	# rush hour at a big junction: nobody drives through anybody
@@ -668,6 +666,7 @@ func _sights() -> void:
 	var plan: Planner = game.planner
 	_expect(plan.visible, "the planner opens")
 	var last: Dictionary = GS.offers["chohom"][-1]
+	plan.map.fit([game.player.pos, last.stop]) # the map opens close in, so it may lie outside
 	var m := InputEventMouseMotion.new()
 	m.position = plan.map.to_map(last.stop)
 	plan._gui_input(m)
@@ -741,20 +740,29 @@ func _people() -> void:
 	await _mouse(game.planner.map.to_map(pick.spot.stop))
 	await _frames(3)
 	_expect(game.planner.caller != null, "pointing at a face on the map says who it is")
-	_expect(game.planner.labels.has("Take this job"), "and shows the job")
+	_expect(game.planner.who == game.planner.caller and not game.planner.labels.has("Take job") and not game.planner.labels.has("No thanks"), "and shows the job, with nothing to press yet")
 	await _snap("planner_caller")
 	pick = game.planner.caller
 	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
 	await _frames(3)
 	_expect(game.planner.chosen == pick and not fares.is_booked(pick), "a click keeps their card open")
-	await _mouse(game.planner.labels["Take this job"].get_center())
+	_expect(["Take job", "No thanks"].all(func(q): return game.planner.labels.has(q) and game.planner.labels[q].end.x < game.planner._map_rect().position.x), "and asks whether to take it, beside the map")
+	await _mouse(game.planner.labels["No thanks"].get_center(), true, true)
+	await _frames(3)
+	_expect(game.planner.chosen == null and not fares.is_booked(pick) and not game.planner.labels.has("Take job"), "no thanks puts it away")
+	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
+	await _frames(3)
+	await _mouse(game.planner.labels["Take job"].get_center())
 	await _frames(3)
 	await _snap("planner_job")
-	await _mouse(game.planner.labels["Take this job"].get_center(), true, true)
+	await _mouse(game.planner.labels["Take job"].get_center(), true, true)
 	await _frames(3)
 	_expect(fares.is_booked(pick) and GS.route.size() == 1, "its button takes the job")
+	_expect(not game.planner.labels.has("Cancel job"), "and the buttons go away")
 	await _snap("planner_job_taken")
-	await _mouse(game.planner.labels["Cancel this job"].get_center(), true, true)
+	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
+	await _frames(3)
+	await _mouse(game.planner.labels["Cancel job"].get_center(), true, true)
 	await _frames(3)
 	_expect(not fares.is_booked(pick) and GS.route.is_empty(), "and drops it again")
 	await _tap(KEY_TAB)
@@ -841,6 +849,8 @@ func _people() -> void:
 	var fare := GS.passenger()
 	_expect(fares.request == null and GS.route.size() == 1, "no more calls with someone on board")
 	_expect(not fare.is_empty() and pl._pillion.mesh != null and not w in fares.people, "they get on behind you")
+	await _ticks(3)
+	_expect(fares.on_offer().is_empty() and fares.near() == null and fares.people.all(func(o): return not o.node.visible), "and nobody else asks for a ride meanwhile")
 	await _snap("pillion")
 	pl.place(av.at(av.length * 0.1, 4.0), av.dir)
 	for i in 200:
@@ -871,7 +881,15 @@ func _people() -> void:
 				if heard.size() == 2:
 					game._cam_pos = Vector3.INF
 					await _frames(2)
+					_expect(game.hud.said.has_area() and game.hud.said.end.x < game.hud.size.x * 0.4, "they talk in a bubble over their panel (%s)" % game.hud.said)
 					await _snap("chat")
+					game.iso = true
+					game._apply_view()
+					await _frames(4)
+					_expect(game.hud.said.has_area() and game.hud.said.end.x < game.hud.size.x * 0.4, "in the isometric view as well")
+					await _snap("chat_iso")
+					game.iso = false
+					game._apply_view()
 	_expect(heard.size() >= 3 and heard.keys().all(func(q): return q.begins_with(fare.name + ": ")), "only the passenger talks: " + " | ".join(heard.keys()))
 	await _tap(KEY_TAB)
 	await _snap("planner_people")
@@ -1027,12 +1045,7 @@ func _people() -> void:
 	await _frames(6)
 	await _snap("summary_night")
 	_expect(game.state == game.SUMMARY and game.menus.labels.has("Sleep in, start 18:00") and GS.day_log.passed_out, "out of stamina: you pass out, and the day is over")
-	await _mouse(game.menus.labels["Homes"].get_center(), true, true)
-	await _frames(4)
-	_expect(game.homes.visible, "homes can be looked at in the evening")
-	await _snap("homes_evening")
-	await _tap(KEY_F)
-	_expect(game.menus.visible and game.state == game.SUMMARY, "and closed again")
+	_expect(not game.menus.labels.has("Homes"), "homes are only let at their door")
 	await _mouse(game.menus.labels["Sleep in, start 18:00"].get_center(), true, true)
 	await _ticks(30)
 	_expect(game.state == game.RIDE and absf(GS.energy - GS.GROGGY) < 0.01 and GS.minute > 1079.0, "it starts at 18:00, still groggy (%.2f)" % GS.energy)
@@ -1046,10 +1059,20 @@ func _people() -> void:
 	pl.place(there.stop, g.edges[there.edge].dir * there.side)
 	game._cam_pos = Vector3.INF
 	await _ticks(20)
-	_expect("Look at" in game.hud.prompt, "a house to let: " + game.hud.prompt)
+	_expect("rent or buy" in game.hud.prompt, "a house to let: " + game.hud.prompt)
 	await _snap("house_vuon")
 	await _tap(KEY_F)
 	await _snap("homes_door")
+	await _mouse(game.homes.labels["phoco"].get_center(), true, true)
+	await _frames(4)
+	_expect(game.homes.labels.has("Show me the way") and not game.homes.labels.keys().any(func(l): return l.begins_with("Rent  ") or l.begins_with("Buy  ")), "other places can be looked at, not taken")
+	await _snap("homes_other")
+	await _mouse(game.homes.labels["Show me the way"].get_center(), true, true)
+	await _frames(4)
+	_expect(game.state == game.RIDE and GS.route[0] == {"poi": "phoco"}, "and it shows the way there")
+	GS.toggle_poi("phoco")
+	await _tap(KEY_F)
+	await _frames(4)
 	await _mouse(game.homes.labels["Buy  " + GS.cash(1700)].get_center(), true, true)
 	await _frames(4)
 	_expect(GS.home == "vuon" and GS.money == 300 and game.homes.labels.has("Go to bed, end the day"), "bought, and there is your bed")
@@ -1114,24 +1137,60 @@ func law_watch(_e: RoadGraph.Edge) -> void:
 	game.trouble._calm = 0.0
 
 func _ui() -> void:
-	game.buildings = 0
+	game.circle = 0
 	game.bot = null # hand the controls back to the keyboard
-	# a new game starts with choosing a room
-	game._menu("new_home")
-	await _frames(5)
-	_expect(game.homes.visible and game.homes.mode == "first", "a new game asks where you want to live")
-	await _mouse(game.homes.labels["tro"].get_center(), true, true)
+	# three careers: begin two, carry on with the first, start the second over
+	var own_slots: Array = GS.slots
+	GS.slots = ["user://test_a.json", "user://test_b.json", "user://test_c.json"]
+	var wipe := func(): for f in GS.slots: if FileAccess.file_exists(f): DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	wipe.call()
+	GS.saving = true
+	for step in [["New game", "Career 1", 0], ["New game", "Career 2", 1], ["New game", "Career 1", 0]]:
+		game._title()
+		await _frames(3)
+		await _mouse(game.menus.labels[step[0]].get_center(), true, true)
+		await _frames(3)
+		await _snap("careers")
+		await _mouse(game.menus.labels[step[1]].get_center(), true, true)
+		await _frames(4)
+		_expect(game.state == game.RIDE and GS.slot == step[2] and GS.has_save(), "%s is being played" % step[1])
+		if step[1] == "Career 2":
+			_expect(GS.money == GS.START_MONEY, "an empty one starts from nothing")
+		else:
+			GS.money += 420
+			GS.save_game()
+	_expect(GS.money == GS.START_MONEY + 840 and GS.peek(1).money == GS.START_MONEY, "each keeps its own money")
+	_expect(GS.last_slot() == 0, "the last one played is the one to continue")
+	for i in [1, 0]: # opened and left again, without finishing a day
+		await _frames(2)
+		game._menu("career_%d" % i)
+		_expect(GS.last_slot() == i, "even when it was only opened for a moment")
+	game._title()
 	await _frames(3)
-	await _mouse(game.homes.labels["Rent it"].get_center(), true, true)
+	_expect(game.menus.labels.has("Continue"), "and the title offers it")
+	await _snap("title_continue")
+	await _mouse(game.menus.labels["New game"].get_center(), true, true)
 	await _frames(3)
-	await _snap("first_home")
-	_expect(GS.home == "tro" and GS.money == 80, "the first room needs no deposit")
-	await _mouse(game.homes.labels["Start here"].get_center(), true, true)
-	await _frames(5)
-	_expect(game.state == game.RIDE and game.player.pos.distance_to(GS.poi("tro").stop) < 5.0, "and the day starts at its door")
+	await _snap("careers_two")
+	await _mouse(game.menus.labels["Start over 1"].get_center(), true, true)
+	await _frames(3)
+	await _snap("career_wipe")
+	_expect(game.menus.page == "wipe" and int(GS.peek(0).money) == GS.START_MONEY + 840, "starting over asks first")
+	await _mouse(game.menus.labels["Start over"].get_center(), true, true)
+	await _frames(4)
+	_expect(GS.slot == 0 and GS.money == GS.START_MONEY and int(GS.peek(0).money) == GS.START_MONEY and GS.peek(2).is_empty(), "then only that one begins again")
+	wipe.call()
+	GS.saving = false
+	GS.slots = own_slots
+	GS.use_slot(0)
+	# a new game starts at once, in the free first room
 	game._menu("new_yes")
 	await _frames(5)
 	var pl: PlayerBike = game.player
+	_expect(game.state == game.RIDE and GS.home == CityData.FIRST_HOME and GS.rent() == 0 and GS.money == 80 and pl.pos.distance_to(GS.poi(GS.home).stop) < 5.0, "a new game starts at the door of the free room")
+	for p in game.city.pois:
+		if p.kind != "office":
+			_expect(game._signs.any(func(m): return m.is_visible_in_tree() and m.global_position.y > 8.0 and Vector2(m.global_position.x, m.global_position.z).distance_to(p.stop) < 0.1), "a sign floats over %s" % p.name)
 	var start := pl.pos
 	await _ticks(90) # losing window focus at launch would let go of held keys
 	_key(KEY_W, true)
@@ -1179,6 +1238,7 @@ func _ui() -> void:
 	GS.up.phone = 2
 	await _tap(KEY_TAB)
 	_expect(P.visible, "Tab opens the planner")
+	_expect(game.planner.map.zoom >= 3.7 and game.planner.map.shows(game.player.pos), "the map opens close in on you (%.1f)" % game.planner.map.zoom)
 	await _snap("planner_road")
 	await _tap(KEY_TAB)
 	_expect(not P.visible, "Tab closes it")
@@ -1193,28 +1253,36 @@ func _ui() -> void:
 	await _tap(KEY_V)
 	_expect(game.cam.projection == Camera3D.PROJECTION_ORTHOGONAL, "V switches to the isometric camera")
 	var t0 := Time.get_ticks_msec()
-	await _tap(KEY_C)
 	print("turning the view took ", Time.get_ticks_msec() - t0, " ms")
 	await _frames(60)
 	var spot: Vector2 = game.cam.unproject_position(pl.position) / Vector2(game.world.size)
-	_expect(Rect2(0.25, 0.25, 0.5, 0.5).has_point(spot) and is_equal_approx(game._iso_want, PI * 0.75), "C turns it and the bike stays in the middle")
+	_expect(Rect2(0.25, 0.25, 0.5, 0.5).has_point(spot) and _iso_off() < 0.1, "from behind the bike, which stays in the middle")
+	_key(KEY_C, true)
+	await _frames(10)
+	_expect(absf(_iso_off() - PI) < 0.1, "holding C looks back")
+	_key(KEY_C, false)
+	await _frames(10)
+	_expect(_iso_off() < 0.1, "and letting go looks ahead again")
 	await _snap("iso")
-	var yaw: float = game._iso_yaw
+	var yaw: float = game._swing
 	_key(KEY_E, true)
 	await _frames(12)
-	var part_way: float = game._iso_yaw - yaw
+	var part_way: float = game._swing - yaw
 	await _frames(40)
 	_key(KEY_E, false)
 	await _frames(90)
-	_expect(part_way > 0.02 and game._iso_yaw - yaw > part_way + 0.2, "holding E turns the view little by little (%.2f, then %.2f)" % [part_way, game._iso_yaw - yaw])
-	_expect(game.city._view_key == CityBuilder._dir_key(game._cut_dir()), "and the lowered houses follow it")
+	_expect(part_way > 0.02 and game._swing - yaw > part_way + 0.2, "holding E turns the view little by little (%.2f, then %.2f)" % [part_way, game._swing - yaw])
 	await _snap("iso_turned")
-	yaw = game._iso_yaw
+	yaw = game._swing
 	_key(KEY_Q, true)
 	await _frames(40)
 	_key(KEY_Q, false)
 	await _frames(20)
-	_expect(game._iso_yaw < yaw - 0.2, "Q turns it back")
+	_expect(game._swing < yaw - 0.2, "Q turns it back")
+	game._swing = 0.0
+	pl.place(pl.pos, pl.forward().orthogonal())
+	await _frames(90)
+	_expect(_iso_off() < 0.1, "and it follows the bike round a corner (%.2f)" % _iso_off())
 	# the radio: R goes round the stations and then off, and music really plays
 	Sfx.radio.tune_to(-1)
 	var heard := {}
@@ -1257,39 +1325,33 @@ func _ui() -> void:
 	await _tap(KEY_ESCAPE)
 	_expect(game.state == game.PAUSE and game.menus.page == "", "Esc leaves an app for the home screen")
 	await _press_on("Settings")
-	await _press_on("Hiding")
-	await _snap("hiding_menu")
+	await _press_on("See-through circle")
+	await _snap("circle_menu")
 	await _press_on("Back")
 	await _tap(KEY_ESCAPE)
 	_expect(game.state == game.RIDE, "and Esc again rides on")
-	_expect(game.instant, "houses can hide without the animation")
+	_expect(game.circle == 1, "the circle can open without the animation")
 	var half := 0
 	for hide_at in [Vector2(-190, 75), Vector2(-225, 320), Vector2(-190, 75), pl.pos]:
 		pl.place(hide_at, Vector2(0.1, 1))
 		for i in 25:
 			await get_tree().process_frame
-			half += int(not game.city._easing.is_empty() or (game._open > 0.0 and game._open < 1.0))
+			half += int(game._open > 0.0 and game._open < 1.0)
 	_expect(half == 0, "nothing is ever caught halfway (%d)" % half)
-	game._menu("instant")
-	_expect(not game.instant, "and gradually again")
-	# the buildings option: pause, click it, and look again
+	game._menu("circle")
+	pl.place(Vector2(-225, 320), Vector2(0.1, 1))
+	await _frames(60)
+	_expect(game.circle == 3 and game._open == 1.0, "always on: open even in the clear")
+	await _snap("circle_always")
 	var was := pl.pos
 	pl.place(Vector2(-190, 75), Vector2(0.1, 1))
+	game._menu("circle")
 	await _frames(90)
-	_expect(game.city._shown.size() > 0, "houses in the way are lowered (%d)" % game.city._shown.size())
-	for want in ["see-through", "whole"]:
-		await _tap(KEY_ESCAPE)
-		await _press_on("Settings")
-		await _press_on("Buildings")
-		await _snap("buildings_menu")
-		await _tap(KEY_ESCAPE)
-		await _tap(KEY_ESCAPE)
-		await _frames(30)
-		_expect(game.city._shown.is_empty(), "buildings %s: no house is lowered" % want)
-		_expect(game.rider_mark().is_finite() == (want == "whole"), "the arrow shows only when buildings are whole")
-		await _snap("buildings_" + want)
-	game._menu("buildings")
-	_expect(game.buildings == 0 and game.city._shown.size() > 0, "and back to lowered")
+	_expect(game.circle == 2 and game._open == 0.0 and game.rider_mark().is_finite(), "or never: an arrow shows where you are")
+	await _snap("circle_off")
+	game._menu("circle")
+	await _frames(30)
+	_expect(game.circle == 0 and not game.rider_mark().is_finite(), "and gradually again")
 	pl.place(was, pl.forward())
 	await _frames(60)
 	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 12)
@@ -1299,6 +1361,28 @@ func _ui() -> void:
 	_expect(is_equal_approx(game.zoom[1], game.ZOOM_MIN[1]) and game.cam.size < 18.0, "and in again")
 	await _snap("iso_in")
 	_expect(game.zoom[0] == 1.0, "the chase view keeps its own zoom")
+	await _tap(KEY_V)
+	_expect(game.by_hand and game.cam.projection == Camera3D.PROJECTION_ORTHOGONAL, "V goes on to the view you turn yourself")
+	var held: float = game._iso_yaw
+	pl.place(pl.pos, pl.forward().orthogonal())
+	await _frames(60)
+	_expect(absf(angle_difference(game._iso_yaw, held)) < 0.02, "it stays put when the bike turns (%.2f)" % angle_difference(game._iso_yaw, held))
+	_key(KEY_E, true)
+	await _frames(40)
+	_key(KEY_E, false)
+	await _frames(40)
+	_expect(angle_difference(held, game._iso_yaw) > 0.4, "E turns it")
+	held = game._iso_yaw
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	drag.relative = Vector2(-80, 0)
+	game._unhandled_input(drag)
+	await _frames(60)
+	_expect(absf(angle_difference(held, game._iso_yaw) - 0.8) < 0.05, "dragging turns it")
+	await _tap(KEY_C)
+	await _frames(60)
+	_expect(is_zero_approx(fposmod(game._turned - PI / 4 + 0.001, PI / 2) - 0.001), "C turns it to the next corner")
+	await _snap("iso_by_hand")
 	await _tap(KEY_V)
 	_expect(game.cam.projection == Camera3D.PROJECTION_PERSPECTIVE and part[0].get_instance_transform(part[1]).is_equal_approx(part[2]), "V goes back and houses regrow")
 	_key(KEY_Q, true)
@@ -1317,7 +1401,7 @@ func _ui() -> void:
 	var alley := [pl.pos, pl.forward()]
 	pl.place(Vector2(-40, 325), Vector2.RIGHT)
 	game._cam_dir = Vector2.RIGHT
-	await _frames(60)
+	await _frames(200) # it backs off gently
 	var gap: float = game.cam.position.distance_to(pl.position)
 	_expect(gap > 10.0 and gap < 18.0, "and pulls right back on an open avenue (%.1f m)" % gap)
 	await _snap("chase_out")
@@ -1494,7 +1578,17 @@ func _ui() -> void:
 	while law.hunted() == null and waited < 5400:
 		await _ticks(1)
 		waited += 1
-		if waited == 1500:
+		if law._held == 0 and waited % 240 == 1: # bikes ride round and a quiet street holds nobody up: send a car
+			var car: Traffic.Agent = game.traffic.make(Traffic.CAR)
+			car.edge = av
+			car.fwd = true
+			car.s = av.length * 0.5 - 9.0
+			car.lat = 3.0
+			car.want_lat = 3.0
+			car.dir = av.dir
+			car.pos = av.at(car.s, car.lat)
+			game.traffic.agents.append(car)
+		if waited == 600:
 			await _snap("blocking")
 	Engine.time_scale = 1.0
 	_expect(law.hunted() != null and law.hunted().why == "block", "blocking the traffic brings the police (after %d s)" % (waited / 60))
@@ -1558,6 +1652,7 @@ func _ui() -> void:
 		ped.lat = 4.0
 		ped.cross = 0.0
 		ped.hop = Vector2.ZERO
+		ped.aside = Vector2.ZERO # still stepping out of someone's way
 		ped.pos = av.at(ped.s, ped.lat)
 		pl.place(ped.pos - av.dir * 5.0, av.dir)
 		pl.grace = 0.0
@@ -1568,8 +1663,8 @@ func _ui() -> void:
 			if ped.fallen > 0.0:
 				break
 		if pace == 5.0:
-			_expect(ped.fallen <= 0.0 and law.shouts.size() == 1 and GS.condition == bruised, "nudging a pedestrian gets a yell and does no harm")
-			_expect(watcher in law.cops and watcher.state == calm_state and GS.day_log.fines == fines, "an officer looking on lets a light knock go")
+			_expect(ped.fallen <= 0.0 and law.shouts.size() == 1 and GS.condition == bruised, "nudging a pedestrian gets a yell and does no harm (fallen %.1f, shouts %s, bike %.2f of %.2f)" % [ped.fallen, law.shouts.map(func(x): return x[1]), GS.condition, bruised])
+			_expect(watcher in law.cops and watcher.state == calm_state and GS.day_log.fines == fines, "an officer looking on lets a light knock go (there %s, for %s, state %s of %s, warning %s, off by %.1f m, fines %d)" % [watcher in law.cops, watcher.why, watcher.state, calm_state, law.warning, pl.pos.distance_to(ped.pos), GS.day_log.fines - fines])
 			for h in law.angry.duplicate():
 				law._let_go(h)
 			law.angry.clear()
@@ -1633,6 +1728,10 @@ func _ui() -> void:
 			if (sort == "pedestrian" or a.kind == Traffic.BIKE) and a.pos.distance_to(pl.pos) < 45.0 and (foe == null or a.pos.distance_to(pl.pos) < foe.pos.distance_to(pl.pos)):
 				foe = a
 		law.enrage(foe)
+		var stood: Vector2 = foe.pos
+		await _ticks(100)
+		_expect(foe.hunted and foe.fuming and foe.pos.distance_to(stood) < 0.05, "an angry %s glares before coming after you" % sort)
+		await _snap("fuming_" + sort)
 		if sort == "pedestrian":
 			law.angry[-1].pos = pl.pos + av.right * 9.0
 		pl.vel = Vector2.ZERO
@@ -1820,3 +1919,7 @@ func _on_foot() -> void:
 				dodged += int(w.hop != Vector2.ZERO)
 	_expect(dodged > 100 and jump < 0.35 and spin < 0.9, "people on foot never jump (%.2f m, %.2f rad in a step)" % [jump, spin])
 	law.clear()
+
+## How far the isometric camera is from looking along with the bike, in radians.
+func _iso_off() -> float:
+	return absf(Vector2(-sin(game._iso_yaw), -cos(game._iso_yaw)).angle_to(game.player.forward()))
