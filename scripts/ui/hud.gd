@@ -135,7 +135,7 @@ func _ready() -> void:
 		_purse = GS.money
 		_change_t = 0.0)
 
-const THUMBS := 138.0            ## upright: what the joystick needs at the foot, both ways
+const THUMBS := 124.0            ## upright: what the joystick needs at the foot, both ways
 
 ## Where the rider's phone sits: the lower right corner, its foot out of sight.
 func phone_rect() -> Rect2:
@@ -213,7 +213,7 @@ func _draw() -> void:
 	_purse_pill()
 	_phone()
 	_dash()
-	var b := size.y - (74.0 if Touch.on() else 0.0) # above the joystick
+	var b := size.y - ((74.0 if not tall() else 60.0) if Touch.on() else 0.0) # above the joystick
 	var px := 8.0
 	for id in GS.perks: # what you ate and when it wears off
 		if GS.has_perk(id):

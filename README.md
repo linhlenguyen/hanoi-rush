@@ -32,6 +32,8 @@ Open `project.godot` in Godot 4.6 or 4.7 and press F5.
 
 Gamepads work for riding; the menus need a mouse.
 
+A new career opens with five short pages on how to play; they are also under **Controls > How to play**. The words are in `GUIDE` in `scripts/ui/menus.gd`.
+
 ### On a phone
 
 It plays upright or on its side, whichever way the phone is held. With the phone's rotation locked, **Settings > Screen** lays the game on its side anyway. The touch controls come up by themselves on phones and at the first touch of a screen; **Settings > Touch controls** can fix them on or off.

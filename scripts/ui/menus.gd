@@ -9,14 +9,16 @@ var iso := false
 var still := false
 var testing := false         ## riding a map from the editor
 
-var page := ""               ## "" the home screen, or an app: "settings", "controls", "careers"
+var page := ""               ## "" the home screen, or an app: "settings", "controls", "careers", "guide"
+var leaf := 0                ## which page of the guide is open
 var _careers: Array = []     ## what is saved in each, {} when empty
 var _last := -1              ## the one played last
 var _wipe := 0               ## the one about to be started over
 
 func open(m: String) -> void:
 	mode = m
-	page = ""
+	page = "guide" if m == "guide" else ""
+	leaf = 0
 	if m == "title":
 		_careers = range(GS.slots.size()).map(func(i): return GS.peek(i))
 		_last = GS.last_slot()
@@ -25,10 +27,26 @@ func open(m: String) -> void:
 
 ## Out of an app, to the phone's home screen. False when already there.
 func back() -> bool:
-	if page == "":
+	if page == "" or mode == "guide":
 		return false
-	turn_to("")
+	turn_to("controls" if page == "guide" else "")
 	return true
+
+## On through the guide, or back. Past the last page it is over.
+func turn_leaf(by: int) -> void:
+	if leaf + by >= GUIDE.size():
+		_close_guide()
+		return
+	leaf = maxi(0, leaf + by)
+	Sfx.play("click")
+	queue_redraw()
+
+func _close_guide() -> void:
+	if mode == "guide": # a new career: off you go
+		_pick("resume")
+	else:
+		leaf = 0
+		back()
 
 func turn_to(p: String) -> void:
 	page = p
@@ -48,7 +66,7 @@ func _draw() -> void:
 	var left := cx - 268
 	var r := Rect2(cx + 34, floorf(size.y * 0.5) - 166, 240, 332)
 	if tall(): # the name above the phone
-		var head := 100.0 if mode == "pause" else 166.0
+		var head := 166.0 if mode == "title" else 100.0
 		left = cx - 120
 		y = floorf(maxf(8.0, (size.y - head - 332.0) * 0.45))
 		r.position = Vector2(cx - 120, y + head)
@@ -56,6 +74,10 @@ func _draw() -> void:
 		shadow_text(Vector2(left, y), "PAUSED", Color.WHITE, 64)
 		shadow_text(Vector2(left + 2, y + 58), "This is a test ride:" if testing else "The game saves at the", TEXT)
 		shadow_text(Vector2(left + 2, y + 73), "nothing is saved." if testing else "end of each day.", TEXT)
+	elif mode == "guide":
+		shadow_text(Vector2(left, y), "WELCOME", Color.WHITE, 64)
+		shadow_text(Vector2(left + 2, y + 58), "A few things to know", TEXT)
+		shadow_text(Vector2(left + 2, y + 73), "before your first day.", TEXT)
 	else:
 		shadow_text(Vector2(left, y), "HANOI", Color.WHITE, 80)
 		shadow_text(Vector2(left, y + 54), "RUSH", Color("3ddc84"), 80)
@@ -70,6 +92,7 @@ func _draw() -> void:
 	match page:
 		"settings": _settings(s)
 		"controls": _controls(s)
+		"guide": _guide(s)
 		"home": _go_home(s)
 		"careers": _pick_career(s)
 		"wipe": _confirm(s)
@@ -225,7 +248,59 @@ func _controls(s: Rect2) -> void:
 		text(Vector2(s.position.x + (64 if Touch.on() else 48), y), k[1], TEXT)
 		y += 14
 	text(Vector2(s.position.x + 1, y + 1), "Green ring: deliver here", Color("6fe3a0"))
-	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
+	button(Rect2(s.position.x, s.end.y - 22, 100, 22), "How to play", turn_to.bind("guide"))
+	button(Rect2(s.position.x + 108, s.end.y - 22, 100, 22), "Back", back, true, Color("56627a"))
+
+const RIDE_KEYS := [["W S", "go, brake"], ["A D", "steer"], ["Space", "slide round a bend"], ["F", "enter, buy, pick up"], ["Tab", "map and route"], ["Q E", "turn the camera"], ["V", "next camera"], ["H", "horn"], ["Esc", "pause"]]
+const RIDE_THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["slide", "slide round a bend"], ["horn", "horn"], ["map", "map and route"], ["camera", "next camera"], ["pause", "pause"], ["Green", "button: enter, buy,"], ["", "pick up"]]
+
+## What a new rider needs to know: [title, icons over it, what it says by keys, the same by touch where it differs].
+const GUIDE := [
+	["How to ride", [], []],
+	["Parcels", ["box", ">", "map", ">", "coin"], ["Ride to a warehouse, press F and load some parcels.", "Drag the stops into the order you want to ride them.", "Stop in the green ring to hand a parcel over. Late ones pay less."],
+		["Ride to a warehouse, tap the green button and load some parcels.", "Drag the stops into the order you want to ride them.", "Stop in the green ring to hand a parcel over. Late ones pay less."]],
+	["Passengers", ["face", ">", "star", ">", "coin"], ["A face over the street is someone who wants a ride. Stop beside them and press F.", "Some ring your phone: G takes the job, X turns it down.", "Ride the way they like and they tip more."],
+		["A face over the street is someone who wants a ride. Stop beside them and tap the green button.", "Some ring your phone: tap Take or No.", "Ride the way they like and they tip more."]],
+	["Three bars", ["pump", "wrench", "bowl"], ["F, fuel: fill up at a petrol station.", "B, bike: crashes damage it. A garage repairs it.", "S, stamina: food helps, sleep refills it. The red mark is what the way home takes. Run out and you pass out."]],
+	["Get rich", ["police", ">", "wrench", ">", "office"], ["Police fine you for red lights, the wrong side and pavements. Trains never stop.", "Buy better bikes and parts at a garage.", "Save %s to start your own company, then hire %d riders to be the biggest in Hanoi."]],
+]
+
+func _guide(s: Rect2) -> void:
+	var g: Array = GUIDE[leaf]
+	var end := leaf == GUIDE.size() - 1
+	text(s.position + Vector2(1, 0), "%d of %d" % [leaf + 1, GUIDE.size()], DIM)
+	if not end:
+		button(Rect2(s.end.x - 52, s.position.y - 3, 52, 20), "Skip" if mode == "guide" else "Close", _close_guide, true, Color("56627a"))
+	text(s.position + Vector2(1, 17), g[0], GOLD, 32)
+	var y := s.position.y + 54
+	if g[1].is_empty():
+		for k in RIDE_THUMBS if Touch.on() else RIDE_KEYS:
+			if Glyphs.ART.has(k[0]):
+				Glyphs.put(self, k[0], Vector2(s.position.x + 1, y + 3))
+			else:
+				text(Vector2(s.position.x + 1, y), k[0], Color("6fe3a0"))
+			text(Vector2(s.position.x + 64, y), k[1], TEXT)
+			y += 20
+	else:
+		var band := Rect2(s.position.x, y, s.size.x, 44)
+		rbox(band, PANEL2, 6)
+		for i in g[1].size():
+			var c := Vector2(floorf(band.position.x + band.size.x * (i + 0.5) / g[1].size()), band.position.y + 22)
+			if g[1][i] == ">":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-4, -6), c + Vector2(5, 0), c + Vector2(-4, 6)]), DIM)
+			else:
+				Glyphs.put(self, g[1][i], (c - Glyphs.tex(g[1][i]).get_size() * 1.5).floor(), 3)
+		y += 52
+		for part in g[3] if g.size() > 3 and Touch.on() else g[2]:
+			for l in _wrap(part % [GS.cash(Company.FEE), Company.BIG] if "%s" in part else part, s.size.x - 2):
+				text(Vector2(s.position.x + 1, y), l, TEXT)
+				y += 15
+			y += 5
+	var foot := s.end.y - 24
+	if leaf > 0:
+		button(Rect2(s.position.x, foot, 64, 24), "Back", turn_leaf.bind(-1), true, Color("56627a"))
+	var x := s.position.x + (72 if leaf > 0 else 0)
+	button(Rect2(x, foot, s.end.x - x, 24), "Next" if not end else ("Start riding" if mode == "guide" else "Done"), turn_leaf.bind(1))
 
 func _summary(cx: float) -> void:
 	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.05, 0.06, 0.1, 0.8))

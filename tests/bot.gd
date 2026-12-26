@@ -692,14 +692,30 @@ func _upright() -> void:
 		await _frames(3)
 		_expect(game.upright and is_equal_approx(pad.size.x, 300.0), "an upright screen %s" % pad.size)
 		await _within(game.menus, "title")
+		game.menus.turn_to("controls")
+		await _within(game.menus, "controls_title")
+		await _touch_at(game.menus.labels["How to play"].get_center())
+		await _frames(3)
+		_expect(game.menus.page == "guide", "the guide can be read again")
+		await _touch_at(game.menus.labels["Close"].get_center())
+		await _frames(3)
+		_expect(game.menus.page == "controls" and game.state == game.TITLE, "and closes to where it was")
 		game._menu("new_yes")
 		await _frames(50)
+		game.state = game.PAUSE
+		game._show_only(game.menus)
+		game.menus.open("guide")
+		for i in Menus.GUIDE.size():
+			await _within(game.menus, "guide_%d" % (i + 1))
+			game.menus.turn_leaf(1)
+		_expect(game.state == game.RIDE, "the guide ends on the road")
+		await _frames(30)
 		var view := Rect2(Vector2.ZERO, pad.size + Vector2.ONE)
 		for down in [false, true]:
 			hud.fold(down)
 			await _frames(40)
 			var stick := Rect2(pad.home() - Vector2.ONE * (pad.reach + 5.0), Vector2.ONE * (pad.reach + 5.0) * 2.0)
-			_expect(stick.size.x > pad.size.x * 0.38, "the joystick is big")
+			_expect(stick.size.x > pad.size.x * 0.34, "the joystick is big")
 			var ph := hud.phone_rect().merge(hud.fold_tab())
 			_expect(view.encloses(stick) and not stick.intersects(ph), "the joystick is clear of the phone")
 			for b in pad.buttons:
@@ -1547,8 +1563,27 @@ func _ui() -> void:
 		await _mouse(game.menus.labels[step[0]].get_center(), true, true)
 		await _frames(3)
 		await _snap("careers")
+		var fresh_one: bool = GS.peek(step[2]).is_empty()
 		await _mouse(game.menus.labels[step[1]].get_center(), true, true)
 		await _frames(4)
+		_expect((game.menus.visible and game.menus.page == "guide" and game.state == game.PAUSE) == fresh_one, "%s: the guide opens for a new one only" % step[1])
+		if fresh_one:
+			var was: float = GS.minute
+			await _frames(30)
+			_expect(GS.minute == was, "the clock waits for it")
+			if step[1] == "Career 1":
+				for i in Menus.GUIDE.size():
+					await _snap("guide_%d" % (i + 1))
+					var go: String = "Next" if i < Menus.GUIDE.size() - 1 else "Start riding"
+					await _mouse(game.menus.labels[go].get_center(), true, true)
+					await _frames(3)
+			else: # by keys: on, back, and out
+				await _tap(KEY_F)
+				_expect(game.menus.leaf == 1, "F turns the page")
+				await _tap(KEY_A)
+				_expect(game.menus.leaf == 0, "A turns it back")
+				await _tap(KEY_ESCAPE)
+			await _frames(3)
 		_expect(game.state == game.RIDE and GS.slot == step[2] and GS.has_save(), "%s is being played" % step[1])
 		if step[1] == "Career 2":
 			_expect(GS.money == GS.START_MONEY, "an empty one starts from nothing")
@@ -1575,6 +1610,9 @@ func _ui() -> void:
 	await _mouse(game.menus.labels["Start over"].get_center(), true, true)
 	await _frames(4)
 	_expect(GS.slot == 0 and GS.money == GS.START_MONEY and int(GS.peek(0).money) == GS.START_MONEY and GS.peek(2).is_empty(), "then only that one begins again")
+	await _mouse(game.menus.labels["Skip"].get_center(), true, true)
+	await _frames(3)
+	_expect(game.state == game.RIDE and not game.menus.visible, "Skip leaves the guide")
 	wipe.call()
 	GS.saving = false
 	GS.slots = own_slots

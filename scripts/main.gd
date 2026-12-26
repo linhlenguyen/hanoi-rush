@@ -676,6 +676,7 @@ func _shift_over() -> void:
 	Sfx.play("rank")
 
 func _menu(what: String) -> void:
+	var first := what.begins_with("career_") or what.begins_with("over_")
 	if what.begins_with("career_"):
 		GS.use_slot(int(what))
 		what = "resume_career" if GS.has_save() else "new_yes"
@@ -704,6 +705,10 @@ func _menu(what: String) -> void:
 			GS.reset()
 			GS.save_game() # the career exists from its first minute
 			begin_day()
+			if first: # how it all works, before the clock starts
+				state = PAUSE
+				_show_only(menus)
+				menus.open("guide")
 		"title":
 			menus.open("title")
 		"resume":
@@ -769,6 +774,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		Sfx.toggle_mute()
 	elif e.is_action_pressed("view") and state == RIDE:
 		_switch_view()
+	elif menus.visible and menus.page == "guide" and not e is InputEventJoypadMotion and (e.is_action_pressed("use") or e.is_action_pressed("slide") or e.is_action_pressed("right")):
+		menus.turn_leaf(1)
+	elif menus.visible and menus.page == "guide" and not e is InputEventJoypadMotion and e.is_action_pressed("left"):
+		menus.turn_leaf(-1)
 	elif e.is_action_pressed("pause"):
 		if menus.visible and menus.back():
 			pass

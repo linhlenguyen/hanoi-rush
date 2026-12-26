@@ -15,7 +15,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func home() -> Vector2:
-	return Vector2(66, size.y - 62) if not tall() else Vector2(68, size.y - 68)
+	return Vector2(66, size.y - 62) if not tall() else Vector2(61, size.y - 61)
 
 func active() -> bool:
 	return Touch.on() and game.state == game.RIDE
@@ -29,13 +29,10 @@ func _process(_dt: float) -> void:
 	queue_redraw()
 
 func _layout() -> void:
-	reach = 34.0 if not tall() else 55.0
-	if tall(): # all down the right side, over the phone: the longer the screen, the bigger
+	reach = 34.0 if not tall() else 48.0
+	if tall(): # all down the right side, over the phone
 		var x := size.x - 28.0
-		var t := clampf((size.y - 533.0) / 100.0, 0.0, 1.0)
-		var h := lerpf(22.0, 27.0, t)
-		var s := lerpf(24.0, 31.0, t)
-		buttons = {"horn": [Vector2(size.x - 6 - h, 157 + h), h, "horn", "horn"], "slide": [Vector2(size.x - 6 - s, 162 + h * 2 + s), s, "slide", "slide"],
+		buttons = {"horn": [Vector2(x, 180), 22.0, "horn", "horn"], "slide": [Vector2(x, 230), 22.0, "slide", "slide"],
 			"pause": [Vector2(x, 30), 22.0, "pause", "pause"], "plan": [Vector2(x, 80), 22.0, "map", "plan"], "view": [Vector2(x, 130), 22.0, "camera", "view"]}
 		return
 	var ph: Rect2 = game.hud.phone_rect()
