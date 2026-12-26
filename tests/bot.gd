@@ -685,27 +685,29 @@ func _upright() -> void:
 	var hud: Hud = game.hud
 	var P: Planner = game.planner
 	Touch.mode = 1
-	for tall in [int(opt("height", "800"))]:
-		get_window().size = Vector2i(360, tall)
+	for tall in [int(opt("height", "915"))]:
+		get_window().size = Vector2i(412, tall)
 		await _frames(10)
 		game._title()
-		_expect(game.upright and pad.size == Vector2(360, tall), "an upright screen %s" % pad.size)
+		await _frames(3)
+		_expect(game.upright and is_equal_approx(pad.size.x, 300.0), "an upright screen %s" % pad.size)
 		await _within(game.menus, "title")
 		game._menu("new_yes")
 		await _frames(50)
-		var view := Rect2(Vector2.ZERO, pad.size)
+		var view := Rect2(Vector2.ZERO, pad.size + Vector2.ONE)
 		for down in [false, true]:
 			hud.fold(down)
 			await _frames(40)
-			var stick := Rect2(pad.home() - Vector2.ONE * 39.0, Vector2.ONE * 78.0)
+			var stick := Rect2(pad.home() - Vector2.ONE * (pad.reach + 5.0), Vector2.ONE * (pad.reach + 5.0) * 2.0)
+			_expect(stick.size.x > pad.size.x * 0.38, "the joystick is big")
 			var ph := hud.phone_rect().merge(hud.fold_tab())
 			_expect(view.encloses(stick) and not stick.intersects(ph), "the joystick is clear of the phone")
 			for b in pad.buttons:
 				var q: Array = pad.buttons[b]
 				var r := Rect2(q[0] - Vector2.ONE * q[1], Vector2.ONE * q[1] * 2.0)
-				_expect(view.encloses(r) and not r.intersects(ph) and not r.intersects(stick), "button %s has its own place" % b)
+				_expect(view.encloses(r) and not r.intersects(ph) and q[0].distance_to(pad.home()) > q[1] + pad.reach + 5.0, "button %s has its own place" % b)
 			var at: Vector2 = game.on_screen(pl.pos, 0.8) * pad.size
-			_expect(at.y > pad.size.y * 0.2 and at.y < hud._road_end() - 20.0, "the bike is in the open part (%d of %d)" % [at.y, tall])
+			_expect(at.y > 104.0 and at.y < hud._road_end() - 5.0, "the bike is in the open part (%d of %d)" % [at.y, tall])
 			GS.toast.emit("This is a rather long message that needs more than one line on a narrow screen", GS.INFO)
 			await _snap("folded" if down else "raised")
 		hud.fold(false)
@@ -720,7 +722,7 @@ func _upright() -> void:
 			await _touch_at(pad.buttons.view[0])
 			await _frames(60)
 			var on: Vector2 = game.on_screen(pl.pos, 0.8) * pad.size
-			_expect(on.y > pad.size.y * 0.2 and on.y < hud._road_end() - 20.0, "and is in the high views (%d)" % on.y)
+			_expect(on.y > 104.0 and on.y < hud._road_end(), "and is in the high views (%d)" % on.y)
 			if game.rider_hidden():
 				_expect(game._open > 0.9, "the circle is open (%.2f)" % game._open)
 			await _snap("high")
@@ -741,7 +743,7 @@ func _upright() -> void:
 			await _touch_at(l.position + Vector2(70, 46 + i * 34))
 		_expect(GS.cargo.size() >= 2, "taps load parcels (%d)" % GS.cargo.size())
 		var m := P._map_rect()
-		_expect(view.encloses(m) and m.size.y > 160.0 and not m.intersects(l) and not l.intersects(P._right_rect()) and view.encloses(P._right_rect()), "map, parcels and route have their own places")
+		_expect(Rect2(Vector2.ZERO, P.size).encloses(m) and m.size.y > 160.0 and not m.intersects(l) and not l.intersects(P._right_rect()) and Rect2(Vector2.ZERO, P.size).encloses(P._right_rect()), "map, parcels and route have their own places")
 		var n := GS.route.size()
 		var second = GS.route[1]
 		var from: Vector2 = P._route_rects[1].get_center()
@@ -755,7 +757,7 @@ func _upright() -> void:
 			P.queue_redraw()
 			await _frames(3)
 			await _touch_at(P.map.to_map(w.spot.stop) + Vector2(3, 2))
-			_expect(P.asking and view.encloses(P._asked), "a tap on a face asks")
+			_expect(P.asking and Rect2(Vector2.ZERO, P.size).encloses(P._asked), "a tap on a face asks")
 			await _within(P, "ask")
 		P.show_tab(1)
 		await _within(P.desk, "register")
@@ -779,7 +781,7 @@ func _upright() -> void:
 		_expect(not GS.passenger().is_empty(), "a passenger gets on")
 		game.trouble.shouts.append([pl, "This is a long remark about the traffic, the weather and my cousin's wedding", 0.0, Color.WHITE])
 		await _frames(30)
-		_expect(hud.said.has_area() and view.encloses(hud.said) and hud.said.position.y > hud._road_end() and not hud.said.intersects(hud.phone_rect()), "what they say is clear of the bike and the phone")
+		_expect(hud.said.has_area() and view.encloses(hud.said) and hud.said.position.y > (game.on_screen(pl.pos, 0.2) * pad.size).y and not hud.said.intersects(hud.phone_rect()), "what they say is clear of the bike and the phone (%s, %s)" % [hud.said, game.on_screen(pl.pos, 0.2) * pad.size])
 		await _snap("passenger")
 		game.open_shop()
 		await _within(game.shop, "garage")

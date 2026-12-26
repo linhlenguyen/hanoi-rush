@@ -2,7 +2,7 @@ class_name TouchPad extends PixelUI
 ## Riding with two thumbs: a small joystick on the left, a few buttons on the right.
 ## A tap anywhere else does what a click does; a finger dragged over the road turns the camera, two zoom it.
 
-const REACH := 34.0                  ## how far the stick goes from its middle
+var reach := 34.0                    ## how far the stick goes from its middle
 const ACTIONS := ["throttle", "brake", "left", "right"]
 
 var game: Node
@@ -15,7 +15,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func home() -> Vector2:
-	return Vector2(66, size.y - 62)
+	return Vector2(66, size.y - 62) if not tall() else Vector2(68, size.y - 68)
 
 func active() -> bool:
 	return Touch.on() and game.state == game.RIDE
@@ -29,6 +29,12 @@ func _process(_dt: float) -> void:
 	queue_redraw()
 
 func _layout() -> void:
+	reach = 34.0 if not tall() else 55.0
+	if tall(): # all along the foot, and down the right side
+		var x := size.x - 28.0
+		buttons = {"slide": [Vector2(size.x - 43, size.y - 74), 35.0, "slide", "slide"], "horn": [Vector2(size.x - 119, size.y - 40), 30.0, "horn", "horn"],
+			"pause": [Vector2(x, 30), 22.0, "pause", "pause"], "plan": [Vector2(x, 80), 22.0, "map", "plan"], "view": [Vector2(x, 130), 22.0, "camera", "view"]}
+		return
 	var ph: Rect2 = game.hud.phone_rect()
 	var down: float = smoothstep(0.0, 1.0, game.hud._fold)
 	# beside the phone while it is up, above it once it is folded away
@@ -58,15 +64,18 @@ func _input(e: InputEvent) -> void:
 		_move(e.index, e.position)
 		get_viewport().set_input_as_handled()
 
+func _stick_zone() -> Rect2:
+	return Rect2(0, size.y - 156.0, 176, 156) if not tall() else Rect2(0, size.y - Hud.THUMBS, 146, Hud.THUMBS)
+
 func _down(i: int, p: Vector2) -> void:
 	_layout()
 	var what := "free"
 	for b in buttons:
 		if p.distance_to(buttons[b][0]) < buttons[b][1] + 5.0:
 			what = b
-	if what == "free" and p.x < 176.0 and p.y > size.y - 156.0 and not fingers.values().any(func(f): return f.what == "stick"):
+	if what == "free" and _stick_zone().has_point(p) and not fingers.values().any(func(f): return f.what == "stick"):
 		what = "stick"
-		_middle = p.clamp(Vector2(REACH + 6, 0), Vector2(size.x, size.y - REACH - 6))
+		_middle = p.clamp(Vector2(reach + 6, 0), Vector2(size.x, size.y - reach - 6))
 	fingers[i] = {"what": what, "from": p, "at": p, "moved": false}
 	if buttons.has(what):
 		_act(buttons[what][3], true)
@@ -108,7 +117,7 @@ func _move(i: int, p: Vector2) -> void:
 	f.at = p
 
 func _steer(p: Vector2) -> void:
-	stick = ((p - _middle) / REACH).limit_length(1.0)
+	stick = ((p - _middle) / reach).limit_length(1.0)
 	var side := signf(stick.x) * pow(clampf((absf(stick.x) - 0.12) / 0.8, 0.0, 1.0), 1.25)
 	# to the side alone still creeps forward, or a bike at rest could not turn
 	var go := clampf(-stick.y * 1.4 + 0.2, 0.0, 1.0) if stick.length() > 0.3 and stick.y < 0.3 else 0.0
@@ -138,13 +147,14 @@ func drop() -> void:
 func _draw() -> void:
 	var held := _middle.is_finite()
 	var c := _middle if held else home()
-	draw_circle(c, REACH + 5.0, Color(INK, 0.42 if held else 0.3))
-	draw_arc(c, REACH + 5.0, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 1.0)
+	var big := reach / 34.0
+	draw_circle(c, reach + 5.0, Color(INK, 0.42 if held else 0.3))
+	draw_arc(c, reach + 5.0, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 1.0)
 	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-		var tip := c + d * REACH
-		var s := d.orthogonal() * 4.0
-		draw_colored_polygon(PackedVector2Array([tip, tip - d * 5.0 + s, tip - d * 5.0 - s]), Color(1, 1, 1, 0.45))
-	draw_circle(c + stick * REACH * 0.75, 14.0, Color(APP.lightened(0.15) if held else Color.WHITE, 0.85 if held else 0.55))
+		var tip := c + d * reach
+		var s := d.orthogonal() * 4.0 * big
+		draw_colored_polygon(PackedVector2Array([tip, tip - d * 5.0 * big + s, tip - d * 5.0 * big - s]), Color(1, 1, 1, 0.45))
+	draw_circle(c + stick * reach * 0.75, 14.0 * big, Color(APP.lightened(0.15) if held else Color.WHITE, 0.85 if held else 0.55))
 	var pressed := fingers.values().map(func(f): return f.what)
 	for b in buttons:
 		var q: Array = buttons[b]
@@ -152,6 +162,7 @@ func _draw() -> void:
 		draw_circle(q[0], q[1], Color(APP, 0.85) if lit else Color(INK, 0.5))
 		draw_arc(q[0], q[1], 0.0, TAU, 32, Color(1, 1, 1, 0.55), 1.0)
 		if Glyphs.ART.has(q[2]):
-			Glyphs.put(self, q[2], q[0] - Glyphs.tex(q[2]).get_size() + Vector2(0.5, 0.5), 2)
+			var times := 2 if not tall() else 3
+			Glyphs.put(self, q[2], q[0] - Glyphs.tex(q[2]).get_size() * times * 0.5 + Vector2(0.5, 0.5), times)
 		else:
 			text_mid(q[0] - Vector2(0, 7), q[2], Color.WHITE)

@@ -178,17 +178,29 @@ func _ready() -> void:
 			add_child(bot)
 			break
 
+## The least there is to draw on. Upright, riding and the menus use a smaller sheet, so that everything
+## on it comes out bigger; the planner and the shops need the room.
+func _sheet() -> Vector2i:
+	var win := get_window().size
+	if win.x >= win.y or state == EDIT:
+		return Vector2i(640, 360)
+	return Vector2i(300, 533) if state == RIDE or menus.visible and menus.mode != "summary" else Vector2i(360, 640)
+
 ## Sizes the 3D view in its own pixels, then scales it to cover the screen.
 func _fit_view() -> void:
 	var win := Vector2(get_window().size)
-	var sheet := Vector2i(360, 640) if win.x < win.y and state != EDIT else Vector2i(640, 360) # the least there is to draw on
+	var sheet := _sheet()
 	if get_window().content_scale_size != sheet:
+		if OS.has_feature("web") or sheet.x < sheet.y: # narrow screens are filled to the edge
+			get_window().content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
+		else:
+			get_window().content_scale_stretch = Window.CONTENT_SCALE_STRETCH_INTEGER
 		get_window().content_scale_size = sheet
 		pad.drop() # turned round: the thumbs are somewhere else now
 	var base := get_viewport().get_visible_rect().size
 	upright = base.x < base.y
 	var zoom := maxf(1.0, floorf(minf(win.x / sheet.x, win.y / sheet.y)))
-	var k: float = [0.5, 1.0, zoom][pixels]
+	var k: float = [0.5, 1.0, zoom][pixels] * (360.0 / sheet.x if upright else 1.0) # the world keeps its detail
 	view.size = (base * k).ceil()
 	view.scale = Vector2.ONE / k
 
@@ -1080,6 +1092,8 @@ func _red_lights() -> void:
 			_red_node = -1
 
 func _process(dt: float) -> void:
+	if get_window().content_scale_size != _sheet():
+		_fit_view()
 	_daylight(GS.minute)
 	traffic.draw_all()
 	if _zoom_dirty > 0.0:
@@ -1258,7 +1272,9 @@ func _iso_camera(dt: float) -> void:
 	# move in whole pixels, otherwise the low resolution picture crawls
 	_zoom[1] = lerpf(_zoom[1], zoom[1], 1.0 - exp(-12.0 * dt))
 	cam.size = ISO_SIZE * _zoom[1] * (UPRIGHT_ISO if upright else 1.0)
-	p -= cam.basis.y * cam.size * _lifted_by() * 0.16
+	if upright: # to the middle of what the panels leave of the road
+		_nod[1] = lerpf(_nod[1], 0.5 - (104.0 + hud._road_end()) * 0.5 / hud.size.y, 1.0 - exp(-6.0 * dt))
+		p -= cam.basis.y * cam.size * _nod[1]
 	var px := cam.size / maxf(1.0, world.size.y)
 	var b := cam.basis
 	p += b.x * (snappedf(p.dot(b.x), px) - p.dot(b.x)) + b.y * (snappedf(p.dot(b.y), px) - p.dot(b.y))
@@ -1352,9 +1368,7 @@ func _behind(dt: float) -> Vector2:
 const UPRIGHT_FOV := 84.0      ## an upright screen is narrow: take in more from top to bottom
 const UPRIGHT_ISO := 1.35
 
-## Upright, the phone and the joystick fill the foot of the screen: how much the bike moves up, 0..1.
-func _lifted_by() -> float:
-	return lerpf(1.0, 0.45, smoothstep(0.0, 1.0, hud._fold)) if upright else 0.0
+var _nod := [0.0, 0.0]          ## upright, the phone and the joystick fill the foot of the screen: how far the chase and high views move the bike up
 
 func _camera(dt: float) -> void:
 	player.near_side = 1.0
@@ -1391,7 +1405,13 @@ func _camera(dt: float) -> void:
 	var ahead := lerpf(1.5, 3.5, clampf(_back / 5.0, 0.0, 1.0)) # keeps the bike in the picture from close by
 	cam.look_at(Vector3(player.pos.x + d.x * ahead, 1.35 + lerpf(player.height, _eye, 0.5) + _tilt * 3.0, player.pos.y + d.y * ahead) + j)
 	if upright:
-		cam.rotate_object_local(Vector3.RIGHT, -0.29 * _lifted_by())
+		# look down just as far as it takes to have the wheels above the panels
+		var half := tan(deg_to_rad(cam.fov) * 0.5)
+		var foot := cam.to_local(Vector3(player.pos.x, player.height, player.pos.y))
+		var goal := (1.0 - 2.0 * (hud._road_end() - 10.0) / hud.size.y) * half
+		var by := clampf(atan(goal) - atan2(foot.y, -foot.z), 0.0, 0.7)
+		_nod[0] = by if fresh else lerpf(_nod[0], by, 1.0 - exp(-6.0 * dt))
+		cam.rotate_object_local(Vector3.RIGHT, -_nod[0])
 	cam.fov = lerpf(cam.fov, (UPRIGHT_FOV if upright else 66.0) + v * 0.8, 1.0 - exp(-4.0 * dt))
 
 ## How high the street camera may be at `want`: over the ramps and flyovers it is above, and under

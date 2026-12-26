@@ -169,11 +169,11 @@ godot --path . -- --bot --people
 godot --path . -- --bot --sights
 godot --path . -- --bot --edit
 godot --path . -- --bot --touch
-godot --path . -- --bot --upright --height=800
+godot --path . -- --bot --upright --height=915
 godot --headless --path . --fixed-fps 60 -- --bot --from=420 --until=640
 ```
 
-The first checks the map and economy, the second drives every screen with real key presses, the third tries passengers, friends, events and the night shift, the fourth covers the map editor, the fifth plays by touch on a phone-shaped screen, the sixth does so with the phone held upright (try 640 for a short one), and the last is a self-driving courier.
+The first checks the map and economy, the second drives every screen with real key presses, the third tries passengers, friends, events and the night shift, the fourth covers the map editor, the fifth plays by touch on a phone-shaped screen, the sixth does so with the phone held upright (try 733 for a short one), and the last is a self-driving courier.
 
 To watch the game play itself from a new game to the win (keys 1 to 4 set the speed, nothing is saved):
 
