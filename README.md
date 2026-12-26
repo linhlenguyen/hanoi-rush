@@ -1,6 +1,6 @@
 # Hanoi Rush
 
-**Play it in a browser:** https://linhlenguyen.github.io/hanoi-rush/ (keyboard needed, about 37 MB)
+**Play it in a browser:** https://linhlenguyen.github.io/hanoi-rush/ (keyboard or touch screen, about 37 MB)
 
 A low-res 3D motorbike courier game set in Hanoi, made with Godot 4.7 (GDScript). Every model, texture and sound is generated in code; the only asset is the font.
 
@@ -22,7 +22,7 @@ Open `project.godot` in Godot 4.6 or 4.7 and press F5.
 | F or Enter | Use a warehouse, garage or petrol station; order at a food stall |
 | Tab | Route planner (pauses the clock) |
 | H | Horn: riders ahead move over |
-| V | Next camera: aerial, high behind the bike (the default); isometric, always from the same corner; chase, down in the street |
+| V | Next camera: chase, down in the street (the default); aerial, high behind the bike; isometric, always from the same corner |
 | Mouse wheel | Zoom in and out (each camera remembers its own zoom); over the phone's map, zoom the map |
 | Q, E | Turn the camera gradually (hold); the isometric one stays put |
 | C | Look back (hold); not in the isometric view |
@@ -34,10 +34,10 @@ Gamepads work for riding; the menus need a mouse.
 
 ### On a phone
 
-The game always lies on its side, even with the phone's rotation locked. The touch controls come up by themselves on phones and at the first touch of a screen; **Settings > Touch controls** can fix them on or off.
+It plays upright or on its side, whichever way the phone is held. With the phone's rotation locked, **Settings > Screen** lays the game on its side anyway. The touch controls come up by themselves on phones and at the first touch of a screen; **Settings > Touch controls** can fix them on or off.
 
 - **Joystick (left):** up to go, down to brake, sideways to steer.
-- **Buttons (right):** Slide and Horn, then icons for the next camera, the map (route planner) and pause.
+- **Buttons (right):** horn (a bulb horn) and slide (a bent arrow with tyre marks); at the top, the next camera, the map (route planner) and pause.
 - **Green button:** appears wherever there is something to enter, buy or take.
 - **Fingers on the road:** drag to turn the camera (not the isometric one), pinch to zoom. Pinching works on the maps too.
 
@@ -169,10 +169,11 @@ godot --path . -- --bot --people
 godot --path . -- --bot --sights
 godot --path . -- --bot --edit
 godot --path . -- --bot --touch
+godot --path . -- --bot --upright --height=800
 godot --headless --path . --fixed-fps 60 -- --bot --from=420 --until=640
 ```
 
-The first checks the map and economy, the second drives every screen with real key presses, the third tries passengers, friends, events and the night shift, the fourth covers the map editor, the fifth plays by touch on a phone-shaped screen, and the last is a self-driving courier.
+The first checks the map and economy, the second drives every screen with real key presses, the third tries passengers, friends, events and the night shift, the fourth covers the map editor, the fifth plays by touch on a phone-shaped screen, the sixth does so with the phone held upright (try 640 for a short one), and the last is a self-driving courier.
 
 To watch the game play itself from a new game to the win (keys 1 to 4 set the speed, nothing is saved):
 

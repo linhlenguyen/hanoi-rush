@@ -55,22 +55,28 @@ func _sleep() -> void:
 
 func _draw() -> void:
 	fresh()
-	app_bar("Homes", "You start every day at home")
+	app_bar("Homes", "You start every day at home" if not tall() else "")
 	text_right(Vector2(size.x - 10, 3), "You have " + GS.cash(GS.money), GOLD if GS.money >= 0 else RED)
 	var y := 24.0
 	for h in CityData.HOMES:
-		_row(Rect2(8, y, 232, 34), h)
+		_row(Rect2(8, y, 232 if not tall() else size.x - 16, 34), h)
 		y += 36
-	text(Vector2(10, y + 2), "Rent is paid when you go to bed.", DIM)
-	text(Vector2(10, y + 16), "If you can't pay, you go back to", DIM)
-	text(Vector2(10, y + 30), "your free first room.", DIM)
+	var up := tall()
+	if up:
+		text(Vector2(10, y), "Rent is paid when you go to bed.", DIM)
+	else:
+		text(Vector2(10, y + 2), "Rent is paid when you go to bed.", DIM)
+		text(Vector2(10, y + 16), "If you can't pay, you go back to", DIM)
+		text(Vector2(10, y + 30), "your free first room.", DIM)
 	var r := Rect2(248, 24, size.x - 256, size.y - 56)
+	if up:
+		r = Rect2(8, y + 16, size.x - 16, size.y - y - 66)
 	_card(r)
 	if note != "":
-		text_mid(Vector2((r.position.x + size.x - 132) * 0.5, size.y - 25), note, LIME)
+		text_mid(Vector2((r.position.x + size.x - 132) * 0.5 if not up else size.x * 0.5, size.y - (25 if not up else 47)), note, LIME)
 	button(Rect2(size.x - 128, size.y - 27, 120, 20), "Done  [F]", close, true, Color("56627a"))
 	if at == GS.home:
-		button(Rect2(8, size.y - 27, 232, 20), "Go to bed, end the day", _sleep, true, Color("8f6fd8"))
+		button(Rect2(8, size.y - 27, 232 if not up else size.x - 144, 20), "Go to bed, end the day", _sleep, true, Color("8f6fd8"))
 
 func _row(r: Rect2, h: Dictionary) -> void:
 	var over := hit(r, _look_at.bind(h.id))

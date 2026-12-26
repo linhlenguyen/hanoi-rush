@@ -82,7 +82,10 @@ func _ready() -> void:
 	top = Overlay.new()
 	top.game = game
 	layer.add_child(top)
-	GS.toast.connect(func(t, _c): falls += int("You fell" in t))
+	game.player.crashed.connect(func(_f):
+		if game.player.down > 0.0: # not just a knock
+			falls += 1
+			_note("You fell" + _where()))
 	GS.toast.connect(func(t, _c): if "fell" in t or "Police" in t or "-" in t.left(1) or "company" in t or "passed" in t: _note(t + (_where() if "fell" in t or "riding" in t else "")))
 	_opening()
 
@@ -439,7 +442,7 @@ func _load_up() -> void:
 		for i in pick[1].size():
 			var at := GS.route.find(pick[1][i])
 			if at > i:
-				await _drag(pn, at, i)
+				await _drag_stop(pn, at, i)
 		await _say("%d parcels worth %s. Off we go" % [pick[0].size(), GS.cash(pick[0].reduce(func(s, q): return s + q.fee, 0))], 1.6)
 		_note("loads %d parcels" % pick[0].size())
 	if _next_move() != "":
@@ -449,7 +452,7 @@ func _load_up() -> void:
 	if pick[0].is_empty(): # ride about until there is something new
 		GS.advance(6.0)
 
-func _drag(pn: Planner, from: int, to: int) -> void:
+func _drag_stop(pn: Planner, from: int, to: int) -> void:
 	pn.queue_redraw()
 	await _frames(2)
 	if fast or pn._route_rects.size() <= from:

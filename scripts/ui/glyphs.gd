@@ -7,7 +7,9 @@ const PAL := {"K": "23262e", "W": "f6f3ea", "w": "c3cad4", "g": "8a8f9c", "R": "
 
 const ART := {
 	# the buttons for thumbs
-	"camera": ["...WWWW....", "..WWWWWW...", "WWWWWWWWWWW", "WRWWgggWWWW", "WWWgCCCgWWW", "WWWgCBCgWWW", "WWWgCCCgWWW", "WWWWgggWWWW", "wwwwwwwwwww"],
+	"slide": ["......W....", "......WW...", "...WWWWWW..", "..WWWWWWWW.", ".WWWWWWWW..", ".WWW..WW...", ".WWW..W....", "...........", ".YY.YY.....", "YY.YY......", "Y..Y......."],
+	"horn": [".......YY..", "......YYY.W", ".RR..YYYY..", "RRRRyYYYY..", "RRRRyYYYYWW", "RRRRyYYYY..", ".RR..YYYY..", "......YYY.W", ".......YY.."],
+	"camera": [".WW..WW....", "WggWWggW...", "WggWWggW...", ".WW..WW...W", "WWWWWWWW.WW", "WRWWWWWWWWW", "WWWWWWWWWWW", "WWWWWWWW.WW", "wwwwwwww..w"],
 	"map": ["WWW.....WWW", "WGGWWWRRRGW", "WGGwGWRWRGW", "WGYwGWRRRGW", "WGYwGWGRGGW", "WGGYYYYRGGW", "WGGwGGGwGGW", "WWWwGGGwWWW", "...WWWWW..."],
 	"pause": [".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".www.www."],
 	# food and drink

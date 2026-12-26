@@ -45,16 +45,22 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.03, 0.04, 0.08, 0.38 if mode == "title" else 0.66))
 	var y := floorf(size.y * 0.5) - 62
-	if mode == "pause":
-		shadow_text(Vector2(cx - 268, y), "PAUSED", Color.WHITE, 64)
-		shadow_text(Vector2(cx - 266, y + 58), "This is a test ride:" if testing else "The game saves at the", TEXT)
-		shadow_text(Vector2(cx - 266, y + 73), "nothing is saved." if testing else "end of each day.", TEXT)
-	else:
-		shadow_text(Vector2(cx - 268, y), "HANOI", Color.WHITE, 80)
-		shadow_text(Vector2(cx - 268, y + 54), "RUSH", Color("3ddc84"), 80)
-		shadow_text(Vector2(cx - 266, y + 122), "Plan the route. Beat the traffic.", TEXT)
-		shadow_text(Vector2(cx - 266, y + 137), "Mind the train.", TEXT)
+	var left := cx - 268
 	var r := Rect2(cx + 34, floorf(size.y * 0.5) - 166, 240, 332)
+	if tall(): # the name above the phone
+		var head := 100.0 if mode == "pause" else 166.0
+		left = cx - 120
+		y = floorf(maxf(8.0, (size.y - head - 332.0) * 0.45))
+		r.position = Vector2(cx - 120, y + head)
+	if mode == "pause":
+		shadow_text(Vector2(left, y), "PAUSED", Color.WHITE, 64)
+		shadow_text(Vector2(left + 2, y + 58), "This is a test ride:" if testing else "The game saves at the", TEXT)
+		shadow_text(Vector2(left + 2, y + 73), "nothing is saved." if testing else "end of each day.", TEXT)
+	else:
+		shadow_text(Vector2(left, y), "HANOI", Color.WHITE, 80)
+		shadow_text(Vector2(left, y + 54), "RUSH", Color("3ddc84"), 80)
+		shadow_text(Vector2(left + 2, y + 122), "Plan the route. Beat the traffic.", TEXT)
+		shadow_text(Vector2(left + 2, y + 137), "Mind the train.", TEXT)
 	phone(r)
 	text(r.position + Vector2(13, 5), GS.clock_text(GS.minute), Color.WHITE)
 	Glyphs.put(self, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(r.end.x - 27, r.position.y + 6))
@@ -182,12 +188,15 @@ func _go_home(s: Rect2) -> void:
 func _settings(s: Rect2) -> void:
 	text(s.position + Vector2(1, 0), "Settings", Color.WHITE)
 	var y := s.position.y + 20
-	for q in [["Pixels", ["chunky", "fine", "sharp"][pixels], "pixels", true],
+	var rows := [["Pixels", ["chunky", "fine", "sharp"][pixels], "pixels", true],
 			["Camera", ("isometric" if still else "aerial") if iso else "chase", "view", true],
 			["Radio", Sfx.radio.station_name() if Sfx.radio.station >= 0 else "off", "radio", true],
 			["Radio volume", ["quiet", "normal", "loud"][Sfx.radio.level], "radio_level", Sfx.radio.station >= 0],
 			["Sound", "off" if Sfx.muted else "on", "mute", true],
-			["Touch controls", Touch.MODES[Touch.mode], "touch", true]]:
+			["Touch controls", Touch.MODES[Touch.mode], "touch", true]]
+	if Touch.phone() and OS.has_feature("web"): # for a phone whose rotation is locked
+		rows.append(["Screen", "on its side" if Touch.sideways else "as held", "screen", true])
+	for q in rows:
 		var r := Rect2(s.position.x, y, s.size.x, 25)
 		var over := false
 		if q[3]:
@@ -202,7 +211,7 @@ func _settings(s: Rect2) -> void:
 const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"], ["F", "enter, buy"], ["Tab", "route planner"], ["Q E", "turn the camera"],
 	["C", "look back"], ["V", "next camera (3)"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
 
-const THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["Slide", "slide round a bend"], ["Horn", "horn"], ["map", "route planner"], ["camera", "next camera (3)"],
+const THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["slide", "slide round a bend"], ["horn", "horn"], ["map", "route planner"], ["camera", "next camera (3)"],
 	["Drag", "turn the camera"], ["Pinch", "zoom view or map"], ["Green", "button: enter, buy"], ["Phone", "tap the tab to fold"], ["pause", "pause, radio, sound"]]
 
 func _controls(s: Rect2) -> void:
@@ -220,7 +229,10 @@ func _controls(s: Rect2) -> void:
 
 func _summary(cx: float) -> void:
 	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.05, 0.06, 0.1, 0.8))
-	var r := Rect2(cx - 190, 34, 380, size.y - 78)
+	var up := tall()
+	var r := Rect2(cx - 190, 34, 380, size.y - 78) if not up else Rect2(cx - 170, 48, 340, minf(size.y - 146, 520))
+	var edge := r.position.x + (230 if not up else 320)
+	var wide := 350.0 if not up else 304.0
 	phone(r.grow(7))
 	rbox(r, PANEL, 5)
 	rbox(Rect2(r.position, Vector2(r.size.x, 38)), APP.darkened(0.15), 5, Color.TRANSPARENT, 1, 1)
@@ -232,11 +244,11 @@ func _summary(cx: float) -> void:
 	var y := r.position.y + 46
 	for w in rows:
 		text(Vector2(r.position.x + 20, y), w[0], TEXT)
-		text_right(Vector2(r.position.x + 230, y), GS.cash(w[1] * w[2]), DIM if w[1] == 0 else (LIME if w[2] > 0 else RED))
+		text_right(Vector2(edge, y), GS.cash(w[1] * w[2]), DIM if w[1] == 0 else (LIME if w[2] > 0 else RED))
 		y += 16
-	draw_line(Vector2(r.position.x + 20, y + 1), Vector2(r.position.x + 230, y + 1), LINE)
+	draw_line(Vector2(r.position.x + 20, y + 1), Vector2(edge, y + 1), LINE)
 	text(Vector2(r.position.x + 20, y + 4), "Today", GOLD)
-	text_right(Vector2(r.position.x + 230, y + 4), GS.cash(net), LIME if net >= 0 else RED)
+	text_right(Vector2(edge, y + 4), GS.cash(net), LIME if net >= 0 else RED)
 	var x := r.position.x + 256
 	var km: float = log.metres / 1000.0
 	var per: float = log.fees / maxf(km, 0.1)
@@ -250,30 +262,50 @@ func _summary(cx: float) -> void:
 			break
 	var side := [["Drops", str(log.drops)], ["Late", str(log.late)], ["Failed", str(log.failed)], ["Best streak", str(log.best_streak)], ["Ridden", "%.1f km" % km], ["Per km", GS.cash(roundi(per))]]
 	var yy := r.position.y + 46
+	if up: # below the money instead of beside it, in two columns
+		for i in side.size():
+			var at := Vector2(r.position.x + 20 + (i / 3) * 160, y + 32 + (i % 3) * 16)
+			text(at, side[i][0], DIM)
+			text_right(at + Vector2(140, 0), side[i][1], TEXT)
+		text(Vector2(r.position.x + 20, y + 92), "Route efficiency", DIM)
+		text_right(Vector2(edge, y + 84), grade, GOLD, 32)
+		y += 92
+		side = []
 	for s in side:
 		text(Vector2(x, yy), s[0], DIM)
 		text_right(Vector2(r.end.x - 16, yy), s[1], TEXT)
 		yy += 16
-	text(Vector2(x, yy + 8), "Route", DIM)
-	text(Vector2(x, yy + 20), "efficiency", DIM)
-	text_right(Vector2(r.end.x - 18, yy + 6), grade, GOLD, 32)
+	if not up:
+		text(Vector2(x, yy + 8), "Route", DIM)
+		text(Vector2(x, yy + 20), "efficiency", DIM)
+		text_right(Vector2(r.end.x - 18, yy + 6), grade, GOLD, 32)
 	var l := GS.level()
 	var goal: Array = GS.LEVELS[mini(l + 1, GS.LEVELS.size() - 1)]
 	y += 26 if GS.company.registered else 34
 	text(Vector2(r.position.x + 20, y), "Rank: %s" % GS.LEVELS[l][1], TEXT)
 	if l + 1 < GS.LEVELS.size():
-		bar(Rect2(r.position.x + 20, y + 17, 210, 6), float(GS.delivered_total) / goal[0], Color("4a8fd8"))
+		bar(Rect2(r.position.x + 20, y + 17, edge - r.position.x - 20, 6), float(GS.delivered_total) / goal[0], Color("4a8fd8"))
 		text(Vector2(r.position.x + 20, y + 24), "%d/%d drops to %s" % [GS.delivered_total, goal[0], goal[1]], DIM)
 	y += 40 if GS.company.registered else 48
-	text(Vector2(r.position.x + 20, y), "Own company: %s / %s to start one" % [GS.cash(GS.money), GS.cash(Company.FEE)] if not GS.company.registered else fit("%s: %d riders%s" % [GS.company.name, GS.company.riders().size(), ", the biggest in Hanoi" if GS.won else " of %d" % Company.BIG], 350), GOLD)
+	var firm: String = "Own company: %s / %s to start one" % [GS.cash(GS.money), GS.cash(Company.FEE)] if not GS.company.registered else fit("%s: %d riders%s" % [GS.company.name, GS.company.riders().size(), ", the biggest in Hanoi" if GS.won else " of %d" % Company.BIG], wide)
+	for part in _wrap(firm, wide):
+		text(Vector2(r.position.x + 20, y), part, GOLD)
+		y += 15
+	y -= 15
 	if log.passed_out:
-		text(Vector2(r.position.x + 20, y + 15), "You passed out in the street: %d%% stamina tomorrow" % roundi(GS.GROGGY * 100.0), RED)
-	elif log.note != "":
-		text(Vector2(r.position.x + 20, y + 15), fit(log.note, 350), RED)
-	button(Rect2(cx - 204, size.y - 30, 110, 20), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
-	button(Rect2(cx - 88, size.y - 30, 160, 20), "Sleep in, start 18:00", _pick.bind("evening"), GS.wake < GS.EVENING, Color("8f6fd8"))
-	button(Rect2(cx + 78, size.y - 30, 126, 20), "Day %d, %s" % [GS.day, GS.clock_text(GS.wake)], _pick.bind("next"))
+		for part in _wrap("You passed out in the street: %d%% stamina tomorrow" % roundi(GS.GROGGY * 100.0), wide):
+			y += 15
+			text(Vector2(r.position.x + 20, y), part, RED)
+	var foot := r.end.y + 16
+	button(Rect2(cx - 204, size.y - 30, 110, 20) if not up else Rect2(cx - 176, foot, 130, 28), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
+	button(Rect2(cx - 88, size.y - 30, 160, 20) if not up else Rect2(cx - 40, foot, 216, 28), "Sleep in, start 18:00", _pick.bind("evening"), GS.wake < GS.EVENING, Color("8f6fd8"))
+	button(Rect2(cx + 78, size.y - 30, 126, 20) if not up else Rect2(cx - 176, foot + 34, 352, 34), "Day %d, %s" % [GS.day, GS.clock_text(GS.wake)], _pick.bind("next"))
 	var line := "After 21:00: pay +50% and empty roads"
 	var today := Calendar.names(Calendar.on(GS.day))
-	draw_rect(Rect2(0, 2, size.x, 23), Color(0.05, 0.06, 0.1, 0.6))
-	text_mid(Vector2(cx, 5), ("Tomorrow: %s     " % today if today != "" else (Calendar.ahead(log.day) + "     ")) + line, Color("ff9ec4"))
+	var soon := "Tomorrow: %s" % today if today != "" else Calendar.ahead(log.day)
+	draw_rect(Rect2(0, 2, size.x, 23 if not up else 36), Color(0.05, 0.06, 0.1, 0.6))
+	if up:
+		text_mid(Vector2(cx, 5), line, Color("ff9ec4"))
+		text_mid(Vector2(cx, 20), fit(soon, size.x - 12), Color("ff9ec4"))
+	else:
+		text_mid(Vector2(cx, 5), soon + "     " + line, Color("ff9ec4"))

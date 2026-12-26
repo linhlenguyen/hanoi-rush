@@ -98,32 +98,37 @@ func _draw() -> void:
 	fresh()
 	app_bar("Garage" if at_garage else "Garage and upgrades")
 	text_right(Vector2(size.x - 10, 3), "You have " + GS.cash(GS.money), GOLD if GS.money >= 0 else RED)
-	_list(Rect2(10, 22, 168, 186))
-	_card(Rect2(184, 22, size.x - 194, 186))
-	text(Vector2(10, 210), "YOU AND YOUR PHONE", DIM)
-	var cw := floorf((size.x - 32) / 3)
+	var up := tall()
+	_list(Rect2(10, 22, 168, 186) if not up else Rect2(10, 22, size.x - 20, 93))
+	_card(Rect2(184, 22, size.x - 194, 186) if not up else Rect2(10, 118, size.x - 20, 210))
+	text(Vector2(10, 210 if not up else 330), "YOU AND YOUR PHONE", DIM)
+	var cw := floorf((size.x - 32) / 3) if not up else size.x - 20
 	var i := 0
 	for id in GS.UPGRADES:
 		var u: Dictionary = GS.UPGRADES[id]
-		_item(Rect2(10 + (i % 3) * (cw + 6), 225 + (i / 3) * 34, cw, 32), _icons[id], u.name, u.next[GS.up[id]] if u.has("next") and GS.up[id] < u.cost.size() else u.desc, GS.up[id], u.cost.size(), GS.upgrade_cost(id), _buy.bind(id))
+		_item(Rect2(10 + (i % 3) * (cw + 6), 225 + (i / 3) * 34, cw, 32) if not up else Rect2(10, 345 + i * 33, cw, 31), _icons[id], u.name, u.next[GS.up[id]] if u.has("next") and GS.up[id] < u.cost.size() else u.desc, GS.up[id], u.cost.size(), GS.upgrade_cost(id), _buy.bind(id))
 		i += 1
-	var gr := Rect2(10, 296, size.x - 20, 20)
+	var gr := Rect2(10, 296 if not up else 545, size.x - 20, 20)
 	box(gr, Color("3b2f16"), GOLD)
-	text(gr.position + Vector2(6, 3), GS.company.name if GS.company.registered else "Your own delivery company: open the map [Tab], then Company", GOLD)
+	text(gr.position + Vector2(6, 3), GS.company.name if GS.company.registered else "Your own delivery company: open the map [Tab], then Company" if not up else "Your own company: on the map", GOLD)
 	text_right(Vector2(gr.end.x - 6, gr.position.y + 3), "%d riders" % GS.company.riders().size() if GS.company.registered else GS.cash(Company.FEE), LIME if GS.company.registered else GOLD)
 	var y := size.y - 24
 	if at_garage:
 		var rp := GS.repair_price()
-		button(Rect2(10, y, 190, 18), "Repair bike %d%%  %s" % [roundi(GS.condition * 100), GS.cash(rp)] if rp > 0 else "Bike in top shape", _repair, rp > 0 and GS.money > 0, Color("f08a3c"))
+		button(Rect2(10, y, 190, 18) if not up else Rect2(10, y - 6, 206, 24), "Repair bike %d%%  %s" % [roundi(GS.condition * 100), GS.cash(rp)] if rp > 0 else "Bike in top shape", _repair, rp > 0 and GS.money > 0, Color("f08a3c"))
 	if note != "":
-		text_mid(Vector2(size.x * 0.5, y - 18), note, LIME)
-	button(Rect2(size.x - 130, y, 120, 18), "Done  [F]", close)
+		text_mid(Vector2(size.x * 0.5, y - 18 if not up else 569.0), fit(note, size.x - 16), LIME)
+	button(Rect2(size.x - 130, y, 120, 18) if not up else Rect2(size.x - 130, y - 6, 120, 24), "Done  [F]", close)
 
 func _list(r: Rect2) -> void:
 	var y := r.position.y
+	var n := 0
 	for id in GS.BIKES:
 		var b: Dictionary = GS.BIKES[id]
 		var q := Rect2(r.position.x, y, r.size.x, 29)
+		if tall(): # two by two
+			var half := floorf((r.size.x - 4) * 0.5)
+			q = Rect2(r.position.x + (n % 2) * (half + 4), y, half, 29)
 		var over := hit(q, _look_at.bind(id), id)
 		box(q, PANEL2 if over or id == pick else PANEL, GOLD if id == pick else LINE)
 		text(q.position + Vector2(6, 1), b.name, TEXT)
@@ -137,7 +142,9 @@ func _list(r: Rect2) -> void:
 			col = Color("8fc7ee")
 		text_right(Vector2(q.end.x - 6, y + 1), state, col)
 		text(q.position + Vector2(6, 14), "%d km/h, %d slots" % [roundi(GS.stat("speed", id) * 3.6), int(GS.stat("slots", id))], DIM)
-		y += 31
+		n += 1
+		if not tall() or n % 2 == 0:
+			y += 31
 
 ## Everything about the chosen bike: how it looks, what it is good at, its parts.
 func _card(r: Rect2) -> void:
@@ -146,9 +153,10 @@ func _card(r: Rect2) -> void:
 	box(r)
 	draw_texture_rect(_stage.get_texture(), Rect2(r.position + Vector2(4, 16), Vector2(150, 72)), false)
 	text(r.position + Vector2(8, 2), b.name, GOLD)
-	text(r.position + Vector2(76, 2), b.desc, DIM)
+	text(r.position + Vector2(76, 2), fit(b.desc, r.size.x - 82), DIM)
 	var x := r.position.x + 162
 	var n := 0
+	var long := 90.0 if not tall() else r.size.x - 258.0
 	for s in [["Speed", "speed", 12.0, 23.0], ["Pull", "pull", 3.0, 10.8], ["Grip", "grip", -0.8, 4.0], ["Cargo", "slots", 0.0, 26.0],
 			["Range", "range", 0.0, 6600.0], ["Smooth ride", "soft", 1.15, 0.1], ["Running cost", "fill", 0.0, 1.0]]:
 		var y := r.position.y + 17 + n * 11
@@ -156,13 +164,13 @@ func _card(r: Rect2) -> void:
 		var v := GS.stat(s[1], pick)
 		if s[1] == "fill": # what a kilometre costs, the shorter the better
 			var km := GS.stat("fill", pick) / GS.stat("range", pick)
-			bar(Rect2(x + 88, y + 3, 90, 5), km / 0.0135, Color("e0a43a"))
+			bar(Rect2(x + 88, y + 3, long, 5), km / 0.0135, Color("e0a43a"))
 		else:
 			var g: float = GS.BIKES[pick][s[1]]
-			bar(Rect2(x + 88, y + 3, 90, 5), (v - s[2]) / (s[3] - s[2]), LIME)
-			bar(Rect2(x + 88, y + 3, floorf(90 * clampf((g - s[2]) / (s[3] - s[2]), 0.0, 1.0)), 5), 1.0, GREEN)
+			bar(Rect2(x + 88, y + 3, long, 5), (v - s[2]) / (s[3] - s[2]), LIME)
+			bar(Rect2(x + 88, y + 3, floorf(long * clampf((g - s[2]) / (s[3] - s[2]), 0.0, 1.0)), 5), 1.0, GREEN)
 		n += 1
-	var act := Rect2(r.end.x - 74, r.position.y + 40, 68, 20)
+	var act := Rect2(r.end.x - 74, r.position.y + 40, 68, 20) if not tall() else Rect2(r.position.x + 6, r.position.y + 95, r.size.x - 12, 21)
 	if not mine:
 		button(act, "Buy " + GS.cash(b.price), _buy_bike, GS.money >= b.price, GOLD)
 	elif pick == GS.bike:
@@ -174,7 +182,7 @@ func _card(r: Rect2) -> void:
 		button(act, "Ride" if fits else "Too small", _ride, fits, Color("5fb4e8"))
 	for i in b.parts.size():
 		var p: Dictionary = b.parts[i]
-		_item(Rect2(r.position.x + 6, r.position.y + 94 + i * 30, r.size.x - 12, 28), _icons[p.icon], p.name, p.desc, GS.owned[pick].lv[i] if mine else 0, p.cost.size(), GS.part_cost(pick, i), _buy_part.bind(i), mine)
+		_item(Rect2(r.position.x + 6, r.position.y + (94 if not tall() else 119) + i * 30, r.size.x - 12, 28), _icons[p.icon], p.name, p.desc, GS.owned[pick].lv[i] if mine else 0, p.cost.size(), GS.part_cost(pick, i), _buy_part.bind(i), mine)
 
 func _item(r: Rect2, icon: Texture2D, title: String, desc: String, level: int, levels: int, cost: int, cb: Callable, open_to_buy := true) -> void:
 	box(r, PANEL2 if r.has_point(mouse) else PANEL)

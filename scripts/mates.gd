@@ -12,6 +12,7 @@ const TROUBLES := {
 	"flat": {"text": "has a flat tyre", "act": "Patch the tyre", "takes": 9.0, "fuel": 0.0},
 	"engine": {"text": "can't start the engine", "act": "Get it going", "takes": 6.0, "fuel": 0.0},
 }
+const KIND := Color("ffd98a")       ## friendly words: their bubble stays round
 const THANKS := ["Cảm ơn nhé, anh em!", "Cứu tinh đây rồi!", "Nợ một lần nhé!"]
 const HERE := ["Có tôi đây!", "Để tôi giúp!", "Anh em với nhau mà!"]
 const COMES_IF_OWED := 0.9         ## how likely someone turns up when a friend owes you
@@ -147,7 +148,7 @@ func help(s: Stuck) -> void:
 	game.start_task("%s, %d min" % [t.act, t.takes], 2.4, t.takes, func():
 		GS.fuel -= t.fuel
 		GS.befriend(s.name)
-		trouble.shout(player, THANKS[rng.randi() % THANKS.size()], Color("ffd98a"))
+		trouble.shout(player, THANKS[rng.randi() % THANKS.size()], KIND)
 		Sfx.play("rank", -6.0)
 		s.node.queue_free()
 		stuck.erase(s))
@@ -272,7 +273,7 @@ func _arrive(dt: float) -> void:
 		_show(h, 1.6)
 		return
 	if need() == "" and not game.busy(): # sorted out without them
-		trouble.shout(h, "Ổn rồi à? Đi nhé!", Color("ffd98a"))
+		trouble.shout(h, "Ổn rồi à? Đi nhé!", KIND)
 		_leave()
 		return
 	var d := h.pos.distance_to(player.pos)
@@ -290,7 +291,7 @@ func _arrive(dt: float) -> void:
 		_show(h, clampf((d - 4.0) * 0.3, 0.0, 1.8))
 	elif not h.called: # pulled up beside you: they say so once, then wait for F
 		h.called = true
-		trouble.shout(h, HERE[rng.randi() % HERE.size()], Color("ffd98a"))
+		trouble.shout(h, HERE[rng.randi() % HERE.size()], KIND)
 		Sfx.play("bell", -6.0)
 
 ## F, with a friend beside you.

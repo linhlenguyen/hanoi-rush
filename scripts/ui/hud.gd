@@ -192,13 +192,18 @@ func _process(dt: float) -> void:
 		_mini.queue_redraw()
 		queue_redraw()
 
+## Upright: the foot of the road view, just above the phone and the thumbs.
+func _road_end() -> float:
+	return floorf(size.y - lerpf(299.0, 168.0, smoothstep(0.0, 1.0, _fold)))
+
 func _draw() -> void:
-	var pl: PlayerBike = game.player
 	_street_talk()
 	_purse_pill()
 	_phone()
 	_dash()
 	var b := size.y - (74.0 if Touch.on() else 0.0) # above the joystick
+	if tall():
+		b = size.y - 51.0 # beside the phone, over the joystick or the speed meter
 	var px := 8.0
 	for id in GS.perks: # what you ate and when it wears off
 		if GS.has_perk(id):
@@ -211,27 +216,33 @@ func _draw() -> void:
 	_police_chip()
 	_radio_chip()
 	# messages
-	var top := 60.0
+	var top := 128.0 if tall() and Touch.on() else 60.0
 	for i in toasts.size():
 		var t: Array = toasts[i]
 		var a := snappedf(clampf((3.6 - t[2]) * 2.0, 0.0, 1.0), 0.1)
 		var c: Color = t[1]
-		var w := width(t[0]) + 14
-		var at := Vector2(floorf(size.x * 0.5 - w * 0.5), top + i * 18 - minf(t[2] * 20.0, 6.0))
+		var lines := _wrap(Touch.words(t[0]), size.x - 30.0)
+		var w: float = lines.map(func(l): return width(l)).max() + 14
+		var at := Vector2(floorf(size.x * 0.5 - w * 0.5), top - minf(t[2] * 20.0, 6.0))
+		top += 4 + 14 * lines.size()
 		at.x = clampf(at.x, 4.0, maxf(4.0, phone_rect().position.x - w - 4.0) if at.y > phone_rect().position.y - 18.0 else size.x)
-		rbox(Rect2(at.floor(), Vector2(w, 16)), Color(GLASS, GLASS.a * a), 6)
-		text(at + Vector2(7, 1), t[0], Color(c.r, c.g, c.b, a))
+		rbox(Rect2(at.floor(), Vector2(w, 2 + 14 * lines.size())), Color(GLASS, GLASS.a * a), 6)
+		for j in lines.size():
+			text(at + Vector2(7, 1 + j * 14), lines[j], Color(c.r, c.g, c.b, a))
 	prompt_button = Rect2()
 	if progress >= 0.0:
-		var r := Rect2(size.x * 0.5 - 60, size.y * 0.86, 120, 9)
+		var r := Rect2(size.x * 0.5 - 60, size.y * 0.86 if not tall() else _road_end() - 4.0, 120, 9)
 		text_mid(Vector2(size.x * 0.5, r.position.y - 16), progress_text, TEXT, 16, true)
 		box(r.grow(1), INK, TEXT)
 		bar(r, progress, GREEN)
 	elif prompt != "":
 		var gap := 14.0 if prompt_icon != "" else 0.0
 		var tap := Touch.on() and prompt.begins_with("[F]")
-		var w := width(Touch.words(prompt)) + 16 + gap
-		var r := Rect2(maxf(4.0, floorf(minf(size.x * 0.5 - w * 0.5, phone_rect().position.x - w - 4.0))), floorf(size.y * 0.72), w, 17)
+		var lines := _wrap(Touch.words(prompt), size.x - 40.0 - gap)
+		var w: float = lines.map(func(l): return width(l)).max() + 16 + gap
+		var r := Rect2(maxf(4.0, floorf(minf(size.x * 0.5 - w * 0.5, phone_rect().position.x - w - 4.0))), floorf(size.y * 0.72), w, 3 + 14 * lines.size())
+		if tall():
+			r.position = Vector2(floorf(size.x * 0.5 - w * 0.5), _road_end() - 17.0)
 		if tap:
 			prompt_button = r.grow(5)
 			rbox(prompt_button, APP.darkened(0.2), 7, Color.WHITE)
@@ -242,9 +253,8 @@ func _draw() -> void:
 			if prompt_icon == "house":
 				draw_rect(Rect2(r.position + Vector2(4, 3), Vector2(11, 11)), MapView.OWN_HOME.darkened(0.2))
 			Glyphs.put(self, prompt_icon, r.position + Vector2(5, 4))
-		text(r.position + Vector2(8 + gap, 1), prompt, Color.WHITE if tap else GOLD)
-	if pl.down > 0.0:
-		text_mid(Vector2(size.x * 0.5, size.y * 0.4), "Ouch!", RED, 32, true)
+		for i in lines.size():
+			text(r.position + Vector2(8 + gap, 1 + i * 14), lines[i], Color.WHITE if tap else GOLD)
 
 ## How the passenger and the delicate loads are doing, stacked upwards from y. Returns where the stack ends.
 func _minded(y: float) -> float:
@@ -253,17 +263,17 @@ func _minded(y: float) -> float:
 		if p.kind != "fare" and not k.has("rule"):
 			continue
 		var rule: String = Fares.TEMPERS[p.temper].rule if p.kind == "fare" else k.rule
-		var r := Rect2(8, y - 13, 212, 28)
+		var r := Rect2(8, y - 13, 212 if not tall() else 188, 28)
 		rbox(r, GLASS)
 		Glyphs.put(self, "face" if p.kind == "fare" else "star", r.position + Vector2(5, 3))
 		text(r.position + Vector2(18, -1), p.name, TEXT)
 		text_right(Vector2(r.end.x - 5, r.position.y - 1), rule, DIM)
 		var mood := LIME if p.cond > 0.7 else (GOLD if p.cond > 0.4 else RED)
-		var long := 202.0 if p.kind != "fare" else 135.0
+		var long := r.size.x - (10.0 if p.kind != "fare" else 77.0)
 		bar(Rect2(r.position + Vector2(5, 17), Vector2(long, 5)), p.cond, mood)
 		if p.kind == "fare": # the tip they are thinking of
-			Glyphs.put(self, "coin", r.position + Vector2(144, 15))
-			bar(Rect2(r.position + Vector2(156, 17), Vector2(51, 5)), p.fun, GOLD)
+			Glyphs.put(self, "coin", r.position + Vector2(r.size.x - 68, 15))
+			bar(Rect2(r.position + Vector2(r.size.x - 56, 17), Vector2(51, 5)), p.fun, GOLD)
 		y -= 30.0
 	return y
 
@@ -281,40 +291,57 @@ func _aside(y: float) -> void:
 		var who := str(GS.passenger().get("name", ""))
 		if who != "": # the panel says who it is
 			words = words.trim_prefix(who + ": ")
-		var loud := words.ends_with("!")
+		var loud: bool = words.ends_with("!") and s[3] != Mates.KIND
 		var lines := _wrap(words, 168.0)
-		var inner := Vector2(maxf(30.0, lines.map(func(l): return width(l)).max()), 14.0 * lines.size())
-		var pad := Vector2(15, 11) if loud else Vector2(11, 6)
-		var r := Rect2(Vector2(10, y + 6 - inner.y - pad.y * 2.0), inner + pad * 2.0)
-		var pop := 1.0 - 0.25 * maxf(0.0, 1.0 - s[2] * 9.0) # it pops up
-		var tip := Vector2(17, y + 17)
-		r = Rect2(tip + (r.position - tip) * pop, r.size * pop)
-		said = r
-		var shape := _bubble(r, loud)
-		var root := Vector2(r.position.x + 26, r.end.y - pad.y)
-		var tail := PackedVector2Array([root + Vector2(-9, 0), root + Vector2(6, 0), tip])
-		for o: Vector2 in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(-1, -1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1)]:
-			draw_colored_polygon(Transform2D(0.0, o) * shape, INK_LINE)
-			draw_colored_polygon(Transform2D(0.0, o) * tail, INK_LINE)
-		draw_colored_polygon(shape, PAPER)
-		draw_colored_polygon(tail, PAPER)
-		if pop >= 0.99:
-			for i in lines.size():
-				text_mid(Vector2(r.get_center().x, r.position.y + pad.y - 1 + i * 14.0), lines[i], INK_LINE)
+		var b := _bubble_size(lines, loud)
+		said = _speech(Rect2(Vector2(10, y + 6 - b.y), b), lines, loud, 36.0, Vector2(17, y + 17), s[2])
+
+const PAD := Vector2(11, 6)
+const PAD_LOUD := Vector2(11, 9)
+
+func _bubble_size(lines: Array, loud: bool) -> Vector2:
+	return Vector2(maxf(30.0, lines.map(func(l): return width(l)).max()), 14.0 * lines.size()) + (PAD_LOUD if loud else PAD) * 2.0
+
+## A comic speech bubble. Its tail leaves the lower edge at `root_x` for `tip`. Returns where it was drawn.
+func _speech(r: Rect2, lines: Array, loud: bool, root_x: float, tip: Vector2, age: float) -> Rect2:
+	var pop := 1.0 - 0.25 * maxf(0.0, 1.0 - age * 9.0) # it pops up
+	r = Rect2(tip + (r.position - tip) * pop, r.size * pop)
+	root_x = tip.x + (root_x - tip.x) * pop
+	var pad := PAD_LOUD if loud else PAD
+	var shape := _bubble(r, loud)
+	var root := Vector2(root_x, r.end.y - pad.y)
+	var tail := PackedVector2Array([root + Vector2(-7, 0), root + Vector2(7, 0), tip])
+	for o: Vector2 in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(-1, -1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1)]:
+		draw_colored_polygon(Transform2D(0.0, o) * shape, INK_LINE)
+		draw_colored_polygon(Transform2D(0.0, o) * tail, INK_LINE)
+	draw_colored_polygon(shape, PAPER)
+	draw_colored_polygon(tail, PAPER)
+	if pop >= 0.99:
+		for i in lines.size():
+			text_mid(Vector2(r.get_center().x, r.position.y + pad.y - 1 + i * 14.0), lines[i], INK_LINE)
+	return r
 
 const PAPER := Color("fffdf6")
 const INK_LINE := Color("15161c")
+const ZIG := 4.0                 ## how far the teeth of a shout stick out
 
-## A bubble's outline: an egg-shaped box for talking, a jagged burst for shouting.
+## A bubble's outline: an egg-shaped box for talking, a box with an even zigzag edge for shouting.
 func _bubble(r: Rect2, loud: bool) -> PackedVector2Array:
 	var out := PackedVector2Array()
+	if loud:
+		var q := r.grow(-ZIG)
+		for side: Array in [[q.position, Vector2(q.end.x, q.position.y), Vector2.UP], [Vector2(q.end.x, q.position.y), q.end, Vector2.RIGHT],
+				[q.end, Vector2(q.position.x, q.end.y), Vector2.DOWN], [Vector2(q.position.x, q.end.y), q.position, Vector2.LEFT]]:
+			var teeth := maxi(2, roundi(side[0].distance_to(side[1]) / 9.0))
+			for i in teeth:
+				out.append(side[0].lerp(side[1], float(i) / teeth))
+				out.append(side[0].lerp(side[1], (i + 0.5) / teeth) + side[2] * ZIG)
+		return out
 	var c := r.get_center()
-	var n := 44 if loud else 40
+	var n := 40
 	for i in n:
 		var u := Vector2.from_angle(TAU * i / n)
 		var p := Vector2(signf(u.x) * pow(absf(u.x), 0.45), signf(u.y) * pow(absf(u.y), 0.45)) * r.size * 0.5
-		if loud:
-			p -= Vector2(4.5, 4.5) * p.sign() if i % 2 else -p.normalized() * (2.0 + (i * 7 % 5) * 0.6)
 		out.append((c + p).round())
 	return out
 
@@ -343,6 +370,10 @@ func _radio_chip() -> void:
 	var line: String = set_.tune if set_.tune != "" else ("tuning in..." if set_.station >= 0 else "R: turn it on")
 	var w := maxf(width(name_), width(line)) + 34
 	var at := Vector2(phone_rect().position.x - w - (64 if Touch.on() else 6), size.y - 40)
+	if tall(): # the foot of the screen is full
+		w = minf(w, size.x - 146.0)
+		at = Vector2(size.x - w - 8, 66 if Touch.on() else 28)
+		line = fit(line, w - 32)
 	rbox(Rect2(at, Vector2(w, 32)), GLASS, 7)
 	Glyphs.put(self, "radio", at + Vector2(5, 7), 2)
 	text(at + Vector2(28, 1), name_, GOLD if set_.station >= 0 else DIM)
@@ -538,7 +569,7 @@ func _home_chip() -> void:
 		return
 	var far := GS.energy < GS.home_need()
 	var s := "Head home!  %.1f km" % (GS.home_dist / 1000.0)
-	var r := Rect2(8, 56, width(s) + 30, 18)
+	var r := Rect2(8, 106 if tall() and Touch.on() else 56, width(s) + 30, 18)
 	var lit := fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.5
 	rbox(r, Color("8a2a1c") if far else Color("8a5a12"), 6, GOLD if lit else Color.TRANSPARENT)
 	Glyphs.put(self, "house", r.position + Vector2(7, 4))
@@ -547,6 +578,8 @@ func _home_chip() -> void:
 ## Speed, fuel and how the bike is holding up, on a small digital display.
 func _dash() -> void:
 	var r := Rect2(204, 7, 122, 46) if Touch.on() else Rect2(8, size.y - 54, 122, 46) # the joystick is there
+	if tall() and Touch.on():
+		r.position = Vector2(8, 56) # under the money, clear of the buttons
 	rbox(r, Color("b9c7a0"), 4, Color("23262e"), 2)
 	var dark := Color("1d2618")
 	text(r.position + Vector2(8, 0), "%d" % roundi(game.player.vel.length() * 3.6), dark, 32)
@@ -562,6 +595,8 @@ func _dash() -> void:
 			var at := r.position.x + 65 + clampf(GS.home_need(), 0.0, 1.0) * 49.0
 			draw_rect(Rect2(floorf(at), y + 2, 2, 11), Color("c8281e"))
 		y += 13
+
+var heard: Array = []            ## the bubbles over other people, as last drawn
 
 ## What people shout, and what the sellers around you have.
 func _street_talk() -> void:
@@ -583,6 +618,8 @@ func _street_talk() -> void:
 	if friend != null and not game.mates._going:
 		_name_tag(friend.pos, "%s, your friend" % game.mates.saviour_name, Color("14915a"), 2.9)
 	_tempers()
+	heard.clear()
+	var drawn := []
 	for s in game.trouble.shouts:
 		if s[0] == game.player: # see _aside
 			continue
@@ -590,26 +627,23 @@ func _street_talk() -> void:
 		if not at.is_finite():
 			continue
 		at = (at * size).floor() - Vector2(0, 34 if s[0] is Trouble.Hunter and s[0] in game.trouble.cops or s[0].get("hunted") == true else 16) # over an officer's sign, or the mark of someone angry
-		at.y = maxf(at.y, 72.0)
-		var lines := _wrap(s[1], 210.0)
-		var w: float = lines.map(func(l): return width(l)).max() + 8
-		var tall := 1.0 + 14.0 * lines.size()
-		at.x = clampf(at.x, w * 0.5 + 2, size.x - w * 0.5 - 2)
-		draw_rect(Rect2(at + Vector2(-w * 0.5, -tall), Vector2(w, tall)), INK)
-		draw_colored_polygon(PackedVector2Array([at + Vector2(-4, 0), at + Vector2(4, 0), at + Vector2(0, 5)]), INK)
-		for i in lines.size():
-			text_mid(at - Vector2(0, tall - i * 14.0), lines[i], s[3])
-
-## Breaks a line in as many as it takes to stay within `most`.
-func _wrap(s: String, most: float) -> Array:
-	var out := [""]
-	for word in s.split(" "):
-		var longer: String = word if out[-1] == "" else out[-1] + " " + word
-		if out[-1] != "" and width(longer) > most:
-			out.append(word)
-		else:
-			out[-1] = longer
-	return out
+		var loud: bool = s[3] != Mates.KIND # friends do not snap at you
+		var lines := _wrap(s[1], 168.0)
+		var b := _bubble_size(lines, loud)
+		at.x = clampf(at.x, 14.0, size.x - 14.0)
+		var r := Rect2(Vector2(at.x - b.x * 0.5, at.y - b.y - 5.0), b)
+		for q in heard: # two at once: one above the other
+			if r.grow(3).intersects(q):
+				r.position.y = q.position.y - b.y - 5.0
+		r.position.x = clampf(r.position.x, 4.0, size.x - b.x - 4.0)
+		r.position.y = maxf(r.position.y, 104.0 if tall() and Touch.on() else 56.0) # below the money
+		r.position = r.position.floor()
+		at.y = maxf(at.y, r.end.y + 5.0)
+		heard.append(r)
+		drawn.append([r, lines, loud, clampf(at.x, r.position.x + 16.0, r.end.x - 16.0), at, s[2]])
+	drawn.reverse() # the upper ones first, so that their tails pass behind the lower
+	for q in drawn:
+		_speech(q[0], q[1], q[2], q[3], q[4], q[5])
 
 ## Street sellers close by and in plain view: [position, kind], worked out a few times a second.
 var _seen: Array = []

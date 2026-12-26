@@ -85,6 +85,10 @@ func _draw() -> void:
 	var c := GS.company
 	var left := Rect2(6, 22, WIDE, size.y - 28)
 	var right := Rect2(left.end.x + 6, 22, size.x - left.end.x - 12, size.y - 28)
+	if tall(): # the map and the books above, the office below
+		var h := minf(336.0, size.y - 220.0)
+		left = Rect2(6, size.y - h - 6, size.x - 12, h)
+		right = Rect2(6, 22, size.x - 12, size.y - h - 34)
 	box(left)
 	if c.registered:
 		_run(left, c)

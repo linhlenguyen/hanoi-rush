@@ -546,7 +546,7 @@ func _homes() -> void:
 	GS.money = 5
 	GS.go_home()
 	GS.close_day()
-	ok(GS.home == "vuon" and GS.money == 0 and GS.day_log.note != "", "cannot pay: back to your own place")
+	ok(GS.home == "vuon" and GS.money == 0, "cannot pay: back to your own place")
 	GS.homes = {}
 	GS.home = "phoco"
 	GS.start_day()

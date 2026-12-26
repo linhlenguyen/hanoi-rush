@@ -394,10 +394,7 @@ func _pay_rent() -> void:
 	day_log.rent += mini(due, maxi(0, money))
 	_charge(due)
 	if short:
-		var was: String = CityData.home(home).name
 		home = homes.keys()[0] if homes.size() else CityData.FIRST_HOME
-		day_log.note = "No money for rent: you had to leave %s" % was
-		toast.emit(day_log.note, BAD)
 
 ## 0 fine, 1 dropping off: once stamina runs low. Coffee holds it back.
 func tired() -> float:
@@ -463,7 +460,7 @@ func start_day(evening := false) -> void:
 	weather.roll(day)
 	graph.roll_day(rng)
 	graph.set_events(events)
-	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "company": 0, "note": "", "passed_out": false}
+	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "company": 0, "passed_out": false}
 	for w in CityData.WAREHOUSES:
 		offers[w.id] = []
 		for i in _stock_size():
@@ -898,11 +895,9 @@ const FALL_STURDY := 0.2           ## how fragile ordinary parcels count as in a
 ## Coming off the bike. Far worse than a knock: it wrecks the bike and every
 ## parcel takes some of it.
 func fall(force: float) -> void:
-	var was := condition
 	condition = maxf(0.0, condition - (FALL_BIKE[0] + force * FALL_BIKE[1]) * stat("tough"))
 	for p in cargo:
 		p.cond = maxf(0.0, p.cond - force * FALL_CARGO * maxf(p.frag, FALL_STURDY) * stat("soft"))
-	toast.emit("You fell!  Bike -%d%%%s" % [roundi((was - condition) * 100.0), "" if cargo.is_empty() else ", cargo damaged"], BAD)
 
 ## Takes money but never leaves you owing for it, nor wipes out what you owe already.
 func _charge(amount: int) -> void:

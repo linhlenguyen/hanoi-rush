@@ -31,6 +31,21 @@ func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
+## Whether the screen stands upright. Then everything is stacked instead of side by side.
+func tall() -> bool:
+	return size.x < size.y
+
+## Breaks a line in as many as it takes to stay within `most`.
+func _wrap(s: String, most: float) -> Array:
+	var out := [""]
+	for word in s.split(" "):
+		var longer: String = word if out[-1] == "" else out[-1] + " " + word
+		if out[-1] != "" and width(longer) > most:
+			out.append(word)
+		else:
+			out[-1] = longer
+	return out
+
 func text(p: Vector2, s: String, col := TEXT, fs := 16) -> float:
 	s = Touch.words(s)
 	draw_string(font, p.floor() + Vector2(0, 11 * fs / 16), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)

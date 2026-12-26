@@ -399,7 +399,6 @@ func _tip(pull: float, wet: float, dt: float) -> void:
 	sway += (0.7 + 3.0 * (pull / most - 1.0)) * dt
 	if sway >= 1.0:
 		sway = 0.0
-		GS.toast.emit("Too heavy for that bend: slow down before you turn", GS.BAD)
 		_crash(4.5)
 
 const HARD_HIT := 7.0              ## m/s (25 km/h): riding into someone more gently than this is just a nudge
@@ -431,7 +430,7 @@ func _ailing(dt: float, v: float) -> float:
 	_age += dt
 	_smoke.emitting = w > 0.0
 	if w > 0.0 and not _smoking:
-		GS.toast.emit("The bike is smoking: get it patched at a Sửa xe stand, or fixed at a garage", GS.BAD)
+		GS.toast.emit("The bike is damaged: get it fixed at a garage", GS.BAD)
 	_smoking = w > 0.0
 	if w <= 0.0:
 		_cough = 0.0
@@ -450,7 +449,6 @@ func _ailing(dt: float, v: float) -> float:
 ## Hit by someone who caught up with you.
 func struck(away: Vector2) -> void:
 	vel += away * 3.2
-	GS.toast.emit("They hit you back!", GS.BAD)
 	_crash(5.0)
 
 func _impact(n: Vector2, closing: float, weight: float) -> void:

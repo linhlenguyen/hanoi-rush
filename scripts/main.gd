@@ -56,11 +56,12 @@ var _leaves := CPUParticles3D.new()
 var _open := 0.0                   ## how far the see-through circle has opened
 var _open_hold := 0.0
 var pixels := 1              ## 3D detail: 0 chunky (320x180), 1 fine (640x360), 2 sharp (window resolution)
-var iso := true               ## seen from high up (aerial or isometric) instead of the chase camera
+var iso := false              ## seen from high up (aerial or isometric) instead of the chase camera
 var still := false            ## isometric: always from the same corner. Else aerial, which follows the bike
 var _corner := PI / 4           ## the corner the isometric view looks from
 var zoom := [CHASE_ZOOM, 1.0]        ## wheel zoom of the chase and isometric views, 1 = normal, more = further out
 var _zoom := [CHASE_ZOOM, 1.0]       ## the same, eased
+var upright := false          ## the screen is taller than wide
 var _iso_on := false          ## what the world is currently set up for
 var _iso_yaw := PI / 4         ## which way the isometric camera lies from the bike: behind it, like the chase camera
 var _swing := 0.0             ## how far Q and E have swung the camera round the bike
@@ -86,8 +87,7 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--bot"):
 		if not _started and not OS.get_cmdline_user_args().has("--my-map"):
 			CityData.use_base() # tests know the built-in map
-		iso = false # and its streets from close by
-		zoom = [1.0, 1.0]
+		zoom = [1.0, 1.0] # and its streets from close by
 		_zoom = [1.0, 1.0]
 	else:
 		_load_settings()
@@ -180,14 +180,15 @@ func _ready() -> void:
 
 ## Sizes the 3D view in its own pixels, then scales it to cover the screen.
 func _fit_view() -> void:
-	var base := get_viewport().get_visible_rect().size
 	var win := Vector2(get_window().size)
-	var zoom := maxf(1.0, floorf(minf(win.x / 640.0, win.y / 360.0)))
+	var sheet := Vector2i(360, 640) if win.x < win.y and state != EDIT else Vector2i(640, 360) # the least there is to draw on
+	if get_window().content_scale_size != sheet:
+		get_window().content_scale_size = sheet
+		pad.drop() # turned round: the thumbs are somewhere else now
+	var base := get_viewport().get_visible_rect().size
+	upright = base.x < base.y
+	var zoom := maxf(1.0, floorf(minf(win.x / sheet.x, win.y / sheet.y)))
 	var k: float = [0.5, 1.0, zoom][pixels]
-	if state == RIDE and Touch.on() and win.x < win.y: # turned upright: wait until it is back on its side
-		state = PAUSE
-		_show_only(menus)
-		menus.open("pause")
 	view.size = (base * k).ceil()
 	view.scale = Vector2.ONE / k
 
@@ -322,7 +323,6 @@ var _bolt := 12.0
 var _thunder := -1.0
 var _flash := 0.0
 var _sky := ""
-var _flood_told := false
 
 func _set_rain(hard: float) -> void:
 	var level := 0 if hard < 0.03 else (1 if hard < 0.45 else (2 if hard < 0.85 else 3))
@@ -357,12 +357,6 @@ func _storm(dt: float) -> void:
 		if _sky != "" and k in ["fog", "drizzle", "rain", "storm", "typhoon"]:
 			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "storm": "Storm! Strong gusts, and low streets will flood", "typhoon": "Typhoon! The wind will shove you, worst on the bridges"}[k], GS.INFO)
 		_sky = k
-	var water := GS.weather.water(GS.minute)
-	if water > 0.3 and not _flood_told:
-		_flood_told = true
-		GS.toast.emit("Low streets are flooding: blue on the map", GS.BAD)
-	elif water < 0.1:
-		_flood_told = false
 
 func _make_markers() -> void:
 	_home_ring = _marker(MapView.OWN_HOME, 3.7, 9.0)
@@ -484,6 +478,7 @@ func _show_only(s: Control) -> void:
 
 func _title() -> void:
 	state = TITLE
+	_fit_view()
 	_apply_view()
 	_still(false)
 	GS.running = false
@@ -516,6 +511,7 @@ func _edit() -> void:
 		GS.saving = bot == null
 	_title()
 	state = EDIT
+	_fit_view()
 	GS.minute = 660.0 # good light to work by
 	_apply_view()
 	_still(true)
@@ -592,7 +588,6 @@ func begin_day(evening := false) -> void:
 	_fuel_warned = false
 	_ride()
 	_sky = ""
-	_flood_told = false
 	_announce()
 	_yawned = false
 
@@ -606,7 +601,6 @@ func _new_date() -> void:
 	mates.new_date()
 	festive.dress(GS.events)
 	train.reset()
-	GS.toast.emit("Out all night!" + (" Rent due: %s" % GS.cash(GS.rent()) if GS.rent() > 0 else ""), GS.BAD)
 	_announce()
 
 ## The rest of the day in a few words.
@@ -717,6 +711,9 @@ func _menu(what: String) -> void:
 			_save_settings()
 		"touch":
 			Touch.mode = (Touch.mode + 1) % Touch.MODES.size()
+			_save_settings()
+		"screen":
+			Touch.lay(not Touch.sideways)
 			_save_settings()
 		"radio_level":
 			Sfx.radio.set_level(Sfx.radio.level + 1)
@@ -1260,7 +1257,8 @@ func _iso_camera(dt: float) -> void:
 	cam.basis = Basis.looking_at(-toward, Vector3.UP)
 	# move in whole pixels, otherwise the low resolution picture crawls
 	_zoom[1] = lerpf(_zoom[1], zoom[1], 1.0 - exp(-12.0 * dt))
-	cam.size = ISO_SIZE * _zoom[1]
+	cam.size = ISO_SIZE * _zoom[1] * (UPRIGHT_ISO if upright else 1.0)
+	p -= cam.basis.y * cam.size * _lifted_by() * 0.16
 	var px := cam.size / maxf(1.0, world.size.y)
 	var b := cam.basis
 	p += b.x * (snappedf(p.dot(b.x), px) - p.dot(b.x)) + b.y * (snappedf(p.dot(b.y), px) - p.dot(b.y))
@@ -1287,7 +1285,7 @@ func _iso_camera(dt: float) -> void:
 	if absf(seen) > 0.15:
 		player.near_side = -signf(seen)
 	RenderingServer.global_shader_parameter_set("iso_scroll", Vector2(posmod(roundi(p.dot(b.x) / px), 4), posmod(-roundi(p.dot(b.y) / px), 4)))
-	RenderingServer.global_shader_parameter_set("iso_bubble", maxf(BUBBLE[0], cam.size * BUBBLE[1]))
+	RenderingServer.global_shader_parameter_set("iso_bubble", maxf(BUBBLE[0], cam.size * minf(1.0, float(world.size.x) / world.size.y) * BUBBLE[1]))
 
 ## Where a spot in the world shows on screen, 0..1, or INF when out of view.
 func on_screen(p: Vector2, y: float) -> Vector2:
@@ -1304,8 +1302,10 @@ func _load_settings() -> void:
 	if f.load(SETTINGS) == OK:
 		pixels = clampi(int(f.get_value("view", "pixels", pixels)), 0, 2)
 		Touch.mode = clampi(int(f.get_value("view", "touch", 0)), 0, 2)
+		if bool(f.get_value("view", "sideways", false)):
+			Touch.lay(true)
 		var older := not f.has_section_key("view", "defaults") # from when the game began in a close chase view
-		if not older:
+		if int(f.get_value("view", "defaults", 0)) >= 3: # before that everyone was given the aerial view
 			iso = bool(f.get_value("view", "isometric", iso))
 			still = iso and bool(f.get_value("view", "by_hand", false))
 		hud.folded = bool(f.get_value("view", "phone_down", false))
@@ -1327,7 +1327,8 @@ func _save_settings() -> void:
 		f.set_value("view", "touch", Touch.mode)
 		f.set_value("view", "isometric", iso)
 		f.set_value("view", "by_hand", still)
-		f.set_value("view", "defaults", 2)
+		f.set_value("view", "defaults", 3)
+		f.set_value("view", "sideways", Touch.sideways)
 		f.set_value("view", "phone_down", hud.folded)
 		f.set_value("view", "zoom_chase", zoom[0])
 		f.set_value("view", "zoom_iso", zoom[1])
@@ -1347,6 +1348,13 @@ func _behind(dt: float) -> Vector2:
 	if _swing_rest > 1.5 and player.vel.length() > 4.0: # riding on: settle behind the bike again
 		_swing *= exp(-1.8 * dt)
 	return -f if back else _cam_dir.normalized().rotated(-_swing)
+
+const UPRIGHT_FOV := 84.0      ## an upright screen is narrow: take in more from top to bottom
+const UPRIGHT_ISO := 1.35
+
+## Upright, the phone and the joystick fill the foot of the screen: how much the bike moves up, 0..1.
+func _lifted_by() -> float:
+	return lerpf(1.0, 0.45, smoothstep(0.0, 1.0, hud._fold)) if upright else 0.0
 
 func _camera(dt: float) -> void:
 	player.near_side = 1.0
@@ -1382,7 +1390,9 @@ func _camera(dt: float) -> void:
 	cam.position = _cam_pos + j
 	var ahead := lerpf(1.5, 3.5, clampf(_back / 5.0, 0.0, 1.0)) # keeps the bike in the picture from close by
 	cam.look_at(Vector3(player.pos.x + d.x * ahead, 1.35 + lerpf(player.height, _eye, 0.5) + _tilt * 3.0, player.pos.y + d.y * ahead) + j)
-	cam.fov = lerpf(cam.fov, 66.0 + v * 0.8, 1.0 - exp(-4.0 * dt))
+	if upright:
+		cam.rotate_object_local(Vector3.RIGHT, -0.29 * _lifted_by())
+	cam.fov = lerpf(cam.fov, (UPRIGHT_FOV if upright else 66.0) + v * 0.8, 1.0 - exp(-4.0 * dt))
 
 ## How high the street camera may be at `want`: over the ramps and flyovers it is above, and under
 ## the one the rider has gone beneath. Both limits come on little by little, or the view would jump.

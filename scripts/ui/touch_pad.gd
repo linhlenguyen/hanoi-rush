@@ -33,7 +33,7 @@ func _layout() -> void:
 	var down: float = smoothstep(0.0, 1.0, game.hud._fold)
 	# beside the phone while it is up, above it once it is folded away
 	var foot := Vector2(lerpf(ph.position.x - 32.0, size.x - 38.0, down), lerpf(size.y - 34.0, ph.position.y - 46.0, down))
-	buttons = {"slide": [foot, 23.0, "Slide", "slide"], "horn": [foot - Vector2(0, 50), 20.0, "Horn", "horn"],
+	buttons = {"slide": [foot, 23.0, "slide", "slide"], "horn": [foot - Vector2(0, 50), 20.0, "horn", "horn"],
 		"pause": [Vector2(size.x - 25, 23), 17.0, "pause", "pause"], "plan": [Vector2(size.x - 65, 23), 17.0, "map", "plan"], "view": [Vector2(size.x - 105, 23), 17.0, "camera", "view"]}
 
 func _act(action: String, down: bool) -> void:
