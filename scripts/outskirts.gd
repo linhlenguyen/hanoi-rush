@@ -9,7 +9,8 @@ const EXITS := [
 	[-622, -250, -1, 0.05, 2, "THĂNG LONG"], [-612, 440, -1, 0, 1, "MỸ ĐÌNH"],
 	[-330, 556, -0.05, 1, 2, "HÀ ĐÔNG"], [-125, 560, 0.1, 1, 2, "NINH BÌNH"], [-460, 558, 0, 1, 1, "KHƯƠNG ĐÌNH"],
 	[75, 561, 0, 1, 1, "TRƯƠNG ĐỊNH"], [170, 560, 0, 1, 1, "TAM TRINH"],
-	[785, -16, 1, 0, 1, "HẢI PHÒNG"], [740, -474, 1, 0, 1, "BẮC NINH"], [521, 322, 0, 1, 1, "HƯNG YÊN"],
+	[-2, -862, 0.1, -1, 1, "THÁI NGUYÊN"], [139, -862, 0.2, -1, 0, "SÓC SƠN"], [332, -862, -0.05, -1, 0, "CỔ LOA"],
+	[785, -16, 1, 0, 1, "HẢI PHÒNG"], [740, -474, 1, 0, 1, "BẮC NINH"], [612, 735, 0.15, 1, 1, "HƯNG YÊN"], [772, 560, 1, 0, 1, "HẢI DƯƠNG"],
 ]
 const REACH := 130.0
 const BLOCK := Vector2(58, 41)
@@ -62,7 +63,7 @@ static func reserve(b: CityBuilder) -> void:
 			var r := b.graph.edges[ei]
 			clash = clash or (r.dir if r.a == n else -r.dir).dot(e.dir) > 0.72
 			edge = maxf(edge, r.half + RoadGraph.WALK[r.type])
-			e.start = maxf(e.start, r.half - 0.2)
+			e.start = maxf(e.start, r.half - 0.2) if b.graph.node_edges[n].size() > 1 else -0.5
 		e.at = e.from + e.dir * (edge + 1.0)
 		var mid := e.from + e.dir * (edge + REACH) * 0.5
 		var lot := CityData.BUILDINGS.any(func(it):
@@ -96,7 +97,7 @@ static func roads(b: CityBuilder, k: MeshKit) -> void:
 				b.block(e.from + e.dir * 19.0 + y * s * (e.half + 0.5), 0.4, Vector3(0.4, 0.8, 15.0), e.dir, Color("c9c4b8"))
 			slab.call(-e.half - 0.3, e.half + 0.3, gate - 1.0, 27.0, 0.05, Color("c9c2b2"))
 			slab.call(-e.half, e.half, gate - 1.0, 27.0, 0.06, Color("55575c") if e.half < 6.0 else Color("4c4e54"))
-		if e.from.x > FarBank.EDGE:
+		if CityData.across(e.from):
 			slab.call(-e.half - e.walk, e.half + e.walk, gate - 2.0, far, 0.01, Color("a39a8c"), MeshKit.PAINT)
 		slab.call(-e.half - 0.3, e.half + 0.3, e.start, far, 0.0125, Color("c9c2b2"))
 		slab.call(-e.half, e.half, e.start, far, 0.0215, Color("55575c") if e.half < 6.0 else Color("4c4e54"))
@@ -157,7 +158,7 @@ static func suburbs(b: CityBuilder) -> void:
 
 static func _free(b: CityBuilder, c: Vector2, half: Vector2) -> bool:
 	var r := half.length()
-	return c.x + half.x < 274.0 and c.y - r > south(c.x) + 9.0 and not b._inside(c) and Train.near_track(c) > r + 4.0 and not b._reserved.overlaps(c, Vector2.RIGHT, half + Vector2(0.4, 0.4))
+	return c.x + half.x < 274.0 and c.y - r > south(c.x) + 9.0 and not b._inside(c) and Train.near_any(c) > r + 4.0 and not b._reserved.overlaps(c, Vector2.RIGHT, half + Vector2(0.4, 0.4))
 
 static func _suburb(b: CityBuilder, k: MeshKit, o: Vector2, out: float) -> void:
 	var rng := b.rng
@@ -215,9 +216,9 @@ static func _corner(i: int, j: int) -> Vector2:
 static func _country_at(p: Vector2) -> bool:
 	if p.x < 262.0 and p.y > 0.0:
 		return p.y > 968.0 or p.x < -1258.0
-	if absf(p.y) > 1250.0 or p.x > 1400.0 or p.y > 1050.0 or Airport.LAND.grow(8.0).has_point(p) or not FarBank.dry(p, 10.0):
+	if absf(p.y) > 1250.0 or p.x > 1400.0 or p.y > 1050.0 or Airport.holds(p, 8.0) or FarBank.NORTH.has_point(p) or not FarBank.dry(p, 10.0):
 		return false
-	return p.y < -480.0 or Geometry2D.is_point_in_polygon(p, CityData.far_lands()[1]) or p.x > 928.0 or p.y > 452.0
+	return p.y < -480.0 or Geometry2D.is_point_in_polygon(p, CityData.far_lands()[1]) or p.x > 928.0 or p.y > 850.0
 
 static func country(b: CityBuilder) -> void:
 	var k := MeshKit.new()
@@ -230,7 +231,7 @@ static func country(b: CityBuilder) -> void:
 		for j in range(-18, 21):
 			var p := [_corner(i, j), _corner(i + 1, j), _corner(i + 1, j + 1), _corner(i, j + 1)]
 			var c: Vector2 = (p[0] + p[2]) * 0.5
-			if not p.all(_country_at) or absf(c.x + 82.0) < 50.0 and c.y < -700.0:
+			if not p.all(_country_at) or absf(c.x + 82.0) < 50.0 and c.y < -700.0 or absf(c.y - Train.EAST[-1].y) < 50.0:
 				continue
 			if b.exits.any(func(e): return Geometry2D.get_closest_point_to_segment(c, e.from, e.from + e.dir * REACH).distance_to(c) < 50.0):
 				continue

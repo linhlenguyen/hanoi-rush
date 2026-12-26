@@ -116,7 +116,7 @@ func country(ui: PixelUI, col: Color) -> void:
 	for land in CityData.far_lands().slice(0, 2):
 		_area(ui, land, col)
 	for r: Rect2 in [Airport.RUNWAY, Airport.APRON, Rect2(558, -512, 164, 22)]:
-		_area(ui, PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), Color("4b4f5a") if r != Airport.APRON else Color("3a3f48"))
+		_area(ui, PackedVector2Array([Airport.at(r.position), Airport.at(Vector2(r.end.x, r.position.y)), Airport.at(r.end), Airport.at(Vector2(r.position.x, r.end.y))]), Color("4b4f5a") if r != Airport.APRON else Color("3a3f48"))
 	for x: Outskirts.Exit in GS.city.exits if GS.city != null else []: # closed roads: a red bar across a stub
 		seg(ui, x.from, x.at + x.dir * 22.0, ROAD[1 if x.half < 6.0 else 2], 2.0)
 		var y := x.dir.orthogonal() * 9.0
@@ -132,11 +132,7 @@ static func jam_color(c: float) -> Color:
 func base(ui: PixelUI) -> void:
 	ui.draw_rect(rect, Color("1a1d26"))
 	for l in CityData.LAKES:
-		var lake := PackedVector2Array()
-		for i in 24:
-			var a := TAU * i / 24.0
-			lake.append(Vector2(l[0] + cos(a) * l[2], l[1] + sin(a) * l[3]))
-		_area(ui, lake, Color("2f5f73"))
+		_area(ui, CityData.lake_shape(l, 0.0, 24), Color("2f5f73"))
 	for l in CityData.LANDS:
 		if Lands.KINDS.has(l[0]):
 			_area(ui, Lands.shape(l), Lands.KINDS[l[0]].color.darkened(0.62))
@@ -161,13 +157,14 @@ func base(ui: PixelUI) -> void:
 	for e in g.decks:
 		seg(ui, e.pa, e.pb, PixelUI.INK, 4.0)
 		seg(ui, e.pa, e.pb, DECK, 2.0)
-	for i in Train.LINE.size() - 1: # the railway, drawn as black and white dashes
-		var a := Train.LINE[i]
-		var b := Train.LINE[i + 1]
-		seg(ui, a, b, PixelUI.INK, 3.0)
-		var n := maxi(1, int(a.distance_to(b) / 24.0))
-		for j in n:
-			seg(ui, a.lerp(b, (j + 0.25) / n), a.lerp(b, (j + 0.75) / n), Color("e8e4da"), 1.0)
+	for way: PackedVector2Array in [Train.LINE, Train.branch()]: # the railway, drawn as black and white dashes
+		for i in way.size() - 1:
+			var a := way[i]
+			var b := way[i + 1]
+			seg(ui, a, b, PixelUI.INK, 3.0)
+			var n := maxi(1, int(a.distance_to(b) / 24.0))
+			for j in n:
+				seg(ui, a.lerp(b, (j + 0.25) / n), a.lerp(b, (j + 0.75) / n), Color("e8e4da"), 1.0)
 	if GS.up.phone >= 2:
 		for n in g.manned:
 			if not shows(g.nodes[n]):

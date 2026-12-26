@@ -196,7 +196,7 @@ func step(dt: float, minute: float) -> void:
 
 ## Nobody walks at the airport or on the road past it.
 static func _nobody(e: RoadGraph.Edge) -> bool:
-	return Airport.LAND.grow(30.0).has_point((e.pa + e.pb) * 0.5)
+	return Airport.holds((e.pa + e.pb) * 0.5, 13.0)
 
 func _scan_edges(minute: float) -> void:
 	_near_edges.clear()

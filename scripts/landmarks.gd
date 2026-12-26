@@ -216,12 +216,14 @@ static func scenery(b: CityBuilder) -> void:
 	_shores(b)
 	for l in CityData.LAKES:
 		var c := Vector2(l[0], l[1])
-		if l[2] > 60:
+		if l[2] > 60 and range(8).all(func(i): return CityData.in_lake(l, c + Vector2.from_angle(TAU * i / 8.0) * (minf(l[2], l[3]) * 0.4 + 3.0))):
 			_boats(b, c, minf(l[2], l[3]) * 0.4, 6)
 		if l[2] > 100:
 			for i in 60: # lotus beds along the shore
 				var a := b.rng.randf_range(0.3, 1.5)
 				var p := c + Vector2(cos(a) * l[2], sin(a) * l[3]) * b.rng.randf_range(0.86, 0.95)
+				if not CityData.in_lake(l, p):
+					continue
 				_round(b, "drum", p, 0.14, Vector3(2.6, 0.12, 2.6), Color("4f8a4a"))
 				if i % 3 == 0:
 					_round(b, "dome", p, 0.6, Vector3(0.8, 0.9, 0.8), Color("f08ab0"), 0.1)
@@ -540,16 +542,53 @@ static func _tay_ho(b: CityBuilder, h: Vector2) -> void:
 		_tree(b, h + Vector2(x, 5), 1.1)
 
 # ---------------------------------------------------------------- bridges and the metro
+## Carries Train street over the river: level with the top of the dyke all the
+## way, with the track laid on it, then along a bank on the far side.
 static func _rail_bridge(b: CityBuilder) -> void:
-	var steel := Color("6e5a4e") # carries Train street over the river
-	for i in 13:
-		var z := -508.0 - i * 20.0
-		var x := -82.0
-		b.landmark(Vector2(x, z), 0.1, Vector3(6, 0.5, 20), D, steel)
-		for s in [-1.0, 1.0]:
-			b.landmark(Vector2(x + s * 3.2, z), 5.0, Vector3(0.4, 0.5, 20), D, steel)
-			b.landmark(Vector2(x + s * 3.2, z - 10), 2.6, Vector3(0.4, 5.2, 0.4), D, steel)
-			b._b.far.add(Transform3D(Basis(Vector3.RIGHT, 0.46 if i % 2 else -0.46).scaled_local(Vector3(0.3, 0.3, 11.0)), Vector3(x + s * 3.2, 2.6, z)), Color(steel.r, steel.g, steel.b, 0))
+	var steel := Color("6e5a4e")
+	var stone := Color("9b927f")
+	var from := Train.river_gate(b.graph)
+	var x := from.x
+	var y := Terrain.h(from)
+	var shore := Outskirts.north(x) - 3.0
+	var end := Train.LINE[-1].y
+	var k := MeshKit.new()
+	var long := from.y - shore
+	k.box(Vector3(x, y - 0.35, from.y - long * 0.5), Vector3(6.8, 0.7, long), steel)
+	var n := roundi(long / 20.0)
+	var bay := (long - 3.0) / n
+	var slope := Basis(Vector3.RIGHT, atan2(5.4, bay * 0.5))
+	var lean := Basis(Vector3.RIGHT, -atan2(5.4, bay * 0.5))
+	var beam := Vector3(0.3, 0.3, Vector2(5.4, bay * 0.5).length())
+	for i in n + 1:
+		var z := from.y - 1.5 - i * bay
+		for side: float in [-3.2, 3.2]:
+			k.box(Vector3(x + side, y + 2.7, z), Vector3(0.4, 5.4, 0.4), steel)
+			if i < n: # the top rail, and braces that meet it halfway along each bay
+				k.box(Vector3(x + side, y + 5.4, z - bay * 0.5), Vector3(0.4, 0.5, bay), steel)
+				k.box(Vector3(x + side, y + 2.7, z - bay * 0.25), beam, steel, MeshKit.PLAIN, slope)
+				k.box(Vector3(x + side, y + 2.7, z - bay * 0.75), beam, steel, MeshKit.PLAIN, lean)
+				k.box(Vector3(x + side, y + 1.1, z - bay * 0.5), Vector3(0.12, 0.12, bay), steel)
+		k.box(Vector3(x, y + 5.4, z), Vector3(6.4, 0.35, 0.35), steel)
+		if z < Outskirts.south(x) + 6.0 and i < n:
+			k.box(Vector3(x, (y - 0.7 - 2.5) * 0.5, z), Vector3(7.4, y - 0.7 + 2.5, 2.4), stone)
+	# the far bank
+	k.box(Vector3(x, y * 0.5 - 0.9, shore), Vector3(8.4, y + 1.7, 3.0), stone)
+	for side: float in [-1.0, 1.0]:
+		k.quad(Vector3(x + 3.2 * side, y, shore), Vector3(x + 3.2 * side, y, end), Vector3(x + 8.5 * side, -0.1, end), Vector3(x + 8.5 * side, -0.1, shore), Vector3(side, 1, 0), Color("6d8a45"))
+	k.quad(Vector3(x - 3.2, y, shore), Vector3(x + 3.2, y, shore), Vector3(x + 3.2, y, end), Vector3(x - 3.2, y, end), Vector3.UP, Color("7d776c"))
+	b._reserved.add(Vector2(x, (shore + end) * 0.5), Vector2.RIGHT, Vector2(9.5, absf(end - shore) * 0.5 + 3.0))
+	# the track
+	var z := from.y - 0.4
+	while z > end:
+		k.box(Vector3(x, y + 0.03, z), Vector3(2.2, 0.08, 0.35), Color("5b4a3a"))
+		z -= 1.1
+	for side: float in [-0.6, 0.6]:
+		k.box(Vector3(x + side, y + 0.09, (from.y + end) * 0.5), Vector3(0.14, 0.14, from.y - end), Color("b8b4ab"))
+	var mi := MeshInstance3D.new()
+	mi.mesh = k.build()
+	mi.material_override = Models.prop_material()
+	b.add_child(mi)
 
 const METRO_Y := 9.0
 

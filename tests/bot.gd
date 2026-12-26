@@ -91,8 +91,10 @@ func _process(_dt: float) -> void:
 				_people()
 			elif args.has("--sights"):
 				_sights()
+			elif args.has("--touch"):
+				_touch()
 		return
-	if args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--sights"):
+	if args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--sights") or args.has("--touch"):
 		return
 	match game.state:
 		game.SUMMARY:
@@ -121,7 +123,7 @@ func _shop() -> void:
 			GS.buy(id)
 
 func _physics_process(dt: float) -> void:
-	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people"):
+	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch"):
 		return
 	if opt("sky", "") != "" and GS.weather.plan.size() > 1:
 		GS.weather.force(opt("sky", ""), float(opt("water", "0")))
@@ -322,7 +324,7 @@ func _finish() -> void:
 func _tour() -> void:
 	var stops := [
 		["old_quarter", Vector2(46, -150), Vector2(0, 1), 540, false], ["lake", Vector2(27, -58), Vector2(-0.4, 1), 600, false],
-		["alley", Vector2(-190, 75), Vector2(0.1, 1), 700, false], ["railway", Vector2(-106, 60), Vector2(0, -1), 720, false],
+		["alley", Vector2(-190, 75), Vector2(0.1, 1), 700, false], ["railway", Vector2(-158, 100), Vector2(0, -1), 720, false],
 		["dyke", Vector2(243, -130), Vector2(-0.2, 1), 620, false], ["opera", Vector2(150, 122), Vector2(1, 0), 660, false],
 		["temple", Vector2(-227, 30), Vector2(-0.8, -0.6), 640, false], ["flag", Vector2(-216, -140), Vector2(0.5, 1), 800, false],
 		["cathedral", Vector2(0, 11), Vector2(-1, 0), 840, false], ["gate", Vector2(170, -210), Vector2(1, 0), 900, false],
@@ -347,9 +349,9 @@ func _tour() -> void:
 		["cafe_night", Vector2.ZERO, Vector2.ZERO, 1130, false], ["pho_night", Vector2.ZERO, Vector2.ZERO, 1130, false],
 		["baskets", Vector2.ZERO, Vector2.ZERO, 560, false], ["flower_bike", Vector2.ZERO, Vector2.ZERO, 560, false], ["balloons", Vector2.ZERO, Vector2.ZERO, 620, false], ["tra_da_night", Vector2.ZERO, Vector2.ZERO, 1130, false],
 		["river_gate", Vector2(232, 32), Vector2(1, 0), 600, false], ["river_lane", Vector2(262, 0), Vector2(0, 1), 640, false], ["river_mid", Vector2(290, 0), Vector2(0, -1), 640, false], ["river_shore", Vector2(326, 80), Vector2(0, -1), 1040, false], ["river_night", Vector2(290, 60), Vector2(0, -1), 1180, false],
-		["alley_two", Vector2(-222, 240), Vector2(0, -1), 640, false], ["alley_three", Vector2(120, 408), Vector2(0, -1), 1130, false], ["alley_rail", Vector2(-106, 200), Vector2(0, -1), 690, false],
+		["alley_two", Vector2(-222, 240), Vector2(0, -1), 640, false], ["alley_three", Vector2(120, 408), Vector2(0, -1), 1130, false], ["alley_rail", Vector2(-158, 195), Vector2(0, -1), 690, false],
 		["flood_street", Vector2(-455, 312), Vector2(1, 0), 640, false], ["flood_alley", Vector2(-222, 240), Vector2(0, -1), 640, false], ["behind", Vector2(-415, 0), Vector2(1, 0), 600, false],
-		["nhat_tan", Vector2(120, -452), Vector2(1, -0.2), 640, false], ["airport", Vector2(560, -480), Vector2(1, 0), 640, false], ["closed", Vector2(-125, 540), Vector2(0, 1), 640, false]]
+		["nhat_tan", Vector2(-50, -470), Vector2(0.1, -1), 640, false], ["airport", Vector2(540, -670), Vector2(1, 0.54), 640, false], ["closed", Vector2(-125, 540), Vector2(0, 1), 640, false]]
 	if opt("only", "") != "":
 		stops = stops.filter(func(s): return s[0] in opt("only", "").split(","))
 	if opt("half", "") != "": # split the tour so two runs can share it
@@ -475,12 +477,196 @@ func _mouse(p: Vector2, press := false, release := false) -> void:
 		Input.parse_input_event(b)
 		await _frames(2)
 
+func _finger(i: int, p: Vector2, down: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = i
+	e.position = get_viewport().get_screen_transform() * p
+	e.pressed = down
+	Input.parse_input_event(e)
+	await _frames(2)
+
+func _drag(i: int, from: Vector2, to: Vector2) -> void:
+	var xf := get_viewport().get_screen_transform()
+	for k in 5:
+		var e := InputEventScreenDrag.new()
+		e.index = i
+		e.position = xf * from.lerp(to, (k + 1) / 5.0)
+		e.relative = xf.basis_xform((to - from) / 5.0)
+		Input.parse_input_event(e)
+		await _frames(1)
+	await _frames(2)
+
+func _touch_at(p: Vector2, i := 0) -> void:
+	await _finger(i, p, true)
+	await _finger(i, p, false)
+	await _frames(5)
+
+## The whole of it by thumb, on a screen shaped like a phone's.
+func _touch() -> void:
+	game.bot = null
+	get_window().size = Vector2i(844, 390)
+	await _frames(10)
+	game._title()
+	Touch.seen = false
+	_expect(not Touch.on(), "no thumbs to begin with")
+	await _frames(4)
+	await _touch_at(game.menus.labels["New game"].get_center())
+	_expect(Touch.on(), "a finger brings the touch controls")
+	await _snap("title")
+	game._menu("new_yes")
+	await _frames(6)
+	var pad: TouchPad = game.pad
+	var pl: PlayerBike = game.player
+	_expect(pad.visible, "the joystick shows while riding")
+	await _snap("ride")
+	var view := Rect2(Vector2.ZERO, pad.size)
+	for down in [false, true]:
+		game.hud.fold(down)
+		await _frames(40)
+		var all := pad.buttons.values()
+		for i in all.size():
+			_expect(view.encloses(Rect2(all[i][0] - Vector2.ONE * all[i][1], Vector2.ONE * all[i][1] * 2.0)) and not game.hud.phone_rect().merge(game.hud.fold_tab()).has_point(all[i][0]), "button %s is on the screen and clear of the phone" % pad.buttons.keys()[i])
+			for j in i:
+				_expect(all[i][0].distance_to(all[j][0]) > all[i][1] + all[j][1], "and of the others")
+		await _snap("folded" if down else "raised")
+	game.hud.fold(false)
+	await _frames(40)
+	# the stick
+	var start := pl.pos
+	var c := pad.home()
+	await _finger(0, c, true)
+	await _drag(0, c, c + Vector2(0, -34))
+	await _ticks(70)
+	_expect(pl.in_throttle > 0.95 and absf(pl.in_steer) < 0.05 and pl.pos.distance_to(start) > 3.0, "up rides off (%.1f m)" % pl.pos.distance_to(start))
+	await _drag(0, c + Vector2(0, -34), c + Vector2(26, -22))
+	await _ticks(8)
+	_expect(pl.in_throttle > 0.7 and pl.in_steer > 0.5, "up and right does both (%.2f, %.2f)" % [pl.in_throttle, pl.in_steer])
+	await _snap("stick")
+	await _finger(1, pad.buttons.slide[0], true)
+	await _ticks(3)
+	_expect(pl.in_slide and pl.in_steer > 0.5, "the other thumb slides meanwhile")
+	await _finger(1, pad.buttons.slide[0], false)
+	await _ticks(3)
+	_expect(not pl.in_slide, "and lets go")
+	await _drag(0, c + Vector2(26, -22), c + Vector2(0, 34))
+	await _ticks(3)
+	_expect(pl.in_brake > 0.9 and pl.in_throttle == 0.0, "down brakes")
+	await _finger(0, c + Vector2(0, 34), false)
+	await _ticks(3)
+	_expect(pl.in_brake == 0.0 and pl.in_throttle == 0.0 and pl.in_steer == 0.0, "off the stick nothing is held")
+	# the view
+	var road := Vector2(pad.size.x * 0.45, pad.size.y * 0.5)
+	var was: float = game._swing
+	await _finger(0, road, true)
+	await _drag(0, road, road + Vector2(60, 0))
+	_expect(absf(game._swing - was) > 0.3, "a finger over the road turns the camera")
+	await _finger(1, road + Vector2(0, 80), true)
+	var k := 1 if game._iso_on else 0
+	var far: float = game.zoom[k]
+	await _drag(1, road + Vector2(0, 80), road + Vector2(0, 120))
+	_expect(game.zoom[k] < far, "two fingers apart come closer")
+	await _finger(0, road, false)
+	await _finger(1, road, false)
+	_expect(not GS.route.has(GS.MARK), "neither counts as a tap")
+	# taps
+	var m: Rect2 = game.hud._mini.get_rect()
+	await _touch_at(m.position + m.size * Vector2(0.3, 0.25))
+	_expect(not GS.route.is_empty(), "a tap on the phone's map sets a goal")
+	await _touch_at(game.hud.fold_tab().get_center())
+	_expect(not game.hud.raised(), "a tap on the tab folds the phone")
+	await _touch_at(game.hud.fold_tab().get_center())
+	await _touch_at(pad.buttons.view[0])
+	_expect(game._iso_on == (k == 0), "Cam changes the view")
+	await _touch_at(pad.buttons.pause[0])
+	_expect(game.state == game.PAUSE and not pad.visible and pad.fingers.is_empty(), "II pauses")
+	await _snap("pause")
+	game.menus.turn_to("controls")
+	await _frames(3)
+	await _snap("controls")
+	game.menus.turn_to("settings")
+	await _frames(3)
+	await _snap("settings")
+	await _touch_at(game.menus.labels["Touch controls"].get_center())
+	_expect(Touch.mode == 1, "the settings can fix it on")
+	Touch.mode = 0
+	game.menus.turn_to("")
+	await _frames(3)
+	await _touch_at(game.menus.labels["Resume"].get_center())
+	_expect(game.state == game.RIDE, "Resume rides on")
+	# a depot, by its button
+	pl.place(GS.poi("ga").stop, pl.forward())
+	await _frames(6)
+	await _snap("prompt")
+	_expect(game.hud.prompt_button.has_area(), "a button to go in")
+	await _touch_at(game.hud.prompt_button.get_center())
+	var P: Planner = game.planner
+	_expect(P.visible, "it opens the depot")
+	for i in 3:
+		await _touch_at(Vector2(80, 70 + i * 34))
+	_expect(GS.cargo.size() >= 2, "taps load parcels (%d)" % GS.cargo.size())
+	var at := P.map.focus
+	var mid := P._map_rect().get_center()
+	var had := GS.route.duplicate()
+	await _finger(0, mid, true)
+	await _drag(0, mid, mid + Vector2(-50, 20))
+	await _finger(0, mid + Vector2(-50, 20), false)
+	_expect(P.map.focus.distance_to(at) > 10.0 and GS.route == had, "a finger moves the map and picks nothing")
+	var close := P.map.zoom
+	await _finger(0, mid - Vector2(20, 0), true)
+	await _finger(1, mid + Vector2(20, 0), true)
+	await _drag(1, mid + Vector2(20, 0), mid + Vector2(60, 0))
+	_expect(P.map.zoom > close * 1.3, "two fingers zoom it")
+	await _finger(1, mid, false)
+	await _finger(0, mid, false)
+	var n := GS.route.size()
+	var second = GS.route[1]
+	var from: Vector2 = P._route_rects[1].get_center()
+	await _finger(0, from, true)
+	await _drag(0, from, P._route_rects[0].get_center())
+	await _finger(0, P._route_rects[0].get_center(), false)
+	_expect(GS.route.size() == n and GS.route[0] == second, "stops are dragged into order")
+	await _snap("planner")
+	var w: Fares.Waiting = null
+	for q in game.fares.on_offer():
+		w = q
+	if w != null:
+		P.map.focus = w.spot.stop
+		P.queue_redraw()
+		await _frames(3)
+		await _touch_at(P.map.to_map(w.spot.stop) + Vector2(4, 3))
+		_expect(P.asking and P._asked.size.y > 50.0, "a tap on a face asks")
+		await _snap("ask")
+	P.show_tab(1)
+	await _frames(4)
+	await _snap("company")
+	P.show_tab(0)
+	await _frames(3)
+	await _touch_at(P.labels["Ride!  [F]"].get_center())
+	_expect(game.state == game.RIDE, "Ride! rides off")
+	game.open_shop()
+	await _frames(4)
+	await _snap("shop")
+	game.shop.close()
+	await _frames(3)
+	await _finger(0, c, true)
+	await _drag(0, c, c + Vector2(0, -34))
+	get_window().size = Vector2i(390, 844)
+	await _frames(6)
+	_expect(game.state == game.PAUSE and not Input.is_action_pressed("throttle"), "held upright the game waits, and nothing stays pressed")
+	get_window().size = Vector2i(844, 390)
+	await _frames(6)
+	await _tap(KEY_ESCAPE)
+	await _frames(3)
+	_expect(not Touch.on() and not pad.visible, "a key brings the keyboard back")
+	print("done touch")
+	get_tree().quit()
+
 ## Sets the clock so that a train is `short` metres before a spot on the line.
 func _call_train(row: int, spot: Vector2, short: float) -> void:
 	var t: Array = Train.TIMETABLE[row]
-	var d: float = Train.locate(spot)[0]
+	var d: float = Train.locate(spot, t[4])[0]
 	if not t[1]:
-		d = Train.length() - d
+		d = Train.length(t[4]) - d
 	GS.minute = t[0] + (d - short) / Train.KINDS[t[2]].speed * GS.MIN_PER_SEC
 
 func _wheel(button: MouseButton, clicks: int, at := Vector2.INF) -> void:
@@ -557,17 +743,65 @@ func _sights() -> void:
 		if hid > 0 and free > 24:
 			break
 	_expect(hid > 0, "somewhere a house hides the rider")
-	game.circle = 1
-	await stand.call(clear, clear_dir, 60)
-	_expect(not game.rider_hidden() and game._open == 0.0, "nor with the animation off")
-	if hid > 0:
-		await stand.call(hid_at, hid_dir, 40)
-		_expect(game._open == 1.0, "which opens at once")
-		await _snap("behind_instant")
-	game.circle = 0
 	print("hidden %d, opened %d; in view %d, left whole %d" % [hid, open, free, whole])
 	_expect(open == hid and whole >= free - 1, "walls open only when they hide the rider")
-	# the same circle opens in trees and flyovers, unless it is switched off
+	# the second line: from two bike lengths ahead
+	var only := 0
+	var opened := 0
+	for i in range(0, g.streets.size(), 3):
+		var e := g.streets[i]
+		if e.type != CityData.ALLEY or e.length < 20.0 or e.pa.x > 400.0:
+			continue
+		game.by_hand = true
+		for turn in 8:
+			game._turned = turn * PI / 4
+			game._iso_yaw = game._turned
+			pl.place(e.at(8.0), e.dir)
+			if game._hidden_at(pl.pos, pl.height, pl.deck) == INF and game.ahead_hidden() < INF:
+				only += 1
+				await stand.call(e.at(8.0), e.dir, 60)
+				opened += int(game._open > 0.95)
+				await _snap("ahead_%d" % only)
+				break
+		if only >= 3:
+			break
+	game.by_hand = false
+	_expect(only == 3 and opened == only, "the circle opens when only the road ahead is hidden (%d of %d)" % [opened, only])
+	await stand.call(clear, clear_dir, 120)
+	_expect(game._open == 0.0 and game._reach == 0.0, "and closes again in the open")
+	var from := Time.get_ticks_usec()
+	for i in 200:
+		game.rider_hidden()
+	print("both sight lines: %.2f ms" % ((Time.get_ticks_usec() - from) / 200000.0))
+	# street signs lie along their street, and an alley mouth names only the alley
+	var names := {}
+	for id in game.city._sign_texts.size():
+		var called: String = game.city._sign_texts[id].substr(1)
+		if game.city._sign_texts[id].begins_with("#") and g.edges.any(func(e): return e.name == called): # not the boards on the way out of town
+			names[id] = called
+	var across := 0
+	var hung := []
+	for node in game.city._b.sign.nodes:
+		var mm: MultiMesh = node.multimesh
+		for i in mm.instance_count:
+			var id := roundi(mm.get_instance_custom_data(i).r)
+			if names.has(id):
+				var xf: Transform3D = node.global_transform * mm.get_instance_transform(i)
+				var along := Vector2(xf.basis.x.x, xf.basis.x.z).normalized()
+				hung.append([names[id], Vector2(xf.origin.x, xf.origin.z)])
+				across += int(not g.edges.any(func(e): return e.name == names[id] and absf(e.dir.dot(along)) > 0.99))
+	var extra := 0
+	for n in g.nodes.size():
+		var meet: Array = Array(g.node_edges[n]).map(func(k): return g.edges[k])
+		var wide: Array = meet.filter(func(e): return e.type != CityData.ALLEY)
+		if wide.is_empty() or wide.size() == meet.size() or wide.any(func(e): return e.name != wide[0].name):
+			continue
+		for e in wide:
+			var post: Vector2 = e.at(g.node_trim[n] + 1.4, e.half + 0.35) if e.a == n else e.at(e.length - g.node_trim[n] - 1.4, -e.half - 0.35)
+			extra += int(hung.any(func(q): return q[0] == e.name and q[1].distance_to(post) < 0.3))
+	_expect(hung.size() > 500 and across == 0, "street signs lie along their street (%d, %d askew)" % [hung.size(), across])
+	_expect(extra == 0, "and where an alley leaves a street only the alley is named (%d)" % extra)
+	# the same circle opens in trees and flyovers
 	var lens := Vector2.LEFT # the camera follows, and they ride east
 	var under := Vector2.INF
 	for pool in game.city._crowns.values():
@@ -576,28 +810,25 @@ func _sights() -> void:
 			var at := g.locate(p)
 			if t[1] > 2.0 and under == Vector2.INF and at.dist < 2.0 and g.edges[at.edge].type > 0 and p.x < 260.0:
 				under = p
-	for mode in [0, 2]:
-		game.circle = mode
-		await stand.call(under, Vector2.RIGHT, 60)
-		await _frames(50) # the view is worked out as often as it is drawn, which on a busy computer is seldom
-		_expect((game._open > 0.95) == (mode == 0) and game.rider_mark().is_finite() == (mode == 2), "behind a tree, circle %d: open %.2f" % [mode, game._open])
-		await _snap("behind_tree")
-		for deck in g.decks:
-			if deck.bridge:
-				continue
-			await stand.call(deck.at(deck.length * 0.5) + deck.right * 4.0, deck.right, 60)
-			await _frames(50)
-			_expect((game._open > 0.95) == (mode == 0), "under %s, circle %d: open %.2f" % [deck.name, mode, game._open])
-			await _snap("under_flyover")
-			pl.place(deck.at(deck.length * 0.5), deck.dir)
-			pl.deck = deck.id
-			for i in 60:
-				pl.grace = 9.0
-				await get_tree().physics_frame
-			await _frames(50)
-			_expect(pl.deck == deck.id and not game.city.covered(pl.pos, pl.height, -deck.dir, tan(game.ISO_PITCH), deck.id), "and it does not hide you when you ride on it")
-			break
-	game.circle = 0
+	await stand.call(under, Vector2.RIGHT, 60)
+	await _frames(50) # the view is worked out as often as it is drawn, which on a busy computer is seldom
+	_expect(game._open > 0.95, "behind a tree: open %.2f" % game._open)
+	await _snap("behind_tree")
+	for deck in g.decks:
+		if deck.bridge:
+			continue
+		await stand.call(deck.at(deck.length * 0.5) + deck.right * 4.0, deck.right, 60)
+		await _frames(50)
+		_expect(game._open > 0.95, "under %s: open %.2f" % [deck.name, game._open])
+		await _snap("under_flyover")
+		pl.place(deck.at(deck.length * 0.5), deck.dir)
+		pl.deck = deck.id
+		for i in 60:
+			pl.grace = 9.0
+			await get_tree().physics_frame
+		await _frames(50)
+		_expect(pl.deck == deck.id and not game.city.covered(pl.pos, pl.height, -deck.dir, tan(game.ISO_PITCH), deck.id), "and it does not hide you when you ride on it")
+		break
 	await stand.call(clear, clear_dir, 60)
 	await _frames(60)
 	_expect(game._open == 0.0, "closed again out in the open")
@@ -746,7 +977,20 @@ func _people() -> void:
 	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
 	await _frames(3)
 	_expect(game.planner.chosen == pick and not fares.is_booked(pick), "a click keeps their card open")
-	_expect(["Take job", "No thanks"].all(func(q): return game.planner.labels.has(q) and game.planner.labels[q].end.x < game.planner._map_rect().position.x), "and asks whether to take it, beside the map")
+	_expect(["Take job", "No thanks"].all(func(q): return game.planner.labels.has(q) and game.planner._map_rect().encloses(game.planner.labels[q]) and game.planner.labels[q].get_center().distance_to(game.planner.map.to_map(pick.spot.stop)) < 75.0 and not game.planner.labels[q].has_point(game.planner.map.to_map(pick.spot.stop))), "and asks whether to take it, beside their face")
+	var inside := 0
+	var asked_for := 0
+	for w in fares.on_offer(): # wherever they stand, right to the edge of the map
+		game.planner.map.focus = w.spot.stop + Vector2(1, -1) * 90.0
+		game.planner._choose(w)
+		await _frames(2)
+		if game.planner.map.shows(w.spot.stop):
+			asked_for += 1
+			inside += int(game.planner.labels.has("Take job") and game.planner._map_rect().encloses(game.planner._asked))
+	_expect(asked_for > 0 and inside == asked_for, "the buttons always fit on the map (%d of %d)" % [inside, asked_for])
+	game.planner.map.fit([pl.pos, pick.spot.stop])
+	game.planner._choose(pick)
+	await _frames(3)
 	await _mouse(game.planner.labels["No thanks"].get_center(), true, true)
 	await _frames(3)
 	_expect(game.planner.chosen == null and not fares.is_booked(pick) and not game.planner.labels.has("Take job"), "no thanks puts it away")
@@ -790,7 +1034,7 @@ func _people() -> void:
 	await _snap("planner_mark")
 	await _tap(KEY_TAB)
 	await _ticks(3)
-	await _mouse(mini.position + mini.spot(GS.poi("mark").stop), true, true)
+	await _mouse(mini.position + mini.spot(GS.poi("mark").stop).clamp(Vector2(4, 10), mini.size - Vector2(8, 2)), true, true)
 	await _ticks(2)
 	_expect(GS.route.is_empty(), "a click on the flag takes it away")
 	GS.set_mark(pl.pos + pl.forward() * 60.0)
@@ -1137,7 +1381,6 @@ func law_watch(_e: RoadGraph.Edge) -> void:
 	game.trouble._calm = 0.0
 
 func _ui() -> void:
-	game.circle = 0
 	game.bot = null # hand the controls back to the keyboard
 	# three careers: begin two, carry on with the first, start the second over
 	var own_slots: Array = GS.slots
@@ -1317,7 +1560,6 @@ func _ui() -> void:
 	await _tap(KEY_P)
 	await _tap(KEY_P)
 	_expect(not game.hud.folded, "P does both")
-	# hiding at once instead of gradually
 	await _tap(KEY_ESCAPE)
 	await _snap("pause")
 	await _press_on("Controls")
@@ -1325,34 +1567,18 @@ func _ui() -> void:
 	await _tap(KEY_ESCAPE)
 	_expect(game.state == game.PAUSE and game.menus.page == "", "Esc leaves an app for the home screen")
 	await _press_on("Settings")
-	await _press_on("See-through circle")
-	await _snap("circle_menu")
+	_expect(game.menus.labels.has("Camera") and not game.menus.labels.has("See-through circle"), "Settings has no choice for the circle")
+	await _snap("settings")
 	await _press_on("Back")
 	await _tap(KEY_ESCAPE)
 	_expect(game.state == game.RIDE, "and Esc again rides on")
-	_expect(game.circle == 1, "the circle can open without the animation")
-	var half := 0
-	for hide_at in [Vector2(-190, 75), Vector2(-225, 320), Vector2(-190, 75), pl.pos]:
-		pl.place(hide_at, Vector2(0.1, 1))
-		for i in 25:
-			await get_tree().process_frame
-			half += int(game._open > 0.0 and game._open < 1.0)
-	_expect(half == 0, "nothing is ever caught halfway (%d)" % half)
-	game._menu("circle")
-	pl.place(Vector2(-225, 320), Vector2(0.1, 1))
-	await _frames(60)
-	_expect(game.circle == 3 and game._open == 1.0, "always on: open even in the clear")
-	await _snap("circle_always")
-	var was := pl.pos
-	pl.place(Vector2(-190, 75), Vector2(0.1, 1))
-	game._menu("circle")
-	await _frames(90)
-	_expect(game.circle == 2 and game._open == 0.0 and game.rider_mark().is_finite(), "or never: an arrow shows where you are")
-	await _snap("circle_off")
-	game._menu("circle")
-	await _frames(30)
-	_expect(game.circle == 0 and not game.rider_mark().is_finite(), "and gradually again")
-	pl.place(was, pl.forward())
+	var line: Array = GS.route.duplicate()
+	GS.route.clear()
+	game.turn_hint = {}
+	game.hud._process(0.0)
+	_expect(game.hud._mini.size.y > 130.0 and game.hud._mini.position.y < game.hud.phone_rect().position.y + 40.0, "with nowhere to go the phone shows more map instead of a banner")
+	GS.route.append_array(line)
+	pl.place(Vector2(-225, 320), Vector2(0.1, 1)) # a street with a wall some way behind
 	await _frames(60)
 	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 12)
 	_expect(is_equal_approx(game.zoom[1], game.ZOOM_MAX[1]) and game.cam.size > 50.0, "wheel zooms the isometric view out, up to a limit")
@@ -1768,28 +1994,28 @@ func _ui() -> void:
 	law._calm = 9999.0 # the rest of the test is not about the police
 	# a level crossing: each kind of train shuts it, and the arm stops the bike
 	for row in [0, 1, 4]:
-		pl.place(Vector2(-70, 319), Vector2.LEFT)
-		_call_train(row, Vector2(-106, 322), 100.0)
+		pl.place(Vector2(-196, 325), Vector2.RIGHT)
+		_call_train(row, Vector2(-154, 321.4), 100.0)
 		await _frames(150)
-		pl.place(Vector2(-88, 319), Vector2.LEFT)
+		pl.place(Vector2(-174, 325), Vector2.RIGHT)
 		pl.grace = 5.0
-		pl.vel = Vector2(-9, 0)
+		pl.vel = Vector2(9, 0)
 		await _frames(90)
-		_expect(game.train.closed.size() > 0 and pl.pos.x > -101.0 and pl.pos.x < -85.0, "the barrier holds the bike (%s, x %.1f)" % [Train.TIMETABLE[row][2], pl.pos.x])
+		_expect(game.train.closed.size() > 0 and pl.pos.x < -158.0 and pl.pos.x > -176.0, "the barrier holds the bike (%s, x %.1f)" % [Train.TIMETABLE[row][2], pl.pos.x])
 		game._cam_pos = Vector3.INF
-		_call_train(row, Vector2(-106, 322), -28.0)
+		_call_train(row, Vector2(-154, 321.4), -28.0)
 		await _frames(20)
 		await _snap("crossing_" + Train.TIMETABLE[row][2])
-	_call_train(0, Vector2(-106, 322), -140.0)
+	_call_train(0, Vector2(-154, 321.4), -140.0)
 	await _frames(200)
-	_expect(game.train.block(pl.pos + Vector2(-1, 0), 0.6)[1] == Vector2.ZERO, "and opens when the train has gone")
+	_expect(game.train.block(pl.pos + Vector2(1, 0), 0.6)[1] == Vector2.ZERO, "and opens when the train has gone")
 	# the train
-	pl.place(Vector2(-106, 60), Vector2.UP)
+	pl.place(Vector2(-158, 100), Vector2.UP)
 	pl.grace = 0.0
 	_call_train(0, pl.pos, 28.0)
 	cash = GS.money
 	await _frames(130)
-	_expect(GS.money == cash - 80 and pl.pos.distance_to(Vector2(-106, 60)) > 15.0, "the train knocks you clear")
+	_expect(GS.money == cash - 80 and pl.pos.distance_to(Vector2(-158, 100)) > 15.0, "the train knocks you clear")
 	# a flooded street: slow going, and fast riding drowns the engine
 	GS.fuel = 1.0
 	var metres := []

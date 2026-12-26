@@ -14,6 +14,7 @@ var spot = null               ## the one whose dot on the map is under the mouse
 var caller: Fares.Waiting = null   ## or the person waiting for a ride
 var chosen: Fares.Waiting = null   ## whose job card stays open
 var asking := false                ## their face was clicked: take the job, or not?
+var _asked := Rect2()              ## where on the map those two buttons are
 var who: Fares.Waiting = null      ## the one of those two on show
 var _trip := []                     ## [who, way to them, their ride]
 var _shown_spot = null
@@ -101,7 +102,34 @@ func close() -> void:
 	hide()
 	closed.emit()
 
+var _roll := 0.0             ## how far a finger has pulled the list
+
+func _pull(p: Vector2, by: Vector2) -> void:
+	if _map_rect().has_point(_landed):
+		map.focus -= by / map.scale
+	elif _landed.x < LEFT + 6:
+		_roll -= by.y
+		if absf(_roll) > 20.0:
+			_scroll = maxi(0, _scroll + int(signf(_roll)))
+			_roll = 0.0
+	elif drag < 0:
+		drag = _route_rects.find_custom(func(r): return r.has_point(_landed))
+
+func _lifted(p: Vector2) -> void:
+	_roll = 0.0
+	if drag >= 0:
+		drop(p)
+
+func _pinched(p: Vector2, ratio: float) -> void:
+	if _map_rect().has_point(p):
+		map.zoom_at(p, ratio)
+		closeness = map.zoom
+		queue_redraw()
+
 func _gui_input(e: InputEvent) -> void:
+	if Touch.on():
+		_finger(e)
+		return
 	if e is InputEventMouseMotion and _pan:
 		map.focus -= e.relative / map.scale
 		queue_redraw()
@@ -166,7 +194,7 @@ func _dot_under(m: Vector2):
 		return null
 	map.layout(_map_rect().grow(-3))
 	var best = null
-	var least := 7.0
+	var least := 12.0 if Touch.on() else 7.0
 	for p in GS.cargo + (GS.offers.get(wid, []) if wid != "" else []):
 		var d := map.to_map(p.stop).distance_to(m)
 		if d < least and map.shows(p.stop):
@@ -224,7 +252,12 @@ func _draw() -> void:
 	hover = spot
 	if chosen != null and not chosen in game.fares.on_offer():
 		chosen = null
-	who = caller if caller != null else chosen
+	asking = asking and chosen != null
+	if asking and _asked.has_point(mouse): # nothing under the buttons counts
+		spot = null
+		hover = null
+		caller = null
+	who = caller if caller != null and not asking else chosen
 	var here := GS.poi(wid) if wid != "" else {}
 	var title: String = here.name if wid != "" else "Route planner"
 	header(self, 0, title, here.data.blurb if wid != "" else "")
@@ -369,10 +402,10 @@ func _draw_map(r: Rect2) -> void:
 	if map.shows(game.player.pos):
 		map.player(self, game.player.pos, game.player.heading)
 	if spot != null: # last, so that it wins the click from whatever lies under it
-		hit(Rect2(map.to_map(spot.stop) - Vector2(8, 8), Vector2(16, 16)), _dot_click(spot)[2])
+		hit(Rect2(map.to_map(spot.stop) - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _dot_click(spot)[2])
 	if caller != null:
 		var c := map.to_map(caller.spot.stop).floor()
-		hit(Rect2(c - Vector2(8, 8), Vector2(16, 16)), _choose.bind(caller))
+		hit(Rect2(c - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _choose.bind(caller))
 	if who == null and hover != null and map.shows(hover.stop):
 		var c := map.to_map(hover.stop).floor()
 		draw_rect(Rect2(c - Vector2(9, 9), Vector2(19, 19)), GOLD if spot != null else Color.WHITE, false, 2.0 if spot != null else 1.0)
@@ -382,7 +415,41 @@ func _draw_map(r: Rect2) -> void:
 				var tip: String = ("Home: " if p.id == GS.home else "To let: " if p.kind == "home" else "") + p.name + (", %s a day" % GS.cash(p.data.rent) if p.kind == "home" and p.data.rent > 0 and not GS.homes.has(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
 				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
 				text(r.position + Vector2(6, 3), tip, TEXT)
+	_asked = Rect2()
+	if asking and map.shows(chosen.spot.stop):
+		_ask(chosen)
 	_draw_notes(Rect2(r.position.x, r.end.y + 2, r.size.x, _notes.size() * 14.0 + 35.0))
+
+## Take the job, or not: two buttons beside the face, on the side that covers least of the ways.
+func _ask(w: Fares.Waiting) -> void:
+	var mine: bool = game.fares.is_booked(w)
+	var words := ["Keep it", "Cancel job"] if mine else ["Take job", "No thanks"]
+	var tall := 24.0 if Touch.on() else 16.0
+	var s := Vector2(maxf(width(words[0]), width(words[1])) + 18.0, tall * 2.0 + 7.0)
+	var c := map.to_map(w.spot.stop).floor()
+	var ways: Array = [_trip[1].points, _trip[2].points] + plan.map(func(l): return l.path.points)
+	var least := INF
+	for off: Vector2 in [Vector2(13, -19), Vector2(-13 - s.x, -19), Vector2(13, 6), Vector2(-13 - s.x, 6), Vector2(13, -6 - s.y), Vector2(-13 - s.x, -6 - s.y), Vector2(-floorf(s.x * 0.5), 13), Vector2(-floorf(s.x * 0.5), -13 - s.y)]:
+		var q := Rect2(c + off, s)
+		if not map.rect.encloses(q):
+			continue
+		var hidden := 200.0 if q.grow(6).has_point(map.to_map(w.to.stop)) else 0.0
+		for pts in ways:
+			for i in range(1, pts.size()):
+				var a := map.to_map(pts[i - 1])
+				var b := map.to_map(pts[i])
+				var n := maxi(1, ceili(a.distance_to(b) / 4.0))
+				for k in n:
+					hidden += float(q.has_point(a.lerp(b, float(k) / n)))
+		if hidden < least:
+			least = hidden
+			_asked = q
+	hit(_asked, func(): pass)
+	box(_asked, PANEL, RIDE_COL)
+	var yes := Rect2(_asked.position + Vector2(3, 3), Vector2(s.x - 6, tall))
+	var no := Rect2(yes.position + Vector2(0, tall + 1), yes.size)
+	button(yes, words[0], _choose.bind(null) if mine else _fetch.bind(w))
+	button(no, words[1], _fetch.bind(w) if mine else _choose.bind(null), true, Color("a83a30"))
 
 ## Where a passenger stands, where they are going, and the way there.
 func _draw_trip(w: Fares.Waiting) -> void:
@@ -407,7 +474,7 @@ func _draw_trip(w: Fares.Waiting) -> void:
 
 const RIDE_COL := Color("56c8ff")
 
-## Everything about a passenger job. Once their face is clicked it asks whether you want it.
+## Everything about a passenger job; the buttons are by their face, see _ask.
 func _job_card(q: Rect2, w: Fares.Waiting) -> void:
 	var mine: bool = game.fares.is_booked(w)
 	var s := q.size
@@ -424,18 +491,8 @@ func _job_card(q: Rect2, w: Fares.Waiting) -> void:
 		text(Vector2(at.x + 7, y), ways[i][0], GOLD if i == 0 else RIDE_COL)
 		text(Vector2(at.x + 38, y), fit(ways[i][1].label, s.x - 44), TEXT)
 		text(Vector2(at.x + 38, y + 13), "%s %s, %d min" % ["%.1f km" % (ways[i][2].dist / 1000.0) if ways[i][2].dist >= 100.0 else "%d m" % (ceili(ways[i][2].dist / 10.0) * 10), "away" if i == 0 else "ride", maxi(1, ceili(ways[i][2].time * GS.MIN_PER_SEC))], DIM)
-	if not asking or w != chosen:
+	if not asking:
 		text_mid(Vector2(q.get_center().x, q.end.y - 21), "Taken. Click face to change" if mine else "Click the face to take it", LIME if mine else DIM)
-		return
-	var half := floorf((s.x - 16) * 0.5)
-	var yes := Rect2(at + Vector2(6, s.y - 24), Vector2(half, 19))
-	var no := Rect2(yes.position + Vector2(half + 4, 0), yes.size)
-	if mine:
-		button(yes, "Keep it", _choose.bind(null), true)
-		button(no, "Cancel job", _fetch.bind(w), true, Color("a83a30"))
-	else:
-		button(yes, "Take job", _fetch.bind(w), true)
-		button(no, "No thanks", _choose.bind(null), true, Color("a83a30"))
 
 ## Weather and events, in a panel of their own below the map: [text, colour].
 var _notes: Array = []

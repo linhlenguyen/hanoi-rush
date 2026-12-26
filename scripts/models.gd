@@ -135,6 +135,7 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"banh_mi_stand": _banh_mi_stand(k)
 			"sampan": _sampan(k)
 			"banana": _banana(k)
+			"reeds": _reeds(k)
 			"alley_cafe": _alley_cafe(k)
 			"alley_food": _alley_food(k)
 			"alley_banh_mi": _alley_banh_mi(k)
@@ -803,6 +804,19 @@ static func _sampan(k: MeshKit) -> void:
 		k.box(Vector3(0.38 * f, 1.25, 0.3), Vector3(0.68, 0.06, 2.3), mat.darkened(0.08), MeshKit.PLAIN, Basis(Vector3.BACK, -0.5 * f))
 	k.box(Vector3(0.2, 0.55, -1.5), Vector3(0.5, 0.3, 0.4), Color("3f78c2"))
 	k.box(Vector3(-0.5, 0.95, 2.3), Vector3(0.06, 0.06, 2.8), Color("a68f58"), MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.4))
+
+## Tall grass and reeds from the water's edge.
+static func _reeds(k: MeshKit) -> void:
+	for i in 9:
+		var a := i * 2.4
+		var foot := Vector3(cos(a), 0, sin(a)) * (0.15 + 0.08 * i)
+		var tip := foot * 1.9 + Vector3(0, 1.1 + 0.17 * ((i * 5) % 7), 0)
+		var side := Vector3(-sin(a), 0, cos(a)) * 0.09
+		var col := [Color("6f9a3c"), Color("88ab48"), Color("5a8436")][i % 3] as Color
+		k.tri(foot - side, foot + side, tip, Vector3(cos(a), 0.6, sin(a)).normalized(), col)
+		k.tri(foot + side, foot - side, tip, Vector3(-cos(a), 0.6, -sin(a)).normalized(), col)
+		if i % 3 == 0: # a pale plume
+			k.box(tip, Vector3(0.09, 0.4, 0.09), Color("d8c79a"))
 
 ## A banana clump, the first thing anyone plants on river silt.
 static func _banana(k: MeshKit) -> void:

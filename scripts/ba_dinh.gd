@@ -355,7 +355,7 @@ static func _bach_thao(b: CityBuilder) -> void:
 	_lawn(b, 0, 0, 33, 52, 0.015, Color("6a9645"))
 	var path := Color("c8b48e")
 	b._pond(Vector2(-4, 6), Vector2(17, 14), true, Color("4a7a5a"), 3.0)
-	b.loops.append([_world(b, Vector2(-4, 6)), Vector2(17, 14), 7])
+	b.loops.append([_world(b, Vector2(-4, 6)), Vector2(17, 14), 7, CityData.Shore.new(_world(b, Vector2(-4, 6)), Vector2(17, 14))])
 	for i in 40: # a path round the pond and a longer one round the park
 		var a := TAU * (i + 0.5) / 40.0
 		for r: Vector2 in [Vector2(21.5, 18.5), Vector2(29.5, 47.5)]:

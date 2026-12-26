@@ -53,11 +53,8 @@ var ghost := {}                       ## the building about to be placed
 var snap := true
 var place := 0
 var water := 0
-const BRUSH := [0.0, 8.0, 18.0, 36.0]  ## metres from the middle; 0 draws an outline instead
-var brush := 2
-var paint := []                       ## what the brush has covered since the button went down
-var _last := Vector2.ZERO
-var soil := "grass"                   ## kind of land being drawn
+var soil := "rice_young"              ## kind of field or land to put down
+var lay := 0.0                        ## and how far it is turned
 var _plots := {}                      ## land -> how it looks, for pieces the city does not have yet
 var troubles: Array = []
 var playable := true
@@ -146,7 +143,7 @@ func _process(dt: float) -> void:
 
 ## Whether Q and E turn a building rather than the view.
 func _turns() -> bool:
-	return tool == BUILD or not sel.is_empty() and sel[0] == "buildings"
+	return tool in [BUILD, LAND] or not sel.is_empty() and sel[0] in ["buildings", "lands"]
 
 func _swing(by: float) -> void:
 	map3.yaw = wrapf(map3.yaw + by, -PI, PI)
@@ -320,11 +317,14 @@ func under(p: Vector2) -> Array:
 	var r := nearest_road(p, -1, 3.0 / map.scale)
 	if not r.is_empty() and (best.is_empty() or area > 400.0):
 		return ["roads", r.i]
+	var pool := _pool(p, best)
+	if not pool.is_empty():
+		return pool
 	if not best.is_empty():
 		return best
 	for i in CityData.LAKES.size():
 		var l: Array = CityData.LAKES[i]
-		if ((p - Vector2(l[0], l[1])) / Vector2(l[2], l[3])).length() < 1.0:
+		if CityData.in_lake(l, p):
 			return ["lakes", i]
 	for i in range(CityData.LANDS.size() - 1, -1, -1):
 		if tool != WATER and Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LANDS[i][1])):
@@ -382,7 +382,22 @@ func pointed() -> Array:
 				if _list(l[0])[i].id == lot.id:
 					return [l[0], i]
 		return [] # homes and offices are not on the map file
-	return best if not best.is_empty() else under(p)
+	var pool := _pool(p, best)
+	return pool if not pool.is_empty() else best if not best.is_empty() else under(p)
+
+## The lake at p, unless something smaller than it stands there: a park may lie all round the water.
+func _pool(p: Vector2, over: Array) -> Array:
+	for i in CityData.LAKES.size():
+		var l: Array = CityData.LAKES[i]
+		if CityData.in_lake(l, p):
+			if over.is_empty():
+				return ["lakes", i]
+			if over[0] != "buildings":
+				return []
+			var q := Landmarks.plot(CityData.BUILDINGS[over[1]], true)
+			if _in_plot(q, p, 0.0) and q[2].x * q[2].y > l[2] * l[3] * 0.4:
+				return ["lakes", i]
+	return []
 
 ## Depots are built on the nearest free lot: where this one stands, or the spot asked for.
 func _stands(what: String, i: int) -> Vector2:
@@ -449,7 +464,7 @@ func _join(p: Vector2, skip := -1) -> Vector2:
 	return p.round()
 
 static func inside(p: Vector2) -> bool:
-	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS)) or p.x < 1000.0 and p.y < 600.0 and p.y > -430.0 and p.x > 440.0 and FarBank.dry(p, 3.0) or Airport.LAND.has_point(p)
+	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS)) or p.x < 1000.0 and p.y < 800.0 and p.y > -880.0 and p.x > -60.0 and CityData.across(p) and FarBank.dry(p, 3.0)
 
 # ---------------------------------------------------------------- the real city
 func _grid() -> CollisionGrid:
@@ -518,6 +533,7 @@ func _sync() -> void:
 		if h >= 0:
 			houses[h] = true
 	var fresh := {}
+	var had := _plots.keys()
 	for i in CityData.LANDS.size():
 		var k := Lands.key(CityData.LANDS[i])
 		if not built.get(k, []).is_empty():
@@ -528,6 +544,7 @@ func _sync() -> void:
 			continue # the outline will do until it is let go
 		if not _plots.has(k):
 			_plots[k] = city.sample_land(i)
+			_plots[k].position.y = 0.06 # over the fields that are there now
 			city.add_child(_plots[k])
 		var ground := Lands.shape(CityData.LANDS[i])
 		if Lands.sound(ground):
@@ -537,6 +554,8 @@ func _sync() -> void:
 		if not fresh.has(k):
 			_plots[k].queue_free()
 			_plots.erase(k)
+	if _plots.keys() != had:
+		city.mow(CityData.LANDS.filter(func(l): return _plots.has(Lands.key(l)) and Lands.sound(Lands.shape(l))).map(func(l): return Lands.shape(l)))
 	_lay_ribbons(houses)
 	_pending = _pending or not fresh.is_empty() or left.keys().any(func(i): return city.items[i].key.begins_with("land "))
 	_hidden = houses
@@ -567,13 +586,27 @@ func _lay_ribbons(houses: Dictionary) -> void:
 				any = true
 				var r: Array = was[s] if gone else now[s]
 				if w[0] == "lakes":
-					var c := Vector2(r[0], r[1])
-					for i in 32:
-						var a := c + Vector2.from_angle(TAU * i / 32.0) * Vector2(r[2], r[3])
-						var b := c + Vector2.from_angle(TAU * (i + 1) / 32.0) * Vector2(r[2], r[3])
-						k.tri(CityBuilder.v3(c, 0.24), CityBuilder.v3(a, 0.24), CityBuilder.v3(b, 0.24), Vector3.UP, earth if gone else Color("3f7f96"))
+					var y := 0.42 if gone else 0.46 # over the old kerb and path
+					var shore := CityData.lake_shape(r, 3.2 if gone else 0.0)
+					var tri := Geometry2D.triangulate_polygon(shore)
+					for i in range(0, tri.size(), 3):
+						k.tri(CityBuilder.v3(shore[tri[i]], y), CityBuilder.v3(shore[tri[i + 1]], y), CityBuilder.v3(shore[tri[i + 2]], y), Vector3.UP, earth if gone else Color("3f7f96"))
 					if not gone:
-						_clear(houses, [c, Vector2.RIGHT, Vector2(r[2], r[3]) * 0.8])
+						var way := CityData.shore_of(r)
+						for w3 in [[0.0, 0.6, 0.5, "b5ad9d"], [0.6, 1.0, y, "6d9348"], [1.0, 3.1, y, "b98a6a"]]: # kerb, verge and path
+							var near := way.rim(w3[0])
+							var far := way.rim(w3[1])
+							for i in near.size():
+								var j := (i + 1) % near.size()
+								k.quad(CityBuilder.v3(near[i], w3[2]), CityBuilder.v3(near[j], w3[2]), CityBuilder.v3(far[j], w3[2]), CityBuilder.v3(far[i], w3[2]), Vector3.UP, Color(w3[3]))
+						for i in shore.size(): # houses in the middle, and those on the shore
+							var a := shore[i]
+							var b := shore[(i + 1) % shore.size()]
+							if a.distance_to(b) > 0.1:
+								_clear(houses, [(a + b) * 0.5, (b - a).normalized(), Vector2(a.distance_to(b) * 0.5, 3.0)])
+						for h in city._houses.size():
+							if not city.item_houses.has(h) and Geometry2D.is_point_in_polygon(city._houses[h][0], shore):
+								houses[h] = true
 					continue
 				var pts := points_of(r)
 				var half: float = RoadGraph.HALF[r[1]]
@@ -711,6 +744,18 @@ func turn_by(deg: float) -> void:
 		begin()
 		_item().turn = fposmod(_item().get("turn", 0.0) + deg + 180.0, 360.0) - 180.0
 		end()
+	elif not sel.is_empty() and sel[0] == "lands":
+		var mid := Lands.bounds(_ring()).get_center()
+		var line := []
+		for q in _ring():
+			var r := mid + (q - mid).rotated(deg_to_rad(deg))
+			line.append_array([snappedf(r.x, 0.01), snappedf(r.y, 0.01)])
+		if Array(CityBuilder.points(line)).all(inside):
+			begin()
+			_item()[1] = line
+			end()
+	elif tool == LAND:
+		lay = fposmod(lay + deg, 360.0)
 	queue_redraw()
 
 func remove() -> void:
@@ -735,10 +780,19 @@ func remove() -> void:
 			end()
 			return
 	elif sel[0] == "lands":
-		if vtx >= 0 and it[1].size() > 6:
+		if vtx >= 0 and it[1].size() > Lands.POINTS * 2:
 			begin()
 			it[1].remove_at(vtx * 2)
 			it[1].remove_at(vtx * 2)
+			vtx = -1
+			end()
+			return
+	elif sel[0] == "lakes":
+		if vtx >= 0 and it.size() > 5 and it[5].size() > 8:
+			begin()
+			var pts := CityData.lake_corners(it)
+			pts.remove_at(vtx)
+			CityData.reshape_lake(it, pts)
 			vtx = -1
 			end()
 			return
@@ -755,6 +809,21 @@ func remove() -> void:
 	end()
 
 func copy() -> void:
+	if not sel.is_empty() and sel[0] == "lands":
+		var kind_now := soil
+		var pts := CityBuilder.points(_item()[1])
+		soil = _item()[0]
+		for on in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]: # on whichever side there is room
+			var line := []
+			for q in pts:
+				line.append_array([snappedf(q.x + on.x * (Lands.bounds(pts).size.x + 1.0), 0.01), snappedf(q.y + on.y * (Lands.bounds(pts).size.y + 1.0), 0.01)])
+			if Array(CityBuilder.points(line)).all(inside):
+				_add_land(line)
+				soil = kind_now
+				return
+		soil = kind_now
+		say("No room beside it")
+		return
 	if sel.is_empty() or sel[0] != "buildings":
 		return
 	begin()
@@ -766,150 +835,39 @@ func copy() -> void:
 	pick("buildings", CityData.BUILDINGS.size() - 1)
 	end()
 
-## The fewest points that keep a line drawn by hand within `slack` metres.
-static func _smooth(p: PackedVector2Array, slack: float) -> PackedVector2Array:
-	if p.size() < 3:
-		return p
-	var at := 0
-	var most := slack
-	for i in range(1, p.size() - 1):
-		var d := p[i].distance_to(Geometry2D.get_closest_point_to_segment(p[i], p[0], p[-1]))
-		if d > most:
-			most = d
-			at = i
-	if at == 0:
-		return PackedVector2Array([p[0], p[-1]])
-	var out := _smooth(p.slice(0, at + 1), slack)
-	out.append_array(_smooth(p.slice(at), slack).slice(1))
-	return out
+## The topmost piece of land at a spot.
+static func land_at(p: Vector2) -> Array:
+	for i in range(CityData.LANDS.size() - 1, -1, -1):
+		if Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LANDS[i][1])):
+			return ["lands", i]
+	return []
 
-## Covers the ground between two places with the round brush.
-func _dab(a: Vector2, z: Vector2) -> void:
-	_last = z
-	var round := PackedVector2Array()
-	for p in [a, z]:
-		for i in 20:
-			round.append(p + Vector2.from_angle(TAU * i / 20.0) * BRUSH[brush])
-	var hull := Geometry2D.convex_hull(round)
-	hull.remove_at(hull.size() - 1)
-	paint = _blend(paint, hull)
-
-## Adds a shape to some others, making one of those it touches. Holes fill up.
-static func _blend(shapes: Array, add: PackedVector2Array) -> Array:
-	var out := []
-	if Geometry2D.is_polygon_clockwise(add):
-		add.reverse()
-	for q in shapes:
-		var both := Geometry2D.merge_polygons(add, q).filter(func(r): return not Geometry2D.is_polygon_clockwise(r))
-		if both.size() == 1:
-			add = both[0]
-		else:
-			out.append(q)
-	out.append(add)
-	return out
-
-## The same outline with far fewer points.
-static func _ease_ring(p: PackedVector2Array, slack: float) -> PackedVector2Array:
-	var far := 0
-	for i in p.size():
-		if p[i].distance_to(p[0]) > p[far].distance_to(p[0]):
-			far = i
-	var one := _smooth(p.slice(0, far + 1), slack)
-	var rest := p.slice(far)
-	rest.append(p[0])
-	one.append_array(_smooth(rest, slack).slice(1, -1))
-	return one
-
-func _add_land(p: PackedVector2Array) -> void:
-	var line := []
-	for q in p:
-		line.append_array([snappedf(q.x, 0.1), snappedf(q.y, 0.1)])
+func _add_land(line: Array) -> void:
+	if not Array(CityBuilder.points(line)).all(inside):
+		say("Part of it would be outside the city")
+		return
+	begin()
 	CityData.LANDS.append([soil, line])
-
-## Turns what was painted into land. It joins land of the same kind that it touches;
-## with nothing picked ("") it rubs land out.
-func finish_paint() -> void:
-	var done := paint
-	paint = []
-	queue_redraw()
-	begin()
-	var kept := []
-	for l in CityData.LANDS:
-		var p := Lands.shape(l)
-		var met := done.any(func(q): return not Geometry2D.intersect_polygons(p, q).is_empty())
-		if met and soil == "":
-			var parts := [p]
-			for q in done:
-				parts = Lands._carve(parts, q)
-			for q in parts:
-				if Lands.sound(q):
-					var line := []
-					for v in q:
-						line.append_array([snappedf(v.x, 0.1), snappedf(v.y, 0.1)])
-					kept.append([l[0], line])
-		elif met and l[0] == soil:
-			done = _blend(done, p)
-		else:
-			kept.append(l)
-	CityData.LANDS = kept
-	var fresh := []
-	if soil != "":
-		for p in done:
-			var q := _ease_ring(p, 0.5 + BRUSH[brush] * 0.03)
-			if Lands.sound(q):
-				_add_land(q)
-				fresh.append(CityData.LANDS.size() - 1)
 	end()
-	if soil == "":
-		say("Rubbed out")
-	elif soil == "rice" and not fresh.is_empty():
-		_sync()
-		var n := 0
-		for i in fresh:
-			var k := Lands.key(CityData.LANDS[i])
-			n += _plots[k].fields.size() if _plots.has(k) else 0
-		if n > 0:
-			say("%d rice field%s laid out" % [n, "" if n == 1 else "s"])
-		else:
-			_sync_note(fresh[0])
-	elif not fresh.is_empty():
-		say("%s painted" % Lands.KINDS[soil].name)
-
-func finish_land() -> void:
-	_drag = ""
-	var p := draft.duplicate()
-	draft.clear()
-	queue_redraw()
-	if p.size() > 12:
-		p = _smooth(p, 1.6)
-	if p.size() < 3:
-		say("Land needs at least three corners")
-		return
-	if not Lands.sound(p):
-		say("Too small, or its sides cross: draw it again")
-		return
-	begin()
-	var flat_list := []
-	for q in p:
-		flat_list.append_array([q.x, q.y])
-	CityData.LANDS.append([soil, flat_list])
-	end()
+	pick("lands", CityData.LANDS.size() - 1)
 	_sync_note(CityData.LANDS.size() - 1)
 
-## Rice needs room: small or narrow land stays grass.
 func _sync_note(i: int, what := "%s added") -> void:
 	var l: Array = CityData.LANDS[i]
-	if l[0] == "rice" and Lands.pieces(game.graph, l, []).all(func(p): return FarBank.area(p) < FarBank.FIELD_LEAST):
-		say("Too small for rice (%d m² at least): it stays grass" % FarBank.FIELD_LEAST)
-	elif l[0] == "rice" and not Lands.level(Lands.shape(l)):
-		say("Rice grows only on the flat: the slope stays grass")
+	if (l[0] == "rice" or l[0] in Lands.CROPS) and not Lands.level(Lands.shape(l)):
+		say("Rice grows only on the flat: it stays grass here")
 	else:
 		say(what % Lands.KINDS[l[0]].name)
 
+func _sow(k: String) -> void:
+	soil = k
+	if not sel.is_empty() and sel[0] == "lands":
+		begin()
+		_item()[0] = k
+		end()
+		_sync_note(sel[1], "Changed to %s")
+
 func finish_road() -> void:
-	if tool == LAND:
-		finish_land()
-		return
 	if draft.size() >= 2:
 		begin()
 		var flat := []
@@ -960,23 +918,16 @@ func _gui_input(e: InputEvent) -> void:
 					_name.release_focus()
 				if click_at(mouse) or not over:
 					return
-				if e.double_click and draft.size() >= 2 and (tool == ROAD or draft.size() > 2):
+				if e.double_click and draft.size() >= 2:
 					finish_road()
 				else:
 					_press(_spot(mouse))
-			elif _drag == "paint":
-				_drag = ""
-				finish_paint()
-			elif _drag == "draw":
-				_drag = ""
-				if draft.size() > _pressed_at.x + 3: # drawn in one go
-					finish_land()
 			elif _drag != "":
 				_drag = ""
 				_late = true
 				end()
 		MOUSE_BUTTON_RIGHT:
-			if e.pressed and tool in [ROAD, LAND] and not draft.is_empty():
+			if e.pressed and tool == ROAD and not draft.is_empty():
 				finish_road()
 			else:
 				_pan = e.pressed and over
@@ -1001,21 +952,13 @@ func _press(p: Vector2) -> void:
 			if draft.is_empty() or draft[-1].distance_to(q) > 3.0:
 				draft.append(q)
 		LAND:
-			if not inside(p):
-				say("That is outside the city")
-				return
-			if brush > 0:
-				paint = []
-				_drag = "paint"
-				_dab(p, p)
-				return
-			if draft.size() > 2 and map.to_map(draft[0]).distance_to(mouse) < 8.0:
-				finish_land()
-				return
-			if draft.is_empty() or draft[-1].distance_to(p) > 1.5:
-				draft.append((p * 2.0).round() * 0.5)
-			_drag = "draw"
-			_pressed_at = Vector2(draft.size(), 0)
+			var on := _handle(p)
+			if on != ["point"]:
+				on = land_at(p)
+			if not on.is_empty():
+				_choose(on, p)
+			else:
+				_add_land(Lands.plot(p.round(), lay))
 		BUILD:
 			if not inside(p):
 				say("That is outside the city")
@@ -1065,20 +1008,24 @@ func _press(p: Vector2) -> void:
 		_:
 			_choose(_handle(p), p)
 
+## The corners of the chosen land or lake.
+func _ring() -> PackedVector2Array:
+	return CityData.lake_corners(_item()) if sel[0] == "lakes" else CityBuilder.points(_item()[1])
+
 ## A point or a halfway handle of the chosen road, else whatever is there.
 func _handle(p: Vector2) -> Array:
-	if not sel.is_empty() and sel[0] == "lands":
-		var pts := CityBuilder.points(_item()[1])
+	if not sel.is_empty() and sel[0] in ["lands", "lakes"]:
+		var pts := _ring()
 		for k in pts.size():
 			if map.to_map(pts[k]).distance_to(mouse) < 6.0:
 				vtx = k
 				return ["point"]
 		for k in pts.size():
 			var next := pts[(k + 1) % pts.size()]
-			if map.to_map((pts[k] + next) * 0.5).distance_to(mouse) < 5.0 and map.to_map(pts[k]).distance_to(map.to_map(next)) > 24.0:
+			if sel[0] == "lakes" and map.to_map((pts[k] + next) * 0.5).distance_to(mouse) < 5.0 and map.to_map(pts[k]).distance_to(map.to_map(next)) > 24.0:
 				begin()
-				_item()[1].insert(k * 2 + 2, (pts[k].y + next.y) * 0.5)
-				_item()[1].insert(k * 2 + 2, (pts[k].x + next.x) * 0.5)
+				pts.insert(k + 1, (pts[k] + next) * 0.5)
+				CityData.reshape_lake(_item(), pts)
 				vtx = k + 1
 				return ["point"]
 	if not sel.is_empty() and sel[0] == "roads" and not locked(_item()):
@@ -1133,14 +1080,6 @@ func _choose(hit: Array, p: Vector2) -> void:
 		_grab = p - (at_of(it) if it is Dictionary else Vector2(it[0], it[1]))
 
 func _dragging(p: Vector2) -> void:
-	if _drag == "paint":
-		if inside(p) and p.distance_to(_last) > BRUSH[brush] * 0.25:
-			_dab(_last, p)
-		return
-	if _drag == "draw": # by hand: a point every few pixels
-		if inside(p) and map.to_map(draft[-1]).distance_to(mouse) > 7.0:
-			draft.append((p * 2.0).round() * 0.5)
-		return
 	if _pressed_at != Vector2.INF:
 		if mouse.distance_to(_pressed_at) < 3.0:
 			return # a click, not a drag
@@ -1155,8 +1094,16 @@ func _dragging(p: Vector2) -> void:
 	match _drag:
 		"point" when sel[0] == "lands":
 			if inside(p):
-				it[1][vtx * 2] = snappedf(p.x, 0.5)
-				it[1][vtx * 2 + 1] = snappedf(p.y, 0.5)
+				var ring: Array = it[1].duplicate()
+				ring[vtx * 2] = snappedf(p.x, 0.5)
+				ring[vtx * 2 + 1] = snappedf(p.y, 0.5)
+				if Lands.sound(Lands.shape([it[0], ring])) or not Lands.sound(Lands.shape(it)): # it stops before its sides cross
+					it[1] = ring
+		"point" when sel[0] == "lakes":
+			if inside(p):
+				var pts := CityData.lake_corners(it)
+				pts[vtx] = p.snappedf(0.5)
+				CityData.reshape_lake(it, pts)
 		"land":
 			var d := (p - _grab).round()
 			if d != Vector2.ZERO and Array(CityBuilder.points(it[1])).all(func(q): return inside(q + d)):
@@ -1407,7 +1354,7 @@ func _mark(what: Array, col: Color, wide: float) -> void:
 			_outline(_edge(CityBuilder.points(CityData.LANDS[what[1]][1])), col, wide)
 		"lakes":
 			var l: Array = CityData.LAKES[what[1]]
-			_outline(_oval(Vector2(l[0], l[1]), Vector2(l[2], l[3])), col, wide)
+			_outline(_edge(CityData.lake_shape(l)), col, wide)
 
 func _edge(p: PackedVector2Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -1464,7 +1411,7 @@ func _draw_map() -> void:
 		_mark(sel, GOLD, 2.0)
 	for i in CityData.LAKES.size():
 		var l: Array = CityData.LAKES[i]
-		draw_colored_polygon(_oval(Vector2(l[0], l[1]), Vector2(l[2], l[3])), RED.darkened(0.3) if _bad("lakes", i) else Color("2f5f73"))
+		map._area(self, CityData.lake_shape(l), RED.darkened(0.3) if _bad("lakes", i) else Color("2f5f73"))
 	if map.zoom > 2.4 and city != null: # houses as last built
 		for h in city._houses:
 			if seen.has_point(h[0]):
@@ -1485,9 +1432,16 @@ func _draw_map() -> void:
 				map.seg(self, pts[k], pts[k + 1], col, wide)
 				if k > 0 and wide > 4.0:
 					draw_circle(map.to_map(pts[k]), wide * 0.5, col)
-	for i in Train.LINE.size() - 1:
-		map.seg(self, Train.LINE[i], Train.LINE[i + 1], INK, 3.0)
-		map.seg(self, Train.LINE[i], Train.LINE[i + 1], Color("e8e4da"), 1.0)
+	for q in CityData.BRIDGES: # they come with the roads that lead to both ends
+		var ends := [Vector2(q[1], q[2]), Vector2(q[3], q[4])]
+		if ends.all(func(p): return CityData.ROADS.any(func(r): return points_of(r).has(p))):
+			var broad := maxf(2.0, RoadGraph.HALF[1] * 2.0 * map.scale)
+			map.seg(self, ends[0], ends[1], INK, broad + 2.0)
+			map.seg(self, ends[0], ends[1], MapView.DECK, broad)
+	for way: PackedVector2Array in [Train.LINE, Train.branch()]:
+		for i in way.size() - 1:
+			map.seg(self, way[i], way[i + 1], INK, 3.0)
+			map.seg(self, way[i], way[i + 1], Color("e8e4da"), 1.0)
 	for i in CityData.BUILDINGS.size():
 		var b: Dictionary = CityData.BUILDINGS[i]
 		if not Landmarks.KINDS.has(b.kind):
@@ -1498,7 +1452,7 @@ func _draw_map() -> void:
 		_draw_plot(b, Color(col, 0.85), GOLD if chosen else col.darkened(0.45), 2.0 if chosen else 1.0)
 	_draw_basins()
 	if not sel.is_empty() and sel[0] == "lakes":
-		_outline(_oval(Vector2(_item()[0], _item()[1]), Vector2(_item()[2], _item()[3])), GOLD, 2.0)
+		_outline(_edge(CityData.lake_shape(_item())), GOLD, 2.0)
 	if not sel.is_empty() and sel[0] == "house":
 		_outline(_corners([_item()[0], _item()[1].orthogonal(), Vector2(_item()[2], _item()[3])]), GOLD, 2.0)
 	_labels(seen)
@@ -1523,11 +1477,11 @@ func _draw_places() -> void:
 				place_badge(p, k, MapView.POI_COL[k])
 
 func _draw_handles() -> void:
-	if not sel.is_empty() and sel[0] == "lands":
-		var e := _edge(CityBuilder.points(_item()[1]))
+	if not sel.is_empty() and sel[0] in ["lands", "lakes"]:
+		var e := _edge(_ring())
 		for k in e.size():
 			var n := e[(k + 1) % e.size()]
-			if e[k].distance_to(n) > 24.0:
+			if sel[0] == "lakes" and e[k].distance_to(n) > 24.0:
 				draw_rect(Rect2(((e[k] + n) * 0.5).floor() - Vector2(2, 2), Vector2(4, 4)), TEXT, false, 1.0)
 			draw_rect(Rect2(e[k].floor() - Vector2(4, 4), Vector2(8, 8)), INK)
 			draw_rect(Rect2(e[k].floor() - Vector2(3, 3), Vector2(6, 6)), LIME if k == vtx else TEXT)
@@ -1558,28 +1512,14 @@ func _draw_new() -> void:
 			draw_rect(Rect2(map.to_map(p).floor() - Vector2(2, 2), Vector2(5, 5)), TEXT)
 		if draft.size() > 0:
 			shadow_text(mouse + Vector2(10, -14), "%d m" % draft[-1].distance_to(q), GOLD)
-	elif tool == LAND and brush > 0:
-		var tone: Color = Lands.KINDS[soil].color.lightened(0.2) if soil != "" else RED
-		for p in paint:
-			var e := _edge(p)
-			if not Geometry2D.triangulate_polygon(e).is_empty():
-				draw_colored_polygon(e, Color(tone, 0.55))
-			_outline(e, TEXT, 1.0)
-		var ring := PackedVector2Array()
-		for i in 28:
-			ring.append(m + Vector2.from_angle(TAU * i / 28.0) * BRUSH[brush])
-		_outline(_edge(ring), LIME if soil != "" else RED, 1.0)
 	elif tool == LAND:
-		var e := _edge(draft)
-		if _drag == "":
-			e.append(mouse)
-		var col: Color = Lands.KINDS[soil].color.lightened(0.2)
-		if e.size() > 2 and not Geometry2D.triangulate_polygon(e).is_empty():
-			draw_colored_polygon(e, Color(col, 0.5))
-		for k in e.size() - 1:
-			draw_line(e[k], e[k + 1], LIME, 1.0)
-		if draft.size() > 0:
-			draw_rect(Rect2(e[0].floor() - Vector2(3, 3), Vector2(7, 7)), LIME)
+		var near: bool = not sel.is_empty() and sel[0] == "lands" and Array(_edge(_ring())).any(func(q): return q.distance_to(mouse) < 8.0)
+		if _drag == "" and not near and land_at(m).is_empty():
+			var ring := CityBuilder.points(Lands.plot(m.round(), lay))
+			var e := _edge(ring)
+			var fits: bool = Array(ring).all(inside)
+			draw_colored_polygon(e, Color(Lands.KINDS[soil].color.lightened(0.2) if fits else RED, 0.45))
+			_outline(e, LIME if fits else RED, 1.0)
 	elif tool == BUILD:
 		var b := ghost.duplicate(true)
 		_settle(b, m)
@@ -1705,27 +1645,7 @@ func _draw_panel() -> void:
 			else:
 				_note(y, ["Click to add, or click one", "to change it. Drag to move.", "Flood zones fill up in", "heavy rain."])
 		LAND:
-			text(Vector2(x + 8, y), "Land", GOLD)
-			y = _kinds_of_land(y + 18, soil, func(k): soil = k)
-			button(Rect2(x + 8 + floorf((SIDE - 14) / 2), y - 22, floorf((SIDE - 14) / 2) - 2, 16), "Rub out", func():
-				soil = ""
-				brush = maxi(1, brush), true, RED if soil == "" else GREY)
-			text(Vector2(x + 8, y), "Brush", GOLD)
-			y = _chips(["Outline", "Small", "Medium", "Large"], brush, y + 18, func(i):
-				brush = i
-				draft.clear()
-				soil = "grass" if i == 0 and soil == "" else soil, 2)
-			if brush == 0:
-				y = _note(y, ["Hold and draw round an area,", "or click its corners.", "First corner or Enter: done."])
-			elif soil == "rice":
-				y = _note(y, ["Hold and paint a large area.", "It is split into fields for", "you; edges become grass."])
-			elif soil == "":
-				y = _note(y, ["Hold and paint to take", "land away again."])
-			else:
-				y = _note(y, ["Hold and paint. It joins", "land of the same kind."])
-			y = _note(y - 4, ["Houses on it make way.", "Roads and buildings stay."])
-			if draft.size() > 2:
-				button(Rect2(x + 8, y, SIDE - 16, 18), "Finish land", finish_land)
+			_panel_land(x, y)
 	y = size.y - 82
 	draw_line(Vector2(x + 6, y - 4), Vector2(size.x - 6, y - 4), LINE)
 	var half := floorf((SIDE - 16) / 2)
@@ -1737,8 +1657,20 @@ func _draw_panel() -> void:
 	var n := troubles.size()
 	text(Vector2(x + 8, y + 62), "Everything fits" if n == 0 else "%d problem%s, marked red" % [n, "" if n == 1 else "s"], LIME if n == 0 else RED)
 
+## The kinds to put down, or those the chosen piece can become.
+func _panel_land(x: float, y: float) -> void:
+	var it = _item()
+	text(Vector2(x + 8, y), "Field or land" if it == null else "%s, %d m²" % ["Field" if it[0] in Lands.CROPS else "Land", FarBank.area(CityBuilder.points(it[1]))], GOLD)
+	y = _kinds_of_land(y + 18, soil if it == null else it[0], _sow)
+	if it == null:
+		_note(y, ["Pick a kind, then click on", "the map to put it down.", "Q and E turn it. Then drag", "its 8 corners into shape.", "Houses on it make way.", "Roads and buildings stay."])
+		return
+	y = _note(y, ["Drag a corner to reshape it,", "the middle to move it.", "Q and E turn it."] + (["Click beside it for another."] if tool == LAND else []))
+	button(Rect2(x + 8, y, SIDE - 16, 18), "Copy  [Ctrl+D]", copy, true, GREY)
+	button(Rect2(x + 8, y + 20, SIDE - 16, 18), "Delete corner  [Del]" if vtx >= 0 and it[1].size() > Lands.POINTS * 2 else "Delete  [Del]", remove, true, Color("d85545"))
+
 func _kinds_of_land(y: float, now: String, choose: Callable) -> float:
-	var all := Lands.KINDS.keys()
+	var all := Lands.KINDS.keys().filter(func(k): return k != "rice")
 	return _chips(all.map(func(k): return Lands.KINDS[k].name), all.find(now), y, func(i): choose.call(all[i]), 2)
 
 func _snap_button(x: float, y: float) -> void:
@@ -1790,9 +1722,18 @@ func _panel_water(x: float, y: float) -> void:
 			begin()
 			l[4] = not l[4]
 			end(), true, GREY)
+		y += 20
+		if l.size() > 5:
+			button(Rect2(x + 8, y + 38, SIDE - 16, 18), "Make it an oval again", func():
+				begin()
+				l.resize(5)
+				vtx = -1
+				end(), true, GREY)
+			y += 20
+		y = _note(y + 40, ["Drag a corner to reshape it,", "small squares add one,", "the middle moves it all."]) - 60
 	else:
 		_step(y, "Radius", "%d m" % l[2], func(by): _tweak_at(l, 2, 15.0, 120.0, by), 5.0)
-	button(Rect2(x + 8, y + 60, SIDE - 16, 18), "Delete  [Del]", remove, true, Color("d85545"))
+	button(Rect2(x + 8, y + 60, SIDE - 16, 18), "Delete corner  [Del]" if sel[0] == "lakes" and vtx >= 0 and l.size() > 5 and l[5].size() > 8 else "Delete  [Del]", remove, true, Color("d85545"))
 
 func _panel_select(x: float, y: float) -> void:
 	var wide := SIDE - 16
@@ -1853,14 +1794,7 @@ func _panel_select(x: float, y: float) -> void:
 			button(Rect2(x + 8, y + 44, wide, 18), "Copy  [Ctrl+D]", copy, true, GREY)
 			button(Rect2(x + 8, y + 64, wide, 18), "Delete  [Del]", remove, true, Color("d85545"))
 		"lands":
-			text(Vector2(x + 8, y), "Land, %d m²" % FarBank.area(CityBuilder.points(it[1])), GOLD)
-			y = _kinds_of_land(y + 18, it[0], func(k):
-				begin()
-				it[0] = k
-				end()
-				_sync_note(sel[1], "Changed to %s"))
-			y = _note(y, ["Drag a corner to reshape it,", "small squares add one,", "the middle moves it all."])
-			button(Rect2(x + 8, y, wide, 18), "Delete corner  [Del]" if vtx >= 0 and it[1].size() > 6 else "Delete land  [Del]", remove, true, Color("d85545"))
+			_panel_land(x, y)
 		"lakes", "basins":
 			text(Vector2(x + 8, y), "Lake" if sel[0] == "lakes" else "Flood zone", GOLD)
 			_panel_water(x, y + 20)

@@ -3,7 +3,7 @@ class_name FarBank
 ## and rice fields in between. The roads and bridges are in CityData; this fills in the rest.
 
 const DISTRICT := 8
-const EDGE := 430.0                ## everything east of this is the far bank
+const NORTH := Rect2(-40, -880, 840, 420) ## the land round the airport that can be ridden, looked over in squares
 const BLOCK := 210.0               ## open land is looked for in squares this big, see _fit
 const FIELD_SIZE := [900.0, 2600.0] ## square metres
 const FIELD_LEAST := 650.0          ## anything smaller, or narrower than this in metres, stays grass
@@ -13,7 +13,8 @@ const CORNERS := 5                  ## no field has more
 const TREES := ["areca", "bamboo", "jackfruit", "longan", "kapok", "banyan", "papaya"]
 const TRUNK := {"areca": 0.18, "bamboo": 0.8, "jackfruit": 0.3, "longan": 0.35, "kapok": 0.6, "banyan": 1.4, "papaya": 0.18}
 const LATERITE := ["a5583a", "93492f", "b0654a", "9c5a40"]
-const GATES := [["Ngõ Đình", "LÀNG NGỌC THỤY"], ["Xóm Lò Gốm", "LÀNG BÁT TRÀNG"], ["Ngõ Gốm Sứ", "LÀNG GIANG CAO"]]
+const GATES := [["Đường Đông Hội", "LÀNG ĐÔNG HỘI"], ["Ngõ Đình", "LÀNG NGỌC THỤY"], ["Xóm Lò Gốm", "LÀNG BÁT TRÀNG"], ["Ngõ Gốm Sứ", "LÀNG GIANG CAO"],
+	["Ngõ Cự Khối", "LÀNG CỰ KHỐI"], ["Ngõ Kim Lan", "LÀNG KIM LAN"]]
 const TILE := ["a8513a", "9c4732", "b5603f", "8d4a3a", "7c4a3e"]
 const LIME := ["e8d9a8", "d9c48e", "e6dcc4", "cfd8c0", "d8b48a", "c9cfc4"]
 const RICE := ["6fae3a", "7fbb42", "5d9c38", "a9b545", "d3b34a", "c9a63e"]
@@ -23,7 +24,7 @@ const ROW_PIECE := 14.0            ## a row longer than this is made of several 
 const BRICK := Color("a5654a")
 
 static func here(e: RoadGraph.Edge) -> bool:
-	return not e.deck and minf(e.pa.x, e.pb.x) > EDGE
+	return not e.deck and CityData.across(e.pa) and CityData.across(e.pb)
 
 static func lane(e: RoadGraph.Edge) -> bool:
 	return e.type == CityData.ALLEY and here(e)
@@ -104,7 +105,7 @@ static func _bank(b: CityBuilder) -> void:
 		for i in line.size() - 1:
 			var a := line[i]
 			var z := line[i + 1]
-			if a.x > 905.0 or a.y > 460.0 or a.y < -665.0 or a.x < 440.0:
+			if a.x > 905.0 or a.y > 800.0 or a.x < (440.0 if side == 0 else -60.0):
 				continue
 			var dir := (z - a).normalized()
 			var out := _out(a, z, side)
@@ -116,9 +117,11 @@ static func _bank(b: CityBuilder) -> void:
 				if b.graph.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(mid, e.pa, e.pb).distance_to(mid) < e.half + 0.4 + half):
 					continue
 				b.solid.add(mid, dir, Vector2(half + 0.1, 0.3), 0.8)
+				if side == 0 and absf(mid.y - Train.EAST[-1].y) < 2.6 + half: # the railway comes ashore, see Train._rail_gate
+					continue
 				b.landmark(mid, 0.35, Vector3(half * 2.0 + 0.1, 0.7, 0.4), dir.orthogonal(), Color("9a7a62"))
-	for i in 14:
-		var at := Vector2(0, b.rng.randf_range(-320, 350))
+	for i in 26:
+		var at := Vector2(0, b.rng.randf_range(-320, 780))
 		at.x = shore(at.y) - b.rng.randf_range(8, 30)
 		b._b.sampan.add(Transform3D(Basis(Vector3.UP, b.rng.randf_range(-0.6, 0.6)), b.v3(at, -0.6)), Color.WHITE)
 
@@ -229,7 +232,7 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 		var up := e.lift(at + end * 6.0)
 		CityBuilder.Batch.level = 0.0
 		b.block(p, up + 1.7, Vector3(0.12, 3.4, 0.12), e.dir, Color("9aa0a6"))
-		b._sign("#" + e.name, p - e.dir * 0.08 * end, up + 3.1, 3.2, 0.62, -e.dir * end)
+		b._plaque("#" + e.name, p, up + 3.1, 3.2, 0.62, e.dir)
 		CityBuilder.Batch.level = NAN
 
 # ---------------------------------------------------------------- the villages
@@ -561,18 +564,32 @@ static func infill(b: CityBuilder) -> void:
 		for gz in 4:
 			var o := Vector2(500.0 + gx * BLOCK, -396.0 + gz * BLOCK)
 			var west := Vector2(-55.0 if gx == 0 else 0.0, 0) # out onto the bend of the river
-			for land in _fit(b, PackedVector2Array([o + west, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK) + west])):
-				for part in _cut(rng, land):
-					for r in Geometry2D.offset_polygon(part, -0.42): # a bund's width in from the next one
-						var f := _plain(r)
-						if _is_field(f):
-							b.fields.append(f)
-							_paddy(b, k, ponds, f)
-						else:
-							_grass(b, f)
+			_sow(b, k, ponds, PackedVector2Array([o + west, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK) + west]), 0)
+	b._reseed("south villages")
+	for gx in 2:
+		for gz in 2:
+			var o := Vector2(500.0 + gx * BLOCK, 444.0 + gz * BLOCK)
+			_sow(b, k, ponds, PackedVector2Array([o, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK)]), 0)
+	b._reseed("north bank")
+	for gx in 4:
+		for gz in 2:
+			var o := NORTH.position + Vector2(gx, gz) * BLOCK
+			_sow(b, k, ponds, PackedVector2Array([o, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK)]), 1)
 	_ground_mesh(b, k)
 	b._water(ponds.build(), Vector3.ZERO, Color("6f7a5c"), 1.0)
 	b._water(b.pools.build(), Vector3.ZERO, Color("456655"), 0.0, "pond")
+
+## Fields on whatever is free in one square, on that piece of CityData.far_lands().
+static func _sow(b: CityBuilder, k: MeshKit, ponds: MeshKit, square: PackedVector2Array, which: int) -> void:
+	for land in _fit(b, square, which):
+		for part in _cut(b.rng, land):
+			for r in Geometry2D.offset_polygon(part, -0.42): # a bund's width in from the next one
+				var f := _plain(r)
+				if _is_field(f):
+					b.fields.append(f)
+					_paddy(b, k, ponds, f)
+				else:
+					_grass(b, f)
 
 static func area(p: PackedVector2Array) -> float:
 	var sum := 0.0
@@ -613,11 +630,11 @@ static func _cut(rng: RandomNumberGenerator, whole: PackedVector2Array) -> Array
 	return done
 
 ## The open land beside lanes, gardens and the river, in pieces without a bend or a notch.
-static func _fit(b: CityBuilder, p: PackedVector2Array) -> Array:
+static func _fit(b: CityBuilder, p: PackedVector2Array, which := 0) -> Array:
 	var box := Rect2(p[0], Vector2.ZERO)
 	for q in p:
 		box = box.expand(q)
-	var parts: Array = Geometry2D.intersect_polygons(p, Geometry2D.offset_polygon(CityData.far_lands()[0], -5.0)[0])
+	var parts: Array = Geometry2D.intersect_polygons(p, Geometry2D.offset_polygon(CityData.far_lands()[which], -5.0)[0])
 	var things: Array = []
 	for l in CityData.LANDS:
 		if Lands.bounds(Lands.shape(l)).intersects(box):
@@ -794,7 +811,7 @@ static func _patch(b: CityBuilder, p: Vector2) -> void:
 	elif r < 0.88:
 		b.plant(p, b.rng.randf_range(0.5, 0.85))
 
-static func _paddy(b: CityBuilder, k: MeshKit, ponds: MeshKit, f: PackedVector2Array) -> void:
+static func _paddy(b: CityBuilder, k: MeshKit, ponds: MeshKit, f: PackedVector2Array, crop := "") -> void: # a crop from Lands.CROPS, or whatever its neighbours have
 	var rng := b.rng
 	var c := Vector2.ZERO
 	var long := Vector2.ZERO
@@ -810,6 +827,9 @@ static func _paddy(b: CityBuilder, k: MeshKit, ponds: MeshKit, f: PackedVector2A
 	var phase := sin(c.x * 0.021) + sin(c.y * 0.017 + 1.3) + rng.randf_range(-0.35, 0.35)
 	var flooded := phase > 1.25
 	var col := Color(RICE[clampi(int((phase + 2.0) / 3.3 * RICE.size()), 0, RICE.size() - 1)])
+	if crop != "":
+		flooded = crop == "paddy"
+		col = Lands.KINDS[crop].color
 	var tris := Geometry2D.triangulate_polygon(f)
 	for i in range(0, tris.size(), 3):
 		(ponds if flooded else k).tri(b.v3(f[tris[i]], 0.03), b.v3(f[tris[i + 1]], 0.03), b.v3(f[tris[i + 2]], 0.03), Vector3.UP, Color.WHITE if flooded else col.darkened(0.25))
@@ -871,7 +891,7 @@ static func _kiln(b: CityBuilder, near: Vector2) -> void:
 		b.put("tank", c + Vector2(-4.3 + (i % 7) * 0.7, 3.2 + (i / 7) * 0.6), 0.32, Vector3(0.5, 0.64, 0.5), Vector2.DOWN, [Color(0.9, 0.9, 0.88, 0), Color(0.2, 0.35, 0.6, 0), Color(0.55, 0.32, 0.2, 0)][i % 3])
 
 ## Cây đa, giếng nước, sân đình: the communal house with its yard, lotus pond, well and banyan.
-const SHRINES := [[628, -190], [560, 214]]
+const SHRINES := [[628, -190], [560, 214], [710, 500], [712, 650]]
 static func _shrine(b: CityBuilder, near: Vector2) -> void:
 	var half := Vector2(13.0, 13.5)
 	var c := _room(b, near, half)

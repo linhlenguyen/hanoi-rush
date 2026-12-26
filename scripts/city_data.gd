@@ -128,7 +128,7 @@ const BASE_ROADS := [
 	["Ngõ Cao Thắng", ALLEY, [140,-211, 146,-285]],
 	["Ngõ Cống Đục", ALLEY, [-33,-163, -34,-205, -32,-260]],
 	# --- Railway street and Ba Dinh
-	["Phố Đường Tàu", ALLEY, [-106,560, -106,322, -106,155, -105,-24]],
+	["Phố Đường Tàu", ALLEY, [-150,559.5, -150,384, -154,321.4, -167,290, -167,248, -158,205, -158,60, -152,30, -131.2,0, -110,-27.5]],
 	["Ngõ Đường Tàu", ALLEY, [-105,-47, -98,-150, -95,-253, -92,-303, -88,-363, -84,-429, -82,-491]],
 	["Lý Nam Đế", STREET, [-130,-250, -134,-150, -130,-40]],
 	["Nguyễn Tri Phương", STREET, [-172,-248, -174,-69]],
@@ -148,15 +148,15 @@ const BASE_ROADS := [
 	["Ngõ Thông Phong", ALLEY, [-206,130, -264,98]],
 	["Ngõ Lương Sử", ALLEY, [-188,92, -134,95]],
 	["Ngõ Hồ Giám", ALLEY, [-282,140, -322,136]],
-	["Ngách Văn Chương", ALLEY, [-206,130, -165,138, -134,134]],
+	["Ngách Văn Chương", ALLEY, [-206,130, -174,138, -134,134]],
 	["Ngõ Cát Linh", ALLEY, [-175,-45, -178,5, -224,2]],
-	["Ngõ Thổ Quan", ALLEY, [-172,186, -182,215, -165,240, -172,275, -160,321]],
+	["Ngõ Thổ Quan", ALLEY, [-172,186, -182,215, -176,240, -181,275, -181,321]],
 	["Ngõ Chợ Khâm Thiên", ALLEY, [-225,190, -215,225, -235,255, -222,290, -228,320]],
 	["Ngách Thổ Quan", ALLEY, [-182,215, -215,225]],
-	["Ngách Cầu Mới", ALLEY, [-172,275, -222,290]],
+	["Ngách Cầu Mới", ALLEY, [-181,275, -222,290]],
 	["Ngõ Trung Tả", ALLEY, [-280,188, -272,230, -290,265, -278,319]],
 	["Ngách Trung Tả", ALLEY, [-235,255, -290,265]],
-	["Ngõ Lệnh Cư", ALLEY, [-165,240, -128,240]],
+	["Ngõ Lệnh Cư", ALLEY, [-176,240, -128,240]],
 	["Ngõ Toàn Thắng", ALLEY, [-290,265, -324,262]],
 	# --- Tây Hồ: West Lake, Trúc Bạch and the dyke
 	["Yên Phụ", AVENUE, [262,-290, 240,-360, 150,-430, 0,-475, -130,-500, -250,-500]],
@@ -269,7 +269,7 @@ const BASE_ROADS := [
 	["Ngõ 3 Hàng Chiếu", ALLEY, [118,-210, 121,-192, 136,-195, 139,-183, 139.7,-171.4]],
 	["Ngõ 40 Đinh Tiên Hoàng", ALLEY, [109,86, 128,91, 140,108, 160.3,108.4]],
 	["Hẻm 72 Khâm Thiên", ALLEY, [-224,302, -242,298, -244,279, -254,271, -256.2,258.9]],
-	["Hẻm 65 Đông Tác", ALLEY, [-175,451, -154,451, -151,465, -165,469, -164,482, -151,479, -150.3,498.9]],
+	["Hẻm 65 Đông Tác", ALLEY, [-175,451, -164,451, -162,465, -169,470, -168.5,482, -161.5,480, -161,499.3]],
 	["Hẻm 78 Thái Thịnh", ALLEY, [-476,440, -482,460, -476,473, -481,487]],
 	["Hẻm 36 Chùa Láng", ALLEY, [-572,146, -575,163, -591,162, -597,169]],
 	["Ngõ 31 Yên Lãng", ALLEY, [-463,398, -447,393, -434,403]],
@@ -309,14 +309,14 @@ const BASE_ROADS := [
 	["Ngõ 42 Hai Bà Trưng", ALLEY, [147,175, 153,156, 167,160, 173,145, 160,141]],
 	["Hẻm 51 Quang Trung", ALLEY, [-44,151, -60,147, -65,137, -74,135]],
 	["Hẻm 45 Đê La Thành", ALLEY, [-333,127, -339,144, -350,144, -349,165, -340,167]],
-	["Ngõ 35 Khâm Thiên", ALLEY, [-154,184, -157,166, -172,171, -180,166]],
+	["Ngõ 35 Khâm Thiên", ALLEY, [-170,185.1, -172,166, -180,171, -185,165]],
 	["Hẻm 30 Hàng Bún", ALLEY, [-54,-329, -73,-331, -73,-347]],
 ]
 
 ## Points of interest that get a lot reserved next to a road.
 const BASE_WAREHOUSES := [
 	{"id": "longbien", "name": "Kho Long Biên", "at": [222, -306], "goods": ["food", "bulky", "flower", "parcel"], "blurb": "Market goods: food, rice, flowers"},
-	{"id": "ga", "name": "Kho Ga Hà Nội", "at": [-160, 70], "goods": ["parcel", "parcel", "document", "bulky"], "blurb": "Railway freight: steady parcels"},
+	{"id": "ga", "name": "Kho Ga Hà Nội", "at": [-106, 70], "goods": ["parcel", "parcel", "document", "bulky"], "blurb": "Railway freight: steady parcels"},
 	{"id": "chohom", "name": "Kho Chợ Hôm", "at": [100, 300], "goods": ["parcel", "fabric", "fabric", "food"], "blurb": "Fabric market: light, long haul"},
 	{"id": "badinh", "name": "Kho Ba Đình", "at": [-250, -262], "goods": ["document", "document", "flower", "gift"], "blurb": "Ministries: urgent papers, gifts"},
 	{"id": "giangvo", "name": "Kho Giảng Võ", "at": [-345, 100], "goods": ["electronics", "ceramic", "parcel", "gift"], "blurb": "Expo halls: fragile, top pay"},
@@ -336,12 +336,12 @@ const BASE_GARAGES := [
 ]
 const BASE_FUELS := [
 	{"id": "f1", "name": "Xăng Hàng Đậu", "at": [90, -298]},
-	{"id": "f2", "name": "Xăng Lê Duẩn", "at": [-152, 110]},
+	{"id": "f2", "name": "Xăng Lê Duẩn", "at": [-108, 112]},
 	{"id": "f3", "name": "Xăng Trần Hưng Đạo", "at": [50, 288]},
 	{"id": "f4", "name": "Xăng Giảng Võ", "at": [-343, -30]},
 	{"id": "f5", "name": "Xăng Yên Phụ", "at": [20, -452]},
 	{"id": "f6", "name": "Xăng Đào Tấn", "at": [-520, -100]},
-	{"id": "f7", "name": "Xăng Giải Phóng", "at": [-150, 520]},
+	{"id": "f7", "name": "Xăng Giải Phóng", "at": [-103, 520]},
 	{"id": "f8", "name": "Xăng Đường Láng", "at": [-590, 210]},
 	{"id": "f9", "name": "Xăng Minh Khai", "at": [225, 485]},
 	{"id": "f10", "name": "Xăng Ngọc Thụy", "at": [545, -100]},
@@ -399,30 +399,78 @@ const BASE_BASINS := [
 ## City side of the Red River.
 const RIVER := [278,-368, 262,-372, 163,-456, 5,-502, -130,-528, -255,-528, -335,-571, -430,-590, -560,-612, -760,-650]
 ## Everything the maps show, and the outline houses stay inside.
-const WORLD := Rect2(-672, -668, 1484, 1252)
+const WORLD := Rect2(-672, -874, 1484, 1650)
 ## The road bridges over the Red River: [name, x, y of the foot by the city, x, y of the other one].
 const BRIDGES := [["Cầu Chương Dương", 277.0, -290.0, 505.0, -290.0], ["Cầu Vĩnh Tuy", 271.0, 322.0, 505.0, 322.0],
-	["Cầu Nhật Tân", 166.0, -436.0, 505.0, -500.0], ["Cầu Đông Trù", 740.0, -364.0, 740.0, -456.0]]
-const FIELD_TRACKS := ["Đường Cánh Đồng", "Đường Ra Đồng", "Đường Đê Quai"]
+	["Cầu Nhật Tân", -48.3, -501.5, -23.5, -749.0], ["Cầu Đông Trù", 740.0, -364.0, 740.0, -456.0],
+	["Cầu Thanh Trì", 274.0, 557.0, 543.0, 557.0]]
+const FIELD_TRACKS := ["Đường Đồng Nam", "Đường Vườn Dâu", "Đường Cánh Đồng", "Đường Ra Đồng", "Đường Đê Quai"]
 ## The shores across the Red River, as x, z of points the water bends through; see shoreline().
 ## Down the south bank of the Đuống, round the confluence, then down the Red River past the villages.
 const FAR := [1400,-270, 1250,-290, 1100,-368, 960,-414, 870,-402, 800,-383, 740,-373, 680,-378, 620,-394, 575,-396, 535,-382, 508,-358,
 	498,-325, 497,-290, 494,-232, 482,-185, 463,-130, 455,-70, 458,-5, 474,65, 491,140, 498,210, 496,270, 498,322, 502,375, 507,455,
 	522,520, 548,600, 580,700, 598,790, 585,880, 550,960, 530,1040, 550,1200, 560,1400]
 ## Down the north bank of the Đuống, round the airport, then up the Red River to the west.
-const FAR_NORTH := [1400,-330, 1250,-352, 1100,-430, 960,-478, 870,-462, 800,-441, 740,-434, 680,-437, 620,-450, 570,-449, 530,-438, 508,-446,
-	496,-466, 495,-500, 488,-540, 470,-590, 455,-640, 430,-690, 380,-726, 250,-746, 60,-738, -130,-745, -330,-796, -560,-846, -800,-896, -1300,-960]
+const FAR_NORTH := [1400,-330, 1250,-352, 1100,-430, 960,-478, 870,-462, 800,-441, 740,-434, 680,-438, 635,-447, 594,-455, 558,-468, 524,-491, 500,-522,
+	478,-566, 463,-609, 450,-648, 435,-682, 410,-710, 371,-729, 313,-740, 250,-745, 189,-745, 60,-739, -130,-745, -330,-796, -560,-846, -800,-896, -1300,-960]
 ## The city's side, south of where anyone can ride.
-const NEAR_SOUTH := [278,575, 290,620, 315,690, 338,770, 332,860, 305,940, 288,1020, 300,1200, 300,1400]
-## Roads that came with version 2 of the map; saved maps from before get them when they are read.
+const NEAR_SOUTH := [288,578, 294,620, 315,690, 338,770, 332,860, 305,940, 288,1020, 300,1200, 300,1400]
+## Roads that came after the first version of the map; saved maps from before get them when
+## they are read, in place of any of LAID_BEFORE (version 4 moved the airport and its bridge).
 const NEW_ROADS := [
-	["Cầu Nhật Tân", 1, [150, -430, 166, -436]],
-	["Võ Nguyên Giáp", 1, [505, -500, 521, -498, 560, -480, 640, -474, 740, -474, 740, -456]],
+	["Cầu Nhật Tân", 1, [-50, -484.6, -48.3, -501.5]],
+	["Võ Nguyên Giáp", 1, [-23.5, -749, -12, -768, 165, -767, 212, -776, 239, -776, 290, -769, 352, -756, 414, -739, 453, -717, 486, -699, 662, -604, 710, -566, 732, -539, 738, -515, 740, -474, 740, -456]],
 	["Đê Sông Đuống", 1, [740, -364, 740, -346, 690, -341, 620, -344, 521, -338, 521, -290]],
+	["Quốc lộ 3", 1, [-12, -768, -8, -800, -2, -862]],
+	["Đường Vĩnh Ngọc", 0, [117, -767, 122, -792, 134, -847, 139, -862]],
+	["Đường Hải Bối", 0, [350, -757, 338, -777, 336, -800, 332, -862]],
+	["Đường Đông Hội", 0, [486, -699, 500, -656, 505, -617, 506, -593, 523.5, -560, 551, -527, 586, -500, 632, -484, 698, -471, 740, -474]],
+	["Ngõ Đông Ngàn", 0, [505, -616, 560, -587, 593.5, -578, 644, -565, 663.5, -539, 696, -500, 698, -471]],
+	["Ngõ Xuân Trạch", 0, [593.5, -578, 593.5, -562, 586, -547, 603, -535, 603, -521, 644, -510, 635, -484]],
+	["Ngách Giếng Làng", 0, [560, -587, 568, -614]],
+	["Ngách Bờ Ao", 0, [663.5, -539, 680, -547]],
 ]
-const VERSION := 2
+## And with version 5: the villages further down the river, and the bridge to them.
+const SOUTH_ROADS := [
+	["Cầu Thanh Trì", 1, [256, 556, 274, 557]],
+	["Cầu Thanh Trì", 1, [543, 557, 560, 557]],
+	["Đường Đông Dư", 1, [521, 322, 527, 380, 531, 450, 545, 510, 560, 557, 575, 610, 600, 690, 612, 735]],
+	["Đường Đa Tốn", 1, [560, 557, 640, 565, 710, 555, 772, 560]],
+	["Đường Đồng Nam", 0, [716, 250, 748, 330, 770, 420, 778, 510, 772, 560, 768, 600, 735, 680, 680, 725, 612, 735]],
+	["Ngõ Cự Khối", 0, [527, 380, 552, 374, 578, 390, 604, 380, 632, 396, 660, 388, 700, 400, 734, 386, 762, 392]],
+	["Ngõ Cây Đa", 0, [578, 390, 586, 420, 572, 446, 590, 470, 584, 500, 604, 528, 600, 561]],
+	["Ngõ Thổ Khối", 0, [531, 450, 552, 454, 572, 446]],
+	["Ngõ Vườn Ổi", 0, [660, 388, 652, 418, 668, 446, 650, 474, 664, 504, 648, 532, 652, 563.3]],
+	["Ngõ Ao Làng", 0, [590, 470, 620, 462, 650, 474]],
+	["Xóm Chuối", 0, [632, 396, 640, 360, 624, 335, 650, 300]],
+	["Đường Vườn Dâu", 0, [668, 446, 704, 456, 738, 446, 773, 455]],
+	["Ngách Vườn Nhãn", 0, [586, 420, 614, 427]],
+	["Ngõ Kim Lan", 0, [575, 610, 602, 604, 628, 620, 654, 608, 684, 622, 718, 612, 760.6, 618]],
+	["Ngõ Lò Bát", 0, [628, 620, 634, 648, 618, 670, 632, 694, 650, 729.4]],
+	["Ngõ Văn Đức", 0, [587.5, 650, 604, 660, 618, 670]],
+	["Ngõ Bến Đò", 0, [684, 622, 676, 650, 690, 676, 680, 725]],
+	["Ngõ Rặng Tre", 0, [654, 608, 666, 586, 674, 560.1]],
+]
+const SOUTH_PLACES := {
+	"garages": [{"id": "g7", "name": "Sửa Xe Đa Tốn", "at": [715, 573]}],
+	"fuels": [{"id": "f11", "name": "Xăng Đông Dư", "at": [560, 497]}],
+}
+const LAID_BEFORE := ["Cầu Nhật Tân", "Võ Nguyên Giáp", "Đê Sông Đuống"]
+## What gave way when the railway moved behind the station (version 3), as [before, after].
+## Saved maps get the same when they are read, unless somebody had moved the thing.
+const MOVED_ROADS := {
+	"Phố Đường Tàu": [[-106,560, -106,322, -106,155, -105,-24], [-150,559.5, -150,384, -154,321.4, -167,290, -167,248, -158,205, -158,60, -152,30, -131.2,0, -110,-27.5]],
+	"Ngách Văn Chương": [[-206,130, -165,138, -134,134], [-206,130, -174,138, -134,134]],
+	"Ngõ Thổ Quan": [[-172,186, -182,215, -165,240, -172,275, -160,321], [-172,186, -182,215, -176,240, -181,275, -181,321]],
+	"Ngách Cầu Mới": [[-172,275, -222,290], [-181,275, -222,290]],
+	"Ngõ Lệnh Cư": [[-165,240, -128,240], [-176,240, -128,240]],
+	"Hẻm 65 Đông Tác": [[-175,451, -154,451, -151,465, -165,469, -164,482, -151,479, -150.3,498.9], [-175,451, -164,451, -162,465, -169,470, -168.5,482, -161.5,480, -161,499.3]],
+	"Ngõ 35 Khâm Thiên": [[-154,184, -157,166, -172,171, -180,166], [-170,185.1, -172,166, -180,171, -185,165]],
+}
+const MOVED_POIS := {"ga": [[-160, 70], [-106, 70]], "f2": [[-152, 110], [-108, 112]], "f7": [[-150, 520], [-103, 520]]}
+const VERSION := 5
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
-const BANK := [262,-366, 292,-346, 326,-326, 342,-296, 344,-254, 343,-216, 338,-180, 338,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 338,201, 339,250, 338,322, 336,360, 340,400, 336,440, 333,472, 326,504, 308,536, 268,560]
+const BANK := [262,-366, 292,-346, 326,-326, 342,-296, 344,-254, 343,-216, 338,-180, 338,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 338,201, 339,250, 338,322, 336,360, 340,400, 336,440, 333,472, 326,504, 318,536, 304,562, 288,578]
 ## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses].
 const FLYOVERS := [
 	["Trường Chinh|Cầu vượt Ngã Tư Sở", -330, 556],
@@ -478,10 +526,14 @@ static func dyke(z: float) -> float:
 			return lerpf(DYKE[i], DYKE[i + 2], (z - DYKE[i + 1]) / (DYKE[i + 3] - DYKE[i + 1]))
 	return DYKE[0]
 
+## Across the Red River: the villages to the east, the airport and its road to the north.
+static func across(p: Vector2) -> bool:
+	return p.x > 430.0 or p.y < -660.0
+
 static func district_of(p: Vector2) -> int:
-	if p.x > 430.0:
+	if across(p):
 		return 8
-	if p.x > 246.0 and p.y > -366.0 and p.y < 560.0 and p.x > dyke(p.y) + 12.0:
+	if p.x > 246.0 and p.y > -366.0 and p.y < 572.0 and p.x > dyke(p.y) + 12.0:
 		return 7
 	if p.x > -528.0 and p.x < -120.0 and p.y > -234.0 and p.y < -84.0:
 		return 3
@@ -574,8 +626,8 @@ static func built_in() -> Dictionary:
 	var things := []
 	for b in BASE_BUILDINGS:
 		things.append({"kind": b[0], "at": [b[1], b[2]], "turn": b[3], "scale": b[4]})
-	return {"version": VERSION, "cleared": [], "lands": [], "roads": (BASE_ROADS + NEW_ROADS).duplicate(true), "lakes": BASE_LAKES.duplicate(true), "basins": BASE_BASINS.duplicate(true), "buildings": things,
-		"warehouses": BASE_WAREHOUSES.duplicate(true), "garages": BASE_GARAGES.duplicate(true), "fuels": BASE_FUELS.duplicate(true)}
+	return {"version": VERSION, "cleared": [], "lands": [], "roads": (BASE_ROADS + NEW_ROADS + SOUTH_ROADS).duplicate(true), "lakes": BASE_LAKES.duplicate(true), "basins": BASE_BASINS.duplicate(true), "buildings": things,
+		"warehouses": BASE_WAREHOUSES.duplicate(true), "garages": (BASE_GARAGES + SOUTH_PLACES.garages).duplicate(true), "fuels": (BASE_FUELS + SOUTH_PLACES.fuels).duplicate(true)}
 
 static func current() -> Dictionary:
 	return {"version": VERSION, "cleared": CLEARED.duplicate(true), "lands": LANDS.duplicate(true), "roads": ROADS.duplicate(true), "lakes": LAKES.duplicate(true), "basins": BASINS.duplicate(true), "buildings": BUILDINGS.duplicate(true),
@@ -602,12 +654,32 @@ static func read(path: String) -> Dictionary:
 		for k in ["roads", "lakes", "basins", "buildings", "warehouses", "garages", "fuels"]:
 			whole = whole and m.get(k) is Array
 		if whole and m.roads.size() > 0 and m.warehouses.any(func(w): return w.id == "ga"):
-			if m.get("version", 1) < 2:
+			if m.get("version", 1) < 4:
+				m.roads = m.roads.filter(func(r): return not r[0] in LAID_BEFORE)
 				m.roads.append_array(NEW_ROADS.duplicate(true))
-				m.version = VERSION
+			if m.get("version", 1) < 5:
+				m.roads.append_array(SOUTH_ROADS.duplicate(true))
+				for k in SOUTH_PLACES:
+					m[k].append_array(SOUTH_PLACES[k].duplicate(true))
+			if m.get("version", 1) < 3:
+				_move_railway(m)
+			m.version = VERSION
 			return m
 	push_warning("%s is not a usable map" % path)
 	return {}
+
+static func _move_railway(m: Dictionary) -> void:
+	for r in m.roads:
+		var q: Array = MOVED_ROADS.get(r[0], [])
+		if not q.is_empty() and (r[0].ends_with("Đường Tàu") or _same(r[2], q[0])):
+			r[2] = q[1].duplicate()
+	for k in ["warehouses", "garages", "fuels"]:
+		for p in m[k]:
+			if MOVED_POIS.has(p.id) and _same(p.at, MOVED_POIS[p.id][0]):
+				p.at = MOVED_POIS[p.id][1].duplicate()
+
+static func _same(a: Array, b: Array) -> bool:
+	return a.size() == b.size() and range(a.size()).all(func(i): return absf(a[i] - b[i]) < 0.5)
 
 ## Writes the map, one item per line so that changes are easy to follow. Keeps the last version as .bak.
 static func write(m: Dictionary, path := file) -> bool:
@@ -629,15 +701,135 @@ static func write(m: Dictionary, path := file) -> bool:
 	f.close()
 	return true
 
+## Where a street of this half width gets wet, or INF.
+static func _wet(shore: PackedVector2Array, a: Vector2, b: Vector2, half: float) -> Vector2:
+	if Geometry2D.is_point_in_polygon(a, shore):
+		return a
+	for i in shore.size():
+		var q := Geometry2D.get_closest_points_between_segments(a, b, shore[i], shore[(i + 1) % shore.size()])
+		if q[0].distance_to(q[1]) < half:
+			return q[1]
+	return Vector2.INF
+
+# A lake is [x, y, half width, half length, willows], an oval; a sixth item holds the
+# corners of one that was reshaped, as x, y pairs in halves of its width and length.
+
+## The corners to pull at: those of a reshaped lake, or eight round an oval.
+static func lake_corners(l: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var c := Vector2(l[0], l[1])
+	var r := Vector2(l[2], l[3])
+	if l.size() > 5:
+		for i in range(0, l[5].size(), 2):
+			out.append(c + Vector2(l[5][i], l[5][i + 1]) * r)
+	else:
+		for i in 8:
+			out.append(c + Vector2.from_angle(TAU * i / 8.0) * r)
+	return out
+
+static func reshape_lake(l: Array, p: PackedVector2Array) -> void:
+	var box := Lands.bounds(p)
+	var c := box.get_center()
+	var r := (box.size * 0.5).max(Vector2(2, 2))
+	l.resize(6)
+	l[0] = snappedf(c.x, 0.01)
+	l[1] = snappedf(c.y, 0.01)
+	l[2] = snappedf(r.x, 0.01)
+	l[3] = snappedf(r.y, 0.01)
+	l[5] = []
+	for q in p:
+		l[5].append(snappedf((q.x - l[0]) / l[2], 0.0001))
+		l[5].append(snappedf((q.y - l[1]) / l[3], 0.0001))
+
+## The shore, rounded between the corners, clockwise on the map; `grow` metres further out.
+static func lake_shape(l: Array, grow := 0.0, n := 40) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if l.size() < 6:
+		for i in n:
+			out.append(Vector2(l[0], l[1]) + Vector2.from_angle(TAU * i / n) * Vector2(l[2] + grow, l[3] + grow))
+		return out
+	var p := lake_corners(l)
+	var k := p.size()
+	for i in k:
+		for j in 6:
+			out.append(p[i].cubic_interpolate(p[(i + 1) % k], p[(i + k - 1) % k], p[(i + 2) % k], j / 6.0))
+	if Geometry2D.is_polygon_clockwise(out):
+		out.reverse()
+	if grow > 0.0:
+		var best := out
+		for q in Geometry2D.offset_polygon(out, grow, Geometry2D.JOIN_ROUND):
+			if not Geometry2D.is_polygon_clockwise(q) and FarBank.area(q) > FarBank.area(best):
+				best = q
+		return best
+	return out
+
+static func in_lake(l: Array, p: Vector2, grow := 0.0) -> bool:
+	if l.size() < 6 or grow == 0.0 and absf(p.x - l[0]) > l[2] * 1.3:
+		return ((p - Vector2(l[0], l[1])) / Vector2(l[2] + grow, l[3] + grow)).length() < 1.0
+	if absf(p.x - l[0]) > l[2] * 1.3 + grow or absf(p.y - l[1]) > l[3] * 1.3 + grow:
+		return false
+	var s := lake_shape(l)
+	if Geometry2D.is_point_in_polygon(p, s):
+		return true
+	return grow > 0.0 and range(s.size()).any(func(i): return Geometry2D.get_closest_point_to_segment(p, s[i], s[(i + 1) % s.size()]).distance_to(p) < grow)
+
+## A way round the water. at(angle) gives [the spot on the shore, straight out from it].
+class Shore:
+	var c: Vector2
+	var r: Vector2
+	var pts := PackedVector2Array()     ## empty for an oval
+	var outs := PackedVector2Array()
+	var far := PackedFloat32Array()     ## metres walked at each point
+	var total := 0.0
+	func _init(centre: Vector2, radii: Vector2, shape := PackedVector2Array()) -> void:
+		c = centre
+		r = radii
+		pts = shape
+		for i in pts.size():
+			far.append(total)
+			total += pts[i].distance_to(pts[(i + 1) % pts.size()])
+			outs.append((pts[(i + 1) % pts.size()] - pts[i - 1 if i > 0 else pts.size() - 1]).normalized().orthogonal())
+	func at(a: float) -> Array:
+		if pts.is_empty():
+			var u := Vector2.from_angle(a)
+			return [c + u * r, (u * Vector2(r.y, r.x)).normalized()]
+		var d := fposmod(a / TAU, 1.0) * total
+		var i := clampi(far.bsearch(d, false) - 1, 0, pts.size() - 1)
+		var j := (i + 1) % pts.size()
+		var t := (d - far[i]) / maxf(0.01, pts[i].distance_to(pts[j]))
+		return [pts[i].lerp(pts[j], t), outs[i].lerp(outs[j], t).normalized()]
+	## The shore's own points, moved `out` metres away from the water.
+	func rim(out: float) -> PackedVector2Array:
+		var ring := PackedVector2Array()
+		if pts.is_empty():
+			var n := 72 if length() < 300.0 else 144
+			for i in n:
+				var u := at(TAU * i / n)
+				ring.append(u[0] + u[1] * out)
+			return ring
+		for i in pts.size():
+			var on := (pts[(i + 1) % pts.size()] - pts[i]).normalized()
+			ring.append(pts[i] + outs[i] * out / clampf(outs[i].dot(on.orthogonal()), 0.6, 1.0))
+		return ring
+	## Metres of shore for each radian at this spot.
+	func pace(a: float) -> float:
+		return total / TAU if not pts.is_empty() else (Vector2(-sin(a), cos(a)) * r).length()
+	func length() -> float:
+		return total if not pts.is_empty() else PI * (r.x + r.y)
+
+static func shore_of(l: Array) -> Shore:
+	return Shore.new(Vector2(l[0], l[1]), Vector2(l[2], l[3]), lake_shape(l) if l.size() > 5 else PackedVector2Array())
+
 ## What does not fit, as [list, index, text, where]. The game leaves these out rather than break.
 static func problems(g: RoadGraph) -> Array:
 	var out := []
 	var tar := CollisionGrid.new() # the carriageways and the railway
 	for e in g.edges:
 		tar.add((e.pa + e.pb) * 0.5, e.dir, Vector2(e.length * 0.5, e.half - 0.6), e.id)
-	for i in Train.LINE.size() - 1:
-		var d := Train.LINE[i + 1] - Train.LINE[i]
-		tar.add((Train.LINE[i] + Train.LINE[i + 1]) * 0.5, d.normalized(), Vector2(d.length() * 0.5, 2.2), -1)
+	for line: PackedVector2Array in [Train.LINE, Train.branch()]:
+		for i in line.size() - 1:
+			var d := line[i + 1] - line[i]
+			tar.add((line[i] + line[i + 1]) * 0.5, d.normalized(), Vector2(d.length() * 0.5, 2.2 if line == Train.LINE else 3.6), -1)
 	for x in g.islands:
 		out.append(["roads", x[0], "%s is not joined to the rest" % ROADS[x[0]][0], x[1]])
 	for i in BUILDINGS.size():
@@ -655,6 +847,17 @@ static func problems(g: RoadGraph) -> Array:
 	for i in LAKES.size():
 		var l: Array = LAKES[i]
 		var c := Vector2(l[0], l[1])
+		if l.size() > 5:
+			var shore := lake_shape(l)
+			if not Lands.sound(shore):
+				out.append(["lakes", i, "The lake's shore crosses itself", c])
+				continue
+			for e in g.edges:
+				var p := _wet(shore, e.pa, e.pb, e.half + 0.4)
+				if p.is_finite():
+					out.append(["lakes", i, "%s runs into the water" % e.name, p])
+					break
+			continue
 		var r := Vector2(l[2], l[3])
 		for e in g.edges:
 			var swell := r + Vector2.ONE * (e.half + 0.4)

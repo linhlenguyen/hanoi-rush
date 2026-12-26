@@ -24,6 +24,7 @@ class Group:
 	var cast: Array[Actor] = []
 
 class Runner:
+	var way: CityData.Shore
 	var c: Vector2
 	var r: Vector2
 	var a: float
@@ -71,6 +72,7 @@ func setup(city: CityBuilder) -> void:
 			var w := Runner.new()
 			w.c = l[0]
 			w.r = l[1]
+			w.way = l[3]
 			w.a = rng.randf() * TAU
 			var kind := rng.randf()
 			w.look = 5 if kind < 0.3 else (0 if kind < 0.72 else (1 if kind < 0.9 else 2))
@@ -152,6 +154,13 @@ func step(dt: float) -> void:
 	for w in runners:
 		if asleep:
 			break
+		if not w.way.pts.is_empty():
+			w.a += w.speed * dt / w.way.pace(w.a)
+			var on: Array = w.way.at(w.a)
+			var spot: Vector2 = on[0] + on[1] * w.lane
+			if spot.distance_squared_to(player_pos) < SIGHT * SIGHT:
+				_run(w, spot, -(on[1] as Vector2).orthogonal() * signf(w.speed))
+			continue
 		var ring := w.r + Vector2.ONE * w.lane
 		w.a += w.speed * dt / maxf(4.0, (Vector2(-sin(w.a), cos(w.a)) * ring).length())
 		var u := Vector2(cos(w.a), sin(w.a))
@@ -159,8 +168,7 @@ func step(dt: float) -> void:
 		if p.distance_squared_to(player_pos) > SIGHT * SIGHT:
 			continue
 		var d := (Vector2(-u.y, u.x) * ring).normalized() * signf(w.speed)
-		var bob := absf(sin(_time * absf(w.speed) * 3.2 + w.cloth * 9.0)) * (0.0 if w.look == 5 else 0.05 if w.look > 0 else 0.13)
-		_draw(w.look, _aside(p), bob, Basis(Vector3.UP, atan2(-d.x, -d.y)), w.paint if w.look == 5 else Color(0, 0, 0, w.cloth))
+		_run(w, p, d)
 	for g in groups:
 		if asleep and g.kind != "pumps" or g.at.distance_squared_to(player_pos) > SIGHT * SIGHT:
 			continue
@@ -170,6 +178,10 @@ func step(dt: float) -> void:
 			_act(g, a, turn, side)
 	for i in LOOKS.size():
 		_mm[i].visible_instance_count = _n[i]
+
+func _run(w: Runner, p: Vector2, d: Vector2) -> void:
+	var bob := absf(sin(_time * absf(w.speed) * 3.2 + w.cloth * 9.0)) * (0.0 if w.look == 5 else 0.05 if w.look > 0 else 0.13)
+	_draw(w.look, _aside(p), bob, Basis(Vector3.UP, atan2(-d.x, -d.y)), w.paint if w.look == 5 else Color(0, 0, 0, w.cloth))
 
 func _act(g: Group, a: Actor, turn: float, side: Vector2) -> void:
 	var t := _time

@@ -30,6 +30,7 @@ var planner := Planner.new()
 var shop := Shop.new()
 var homes := HomesScreen.new()
 var menus := Menus.new()
+var pad := TouchPad.new()
 var editor := MapEditor.new()
 var rain := CPUParticles3D.new()
 
@@ -54,7 +55,6 @@ var _fuel_warned := false
 var _leaves := CPUParticles3D.new()
 var _open := 0.0                   ## how far the see-through circle has opened
 var _open_hold := 0.0
-var circle := 0              ## the see-through circle: 0 opens gradually, 1 at once, 2 never, 3 is always open
 var pixels := 1              ## 3D detail: 0 chunky (320x180), 1 fine (640x360), 2 sharp (window resolution)
 var iso := true               ## isometric view instead of the chase camera
 var by_hand := false          ## the isometric view stays as you turn it, instead of following the bike
@@ -66,6 +66,8 @@ var _iso_yaw := PI / 4         ## which way the isometric camera lies from the b
 var _swing := 0.0             ## how far Q and E have swung the camera round the bike
 var _swing_rest := 0.0        ## seconds since they were let go
 var _bubble_at := Vector2.INF ## the see-through circle, following the bike smoothly
+var _reach := 0.0             ## metres beyond the rider that the circle cuts, to show the road ahead
+var _reach_hold := 0.0
 var _iso_focus := Vector2.INF
 var _back := 0.0               ## how far behind the bike the street camera is
 var _room := 1.0               ## the share of the distance asked for that walls leave it
@@ -142,10 +144,13 @@ func _ready() -> void:
 	_make_markers()
 	hud.game = self
 	planner.game = self
+	pad.game = self
 	editor.city = city
 	editor.game = self
 	_built = hash(CityData.current())
-	for s in [hud, planner, shop, homes, menus, editor]:
+	if Touch.phone():
+		RenderingServer.directional_shadow_atlas_set_size(1024, true)
+	for s in [hud, pad, planner, shop, homes, menus, editor]:
 		add_child(s)
 		s.hide()
 	planner.closed.connect(_planner_closed)
@@ -179,6 +184,10 @@ func _fit_view() -> void:
 	var win := Vector2(get_window().size)
 	var zoom := maxf(1.0, floorf(minf(win.x / 640.0, win.y / 360.0)))
 	var k: float = [0.5, 1.0, zoom][pixels]
+	if state == RIDE and Touch.on() and win.x < win.y: # turned upright: wait until it is back on its side
+		state = PAUSE
+		_show_only(menus)
+		menus.open("pause")
 	view.size = (base * k).ceil()
 	view.scale = Vector2.ONE / k
 
@@ -697,9 +706,6 @@ func _menu(what: String) -> void:
 			pixels = (pixels + 1) % 3
 			_fit_view()
 			_save_settings()
-		"circle":
-			circle = [1, 3, 0, 2][circle]
-			_save_settings()
 		"view":
 			_switch_view()
 		"mute":
@@ -708,6 +714,9 @@ func _menu(what: String) -> void:
 		"radio":
 			Sfx.play("click")
 			Sfx.radio.next_station()
+			_save_settings()
+		"touch":
+			Touch.mode = (Touch.mode + 1) % Touch.MODES.size()
 			_save_settings()
 		"radio_level":
 			Sfx.radio.set_level(Sfx.radio.level + 1)
@@ -738,14 +747,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			zoom[k] = clampf(zoom[k] * (1.12 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 1.0 / 1.12), ZOOM_MIN[k], ZOOM_MAX[k])
 		_zoom_dirty = 0.6
 	elif e is InputEventMouseButton and e.pressed and state == RIDE and e.button_index == MOUSE_BUTTON_LEFT:
-		if hud.fold_tab().grow(3).has_point(e.position):
-			_fold_phone(hud.raised())
-		elif fares.request != null and hud.take_button.has_point(e.position):
-			fares.accept()
-		elif fares.request != null and hud.skip_button.has_point(e.position):
-			fares.decline()
-		else:
-			hud.tap_map(e.position)
+		tap(e.position)
 	elif state == RIDE and e.is_action_pressed("accept"):
 		fares.accept()
 	elif state == RIDE and e.is_action_pressed("decline"):
@@ -793,7 +795,42 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif homes.visible:
 			homes.close()
 
+## A click, or a finger, on the riding display.
+func tap(p: Vector2) -> void:
+	var near := 9.0 if Touch.on() else 0.0 # fingers are blunt
+	if hud.fold_tab().grow(3 + near).has_point(p):
+		_fold_phone(hud.raised())
+	elif fares.request != null and hud.raised() and hud.take_button.grow_individual(near, near, 2, near).has_point(p):
+		fares.accept()
+	elif fares.request != null and hud.raised() and hud.skip_button.grow_individual(2, near, near, near).has_point(p):
+		fares.decline()
+	elif Touch.on() and hud.prompt_button.grow(near).has_point(p):
+		use()
+	else:
+		hud.tap_map(p)
+
+## Two fingers spread by `ratio`: the phone's map zooms if they are on it, else the view.
+func pinch(p: Vector2, ratio: float) -> void:
+	if hud.raised() and hud._mini.get_rect().has_point(p):
+		hud._mini.zoom = clampf(hud._mini.zoom * ratio, Hud.Minimap.FAR, Hud.Minimap.NEAR)
+	else:
+		var k := 1 if _iso_on else 0
+		zoom[k] = clampf(zoom[k] / ratio, ZOOM_MIN[k], ZOOM_MAX[k])
+	_zoom_dirty = 0.6
+
+## A finger drawn over the road by so many pixels turns the camera.
+func swing(by: float) -> void:
+	if by_hand and iso:
+		_turned -= by * 0.01
+	else:
+		_swing = wrapf(_swing - by * 0.01, -PI, PI)
+		_swing_rest = 0.0
+
 func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		Touch.seen = true
+	elif e is InputEventKey and e.pressed and Touch.seen:
+		Touch.seen = false
 	# Tab must not wander off into GUI focus handling
 	if e.is_action_pressed("plan"):
 		_unhandled_input(e)
@@ -1166,20 +1203,35 @@ func _apply_view() -> void:
 
 const TURN := 1.7               ## radians a second while Q or E is held
 
-## Whether a wall, roof, tree or flyover stands between the isometric camera and the rider.
+const AHEAD := 3.8              ## metres in front of the rider, about two bike lengths, that should be in view too
+
+## Whether something stands between the isometric camera and the rider, or the road just ahead.
 func rider_hidden() -> bool:
+	return _hidden_at(player.pos, player.height, player.deck) < INF or ahead_hidden() < INF
+
+## The second line of sight, from in front of the rider's chest: how far along it something is in
+## the way, or INF. It stops short of a wall the bike is facing.
+func ahead_hidden() -> float:
+	var f := player.forward()
+	var far := city.solid.ray(player.pos, player.pos + f * (AHEAD + 0.8), 1.2) * (AHEAD + 0.8) - 0.8
+	if far < 1.0:
+		return INF
+	var p := player.pos + f * far
+	var on := player.deck
+	if on < 0:
+		on = city.ramp_at(p) # about to ride up it: it is the road, not a roof
+	return _hidden_at(p, GS.graph.height(p, on), on)
+
+## How far towards the camera a wall, roof, tree or flyover hides someone at p, or INF if none does.
+func _hidden_at(at: Vector2, ground: float, deck: int) -> float:
 	var toward := Vector2(sin(_iso_yaw), cos(_iso_yaw))
-	if city.covered(player.pos, player.height, toward, tan(ISO_PITCH), player.deck):
-		return true
-	if city.behind_tree(player.pos, player.height + 1.0, Vector3(toward.x * cos(ISO_PITCH), sin(ISO_PITCH), toward.y * cos(ISO_PITCH))):
-		return true
 	var solid := city.solid
 	var d := 0.8
 	while d < 160.0:
-		var p := player.pos + toward * d
-		var y := player.height + 1.0 + d * tan(ISO_PITCH)
+		var p := at + toward * d
+		var y := ground + 1.0 + d * tan(ISO_PITCH)
 		if city.sight_at(p, y):
-			return true
+			return d
 		var pool = solid._cells.get(Vector2i(floori(p.x / CollisionGrid.CELL), floori(p.y / CollisionGrid.CELL)))
 		if pool != null:
 			for id in pool:
@@ -1189,9 +1241,13 @@ func rider_hidden() -> bool:
 				var q := p - solid.c[id]
 				var ax := solid.ax[id]
 				if absf(q.dot(ax)) < half.x + 0.4 and absf(q.dot(ax.orthogonal())) < half.y + 0.4 and city.top_of(id) > y:
-					return true
+					return d
 		d += 0.8
-	return false
+	if city.covered(at, ground, toward, tan(ISO_PITCH), deck):
+		return 0.0
+	if city.behind_tree(at, ground + 1.0, Vector3(toward.x * cos(ISO_PITCH), sin(ISO_PITCH), toward.y * cos(ISO_PITCH))):
+		return 0.0
+	return INF
 
 func _iso_camera(dt: float) -> void:
 	if by_hand:
@@ -1222,12 +1278,19 @@ func _iso_camera(dt: float) -> void:
 		_bubble_at = player.pos
 	_bubble_at = _bubble_at.lerp(player.pos, 1.0 - exp(-10.0 * dt))
 	RenderingServer.global_shader_parameter_set("iso_focus", Vector3(_bubble_at.x, player.height, _bubble_at.y))
-	_open_hold = 0.5 if circle == 3 or circle != 2 and rider_hidden() else _open_hold - dt # no blinking in the gaps between houses
+	# what hides only the road ahead may stand beyond the rider: then the circle cuts that much deeper
+	var deep := player.forward().dot(-Vector2(sin(_iso_yaw), cos(_iso_yaw))) * AHEAD
+	var ahead := ahead_hidden()
+	if ahead < deep:
+		_reach_hold = 0.5
+	else:
+		_reach_hold -= dt
+	_reach = move_toward(_reach, maxf(deep, 0.0) if _reach_hold > 0.0 else 0.0, dt * 12.0)
+	RenderingServer.global_shader_parameter_set("iso_reach", _reach)
+	var hidden := ahead < INF or _hidden_at(player.pos, player.height, player.deck) < INF
+	_open_hold = 0.5 if hidden else _open_hold - dt # no blinking in the gaps between houses
 	_open = move_toward(_open, 1.0 if _open_hold > 0.0 else 0.0, dt * (5.0 if _open_hold > 0.0 else 2.5))
-	if circle == 1:
-		_open = 1.0 if _open_hold > 0.0 else 0.0
 	RenderingServer.global_shader_parameter_set("iso_open", _open)
-	RenderingServer.global_shader_parameter_set("iso_snap", 1.0 if circle == 1 else 0.0)
 	var seen := Vector2(-player.forward().y, player.forward().x).dot(Vector2(sin(_iso_yaw), cos(_iso_yaw)))
 	if absf(seen) > 0.15:
 		player.near_side = -signf(seen)
@@ -1242,26 +1305,18 @@ func on_screen(p: Vector2, y: float) -> Vector2:
 	var q := cam.unproject_position(at) / Vector2(world.size)
 	return q if Rect2(0, 0, 1, 1).has_point(q) else Vector2.INF
 
-## Where the rider is on screen when they may be hidden and the circle is off, 0..1, or INF.
-func rider_mark() -> Vector2:
-	if not _iso_on or circle != 2:
-		return Vector2.INF
-	return cam.unproject_position(player.position + Vector3(0, 2.6, 0)) / Vector2(world.size)
-
 const SETTINGS := "user://settings.cfg"
 
 func _load_settings() -> void:
 	var f := ConfigFile.new()
 	if f.load(SETTINGS) == OK:
 		pixels = clampi(int(f.get_value("view", "pixels", pixels)), 0, 2)
+		Touch.mode = clampi(int(f.get_value("view", "touch", 0)), 0, 2)
 		var older := not f.has_section_key("view", "defaults") # from when the game began in a close chase view
 		if not older:
 			iso = bool(f.get_value("view", "isometric", iso))
 			by_hand = iso and bool(f.get_value("view", "by_hand", false))
 			_turned = float(f.get_value("view", "hand", _turned))
-		var was := 2 if int(f.get_value("view", "buildings", 0)) == 2 else 1 if bool(f.get_value("view", "instant", false)) else 0 # from when there were two settings
-		circle = clampi(int(f.get_value("view", "circle", was)), 0, 3)
-		menus.circle = circle
 		hud.folded = bool(f.get_value("view", "phone_down", false))
 		hud._mini.zoom = clampf(float(f.get_value("view", "zoom_phone", Hud.Minimap.ZOOM)), Hud.Minimap.FAR, Hud.Minimap.NEAR)
 		Sfx.radio.tune_to(int(f.get_value("radio", "station", 0)))
@@ -1274,16 +1329,15 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	menus.pixels = pixels
-	menus.circle = circle
 	menus.queue_redraw()
 	if GS.saving:
 		var f := ConfigFile.new()
 		f.set_value("view", "pixels", pixels)
+		f.set_value("view", "touch", Touch.mode)
 		f.set_value("view", "isometric", iso)
 		f.set_value("view", "by_hand", by_hand)
 		f.set_value("view", "hand", wrapf(_turned, -PI, PI))
 		f.set_value("view", "defaults", 2)
-		f.set_value("view", "circle", circle)
 		f.set_value("view", "phone_down", hud.folded)
 		f.set_value("view", "zoom_chase", zoom[0])
 		f.set_value("view", "zoom_iso", zoom[1])

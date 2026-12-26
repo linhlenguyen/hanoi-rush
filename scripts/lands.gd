@@ -4,14 +4,20 @@ class_name Lands
 ## houses on it make way. Buildings put down by hand stay.
 
 const KINDS := {
+	"rice_young": {"name": "Young rice", "color": Color("7fbb42")},
+	"rice_ripe": {"name": "Ripe rice", "color": Color("d3b34a")},
+	"paddy": {"name": "Flooded paddy", "color": Color("6f7a5c")},
+	"garden": {"name": "Vegetables", "color": Color("7c6040")},
 	"grass": {"name": "Grass", "color": Color("7f9f4c")},
 	"wood": {"name": "Woodland", "color": Color("55783c")},
 	"paved": {"name": "Paving", "color": Color("c3bbad")},
 	"sand": {"name": "Sand", "color": Color("dcc78f")},
 	"dirt": {"name": "Bare earth", "color": Color("9a7f58")},
-	"garden": {"name": "Vegetables", "color": Color("7c6040")},
-	"rice": {"name": "Rice field", "color": Color("8f9a45")},
+	"rice": {"name": "Rice, many fields", "color": Color("8f9a45")}, # painted in older maps: cut into fields by itself
 }
+const CROPS := ["rice_young", "rice_ripe", "paddy"] ## one field each, in the shape it was given
+const POINTS := 8                      ## corners of a field put down in the editor
+const SIZE := Vector2(48, 32)          ## and how big it starts out
 const RIM := 3.4                       ## promenade kept round a lake
 
 static func shape(land: Array) -> PackedVector2Array:
@@ -19,6 +25,14 @@ static func shape(land: Array) -> PackedVector2Array:
 	if Geometry2D.is_polygon_clockwise(p):
 		p.reverse()
 	return p
+
+## A new field: a rectangle with a corner more in the middle of every side.
+static func plot(at: Vector2, turn := 0.0) -> Array:
+	var line := []
+	for q: Vector2 in [Vector2(-1, -1), Vector2(0, -1), Vector2(1, -1), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1), Vector2(-1, 1), Vector2(-1, 0)]:
+		var p := at + (q * SIZE * 0.5).rotated(deg_to_rad(turn))
+		line.append_array([snappedf(p.x, 0.01), snappedf(p.y, 0.01)])
+	return line
 
 static func key(land: Array) -> String:
 	var s: String = "land " + land[0]
@@ -96,10 +110,7 @@ static func pieces(graph: RoadGraph, land: Array, later: Array) -> Array:
 				c.append(graph.nodes[n] + Vector2.from_angle(TAU * i / 12.0) * wide[n] * 1.03)
 			parts = _carve(parts, c)
 	for l in CityData.LAKES:
-		var c := PackedVector2Array()
-		for i in 40:
-			c.append(Vector2(l[0], l[1]) + Vector2.from_angle(TAU * i / 40.0) * Vector2(l[2] + RIM, l[3] + RIM))
-		parts = _carve(parts, c)
+		parts = _carve(parts, CityData.lake_shape(l, RIM))
 	for l in later:
 		parts = _carve(parts, shape(l))
 	return parts.filter(func(p): return p.size() > 2 and FarBank.area(p) > 1.0)
@@ -121,6 +132,14 @@ static func lay(b: CityBuilder, city: CityBuilder, at: int) -> void:
 	var k := MeshKit.new()
 	var wet := MeshKit.new()
 	for p in pieces(b.graph, land, CityData.LANDS.slice(at + 1)):
+		if land[0] in CROPS:
+			_cover(k, p, Color("7f9f4c"), 0.02)
+			if level(p) and FarBank.area(p) > 60.0:
+				for r in Geometry2D.offset_polygon(p, -0.42): # a bund all round
+					FarBank._paddy(b, k, wet, r, land[0])
+			else:
+				FarBank._grass(b, p)
+			continue
 		if land[0] == "rice":
 			_cover(k, p, Color("7f9f4c"), 0.02)
 			var fields := []
@@ -141,7 +160,7 @@ static func lay(b: CityBuilder, city: CityBuilder, at: int) -> void:
 			"wood": _scatter(b, p, keep, 5.2, 0.92)
 			"garden": _beds(b, p, keep)
 	FarBank._ground_mesh(b, k)
-	if land[0] == "rice":
+	if land[0] == "rice" or land[0] == "paddy":
 		b._water(wet.build(), Vector3.ZERO, Color("6f7a5c"), 1.0)
 
 static func _cover(k: MeshKit, p: PackedVector2Array, col: Color, y: float, tag := MeshKit.PLAIN) -> void:

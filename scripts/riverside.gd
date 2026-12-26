@@ -26,7 +26,7 @@ static func build(b: CityBuilder) -> void:
 	_gates(b)
 	_waterfront(b)
 
-## Piers stand on dry land here, and the old railway bridge comes ashore.
+## Piers stand on dry land here.
 static func _under_bridges(b: CityBuilder) -> void:
 	for e in b.graph.decks:
 		if not e.bridge or absf(e.dir.y) > 0.1:
@@ -41,22 +41,20 @@ static func _under_bridges(b: CityBuilder) -> void:
 		while room(b, e.at(s + 1.0)) < 2.9: # where it is too low to live
 			b._reserved.add(e.at(s + 1.0), e.dir, Vector2(1.0, e.half + 0.5))
 			s += 2.0
-	var steel := Color("6e5a4e")
-	b.landmark(Vector2(275.5, LONG_BIEN), 6.6, Vector3(19, 0.7, 7), Vector2.DOWN, steel)
-	b.landmark(Vector2(267.5, LONG_BIEN), 3.0, Vector3(3, 6.6, 7), Vector2.DOWN, Color("9b927f"))
-	for x: float in [267.5, 285.0, 323.0]:
-		b.solid.add(Vector2(x, LONG_BIEN), Vector2.RIGHT, Vector2(1.6, 3.6), 6.0)
-		b._reserved.add(Vector2(x, LONG_BIEN), Vector2.RIGHT, Vector2(1.8, 3.8))
 
 const LONG_BIEN := -232.0
 ## How high something at p may be before it touches a bridge.
 static func room(b: CityBuilder, p: Vector2, margin := 0.0) -> float:
 	if absf(p.y - LONG_BIEN) < 3.8 + margin and p.x > 266.0:
-		return 6.2 - Terrain.h(p)
+		return Train.TOP - Rails.THICK - Terrain.h(p)
 	for e in b.graph.decks:
 		if e.bridge and absf(e.dir.y) < 0.1 and absf(p.y - e.pa.y) < e.half + 0.5 + margin and p.x > e.pa.x - 2.0:
 			return e.lift(maxf(0.0, p.x - e.pa.x - margin)) - 1.3 - Terrain.h(p)
 	return 99.0
+
+## How wide the strip of grass by the water is.
+static func _green(z: float) -> float:
+	return 15.0 + sin(z * 0.045) * 3.0 + sin(z * 0.17) * 1.6
 
 static func _ground(b: CityBuilder) -> void:
 	var k := MeshKit.new()
@@ -66,18 +64,23 @@ static func _ground(b: CityBuilder) -> void:
 		var q := pts[i + 1]
 		var n := maxi(1, ceili((q.y - p.y) / 5.0))
 		for j in n:
-			for m in 14: # small steps down the foot of the dyke, then one stretch to the water
+			for m in 17: # small steps down the foot of the dyke, a stretch of earth, then grass to the water
 				var c := []
 				for u in [Vector2(j, m), Vector2(j, m + 1), Vector2(j + 1, m + 1), Vector2(j + 1, m)]:
 					var on := p.lerp(q, u.x / n)
 					var from := CityData.dyke(on.y) + 12.4
-					var at := Vector2(minf(from + u.y * 2.0, on.x) if u.y < 14 else on.x, on.y)
+					var inland: float = minf(from + minf(u.y, 13.0) * 2.0, on.x)
+					var at := Vector2(inland if u.y < 14 else maxf(inland, on.x - [_green(on.y) + 2.5, _green(on.y), _green(on.y) * 0.5, 0.0][int(u.y) - 14]), on.y)
 					c.append(b.v3(at, 0.008 + Terrain.h(at)))
-				k.quad(c[0], c[1], c[2], c[3], Vector3.UP, Color("8d7a5c"))
+				var left: float = p.lerp(q, (j + 0.5) / n).x - (c[0].x + c[1].x) * 0.5
+				var col := Color("8d7a5c")
+				if left < _green(p.lerp(q, (j + 0.5) / n).y) + 2.6:
+					col = Color("80814f") if left > _green(p.lerp(q, (j + 0.5) / n).y) else Color("6f9143") if left > 5.0 else Color("64883f")
+				k.quad(c[0], c[1], c[2], c[3], Vector3.UP, col)
 		var out := (q - p).orthogonal().normalized()
 		if out.x < 0.0:
 			out = -out
-		k.quad(b.v3(p), b.v3(p + out * 5.0, -0.8), b.v3(q + out * 5.0, -0.8), b.v3(q), Vector3.UP, Color("6f5a40"))
+		k.quad(b.v3(p), b.v3(p + out * 5.0, -0.8), b.v3(q + out * 5.0, -0.8), b.v3(q), Vector3.UP, Color("5f7440"))
 		# a revetment of bamboo and sandbags, which also keeps bikes out of the river
 		var mid := (p + q) * 0.5
 		var dir := (q - p).normalized()
@@ -233,17 +236,55 @@ static func infill(b: CityBuilder) -> void:
 				half = Vector2(1.2, 1.2)
 				if b._reserved.overlaps(p, e.dir, half):
 					continue
-			if half.x > 1.5 and p.x < edge - 14.0 and rng.randf() < 0.7:
+			if half.x > 1.5 and p.x < edge - _green(p.y) - half.x and rng.randf() < 0.7:
 				shack(b, p, e.right, half.x * 2.0, half.y * 2.0)
 			else:
 				b._reserved.add(p, e.dir, half)
-				_yard(b, p, e.dir, half)
+				_yard(b, p, e.dir, half, p.x > edge - _green(p.y))
+	_verdure(b)
+
+## Reeds at the water, and trees, bamboo, bananas and long grass on the strip behind.
+static func _verdure(b: CityBuilder) -> void:
+	var rng := b.rng
+	var z := -362.0
+	while z < 570.0:
+		var x := shore(z)
+		z += 0.75
+		if CityData.district_of(Vector2(x - 3.0, z)) != DISTRICT:
+			continue
+		for i in 2: # on the slope and in the shallows
+			if rng.randf() < 0.72:
+				var out := rng.randf_range(0.6, 4.6)
+				_reed(b, Vector2(x + out, z + rng.randf_range(-0.4, 0.4)), -0.16 * out, 1.35)
+		for i in 2:
+			var p := Vector2(x - rng.randf_range(0.9, _green(z)), z + rng.randf())
+			var way := b.graph.edges[b.graph.locate(p).edge]
+			if Geometry2D.get_closest_point_to_segment(p, way.pa, way.pb).distance_to(p) < way.half + 0.9:
+				continue
+			var roll := rng.randf()
+			var tall := room(b, p, 3.5) > 20.0
+			if roll < 0.1 and tall and not b._reserved.overlaps(p, Vector2.RIGHT, Vector2(1.0, 1.0)):
+				b._reserved.add(p, Vector2.RIGHT, Vector2(1.0, 1.0))
+				b.solid.add(p, Vector2.RIGHT, Vector2(0.3, 0.3), 2.0)
+				if roll < 0.045:
+					b.plant(p, rng.randf_range(0.8, 1.2))
+				else:
+					b._b["bamboo" if roll < 0.075 else "papaya"].add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.75, 1.05)), b.v3(p)), Color.WHITE)
+			elif roll < 0.18 and room(b, p, 2.0) > 5.0 and not b._reserved.overlaps(p, Vector2.RIGHT, Vector2(0.7, 0.7)):
+				b._reserved.add(p, Vector2.RIGHT, Vector2(0.7, 0.7))
+				b.solid.add(p, Vector2.RIGHT, Vector2(0.25, 0.25), 2.0)
+				b._b.banana.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.25)), b.v3(p)), Color.WHITE)
+			elif roll < 0.75 and not b._reserved.overlaps(p, Vector2.RIGHT, Vector2(0.4, 0.4)):
+				_reed(b, p, 0.0, 0.62)
+
+static func _reed(b: CityBuilder, p: Vector2, y: float, size: float) -> void:
+	b._b.reeds.add(Transform3D(Basis(Vector3.UP, b.rng.randf() * TAU).scaled(Vector3.ONE * size * b.rng.randf_range(0.75, 1.25)), b.v3(p, y)), Color.WHITE)
 
 ## Open ground: vegetables and bananas by the water, salvage elsewhere.
-static func _yard(b: CityBuilder, p: Vector2, dir: Vector2, half: Vector2) -> void:
+static func _yard(b: CityBuilder, p: Vector2, dir: Vector2, half: Vector2, green := false) -> void:
 	var rng := b.rng
 	var side := dir.orthogonal()
-	var r := rng.randf()
+	var r := rng.randf() * (0.7 if green else 1.0) # no salvage by the water
 	if r < 0.45:
 		b.block(p, 0.04, Vector3(half.x * 2.0, 0.08, half.y * 2.0), side, Color("5d4a34"))
 		for i in 3:

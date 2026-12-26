@@ -32,6 +32,7 @@ func _init() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 func text(p: Vector2, s: String, col := TEXT, fs := 16) -> float:
+	s = Touch.words(s)
 	draw_string(font, p.floor() + Vector2(0, 11 * fs / 16), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 	return width(s, fs)
 
@@ -40,9 +41,11 @@ func shadow_text(p: Vector2, s: String, col := TEXT, fs := 16) -> void:
 	text(p, s, col, fs)
 
 func text_right(p: Vector2, s: String, col := TEXT, fs := 16) -> void:
+	s = Touch.words(s)
 	text(p - Vector2(width(s, fs), 0), s, col, fs)
 
 func text_mid(p: Vector2, s: String, col := TEXT, fs := 16, shade := false) -> void:
+	s = Touch.words(s)
 	var q := p - Vector2(floorf(width(s, fs) * 0.5), 0)
 	if shade:
 		shadow_text(q, s, col, fs)
@@ -116,8 +119,14 @@ func fresh() -> void: ## call first in _draw
 	hot.clear()
 	labels.clear()
 
+var _landed := Vector2.INF     ## where a finger went down
+var _slid := false            ## and it has moved since, so it is no tap
+var _fingers := {}
+
 func _gui_input(e: InputEvent) -> void:
-	if e is InputEventMouseMotion:
+	if Touch.on():
+		_finger(e)
+	elif e is InputEventMouseMotion:
 		mouse = e.position
 		queue_redraw()
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
@@ -125,7 +134,63 @@ func _gui_input(e: InputEvent) -> void:
 		click_at(e.position)
 		accept_event()
 
+## Fingers slide things about, so a tap counts when it is lifted, not when it lands.
+func _finger(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			_fingers[e.index] = e.position
+			_slid = _slid or _fingers.size() > 1
+		else:
+			_fingers.erase(e.index)
+	elif e is InputEventScreenDrag and _fingers.has(e.index):
+		if _fingers.size() == 2:
+			var other: Vector2 = _fingers.values().filter(func(q): return q != _fingers[e.index]).front() if _fingers.values()[0] != _fingers.values()[1] else e.position
+			_pinched((other + e.position) * 0.5, clampf(e.position.distance_to(other) / maxf(8.0, _fingers[e.index].distance_to(other)), 0.5, 2.0))
+		_fingers[e.index] = e.position
+	elif e is InputEventMouseMotion:
+		mouse = e.position
+		if _landed.is_finite():
+			_slid = _slid or e.position.distance_to(_landed) > 8.0
+			if _slid and _fingers.size() < 2:
+				_pull(e.position, e.relative)
+		queue_redraw()
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		accept_event()
+		mouse = e.position
+		queue_redraw()
+		if e.pressed:
+			_landed = e.position
+			_slid = _fingers.size() > 1
+			return
+		var tapped := _landed.is_finite() and not _slid
+		_landed = Vector2.INF
+		if not tapped:
+			_lifted(e.position)
+			return
+		for i in 2: # what lies under a finger is only known once it has been drawn
+			await get_tree().process_frame
+		if is_visible_in_tree():
+			click_at(e.position)
+
+func _pull(_p: Vector2, _by: Vector2) -> void: ## a finger moving over the screen
+	pass
+
+func _lifted(_p: Vector2) -> void: ## the end of that
+	pass
+
+func _pinched(_p: Vector2, _ratio: float) -> void:
+	pass
+
 func click_at(p: Vector2) -> bool:
+	if Touch.on() and not hot.any(func(h): return h[0].has_point(p)): # fingers are blunt: the nearest will do
+		var least := 10.0
+		var best := p
+		for h in hot:
+			var q := p.clamp(h[0].position, h[0].end - Vector2.ONE)
+			if q.distance_to(p) < least:
+				least = q.distance_to(p)
+				best = q
+		p = best
 	for i in range(hot.size() - 1, -1, -1):
 		if hot[i][0].has_point(p):
 			Sfx.play("click")

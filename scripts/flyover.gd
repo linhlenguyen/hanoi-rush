@@ -75,7 +75,7 @@ static func build(b: CityBuilder, e: RoadGraph.Edge) -> void:
 		var at := 5.0 if end > 0.0 else e.length - 5.0
 		var p := e.at(at, (w + 0.15) * end)
 		b.block(p, 1.6, Vector3(0.1, 3.2, 0.1), e.dir, Color("9aa0a6"))
-		b._sign("#" + e.name, p - e.dir * 0.08 * end, 3.0, 2.6, 0.55, -e.dir * end)
+		b._plaque("#" + e.name, p, 3.0, 2.6, 0.55, e.dir)
 
 ## Steel T-pillars on planted islands, clear of the road that crosses below.
 static func _pillars(b: CityBuilder, e: RoadGraph.Edge) -> void:

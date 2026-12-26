@@ -8,15 +8,19 @@ const FLAT := 13.3                 ## the top reaches this far from the middle o
 const RUN := 24.0                  ## and slopes down over this much more
 const TAPER := 75.0                ## the two ends of the dyke come down over this length
 const CELL := 40.0
+const SHORE := 5.0                 ## round a lake it is flat for this far, path and all,
+const SHORE_END := 16.0            ## and the slope is itself again from here
 
 static var _line := []             ## [from, to, height at from, height at to]
 static var _cells := {}
+static var _shores := []           ## lakes at the foot of the slope: [the box round one, its outline]
 static var _pads := []             ## level yards cut into the slope: [centre, axis, half size, height]
 
 static func setup() -> void:
 	_line.clear()
 	_cells.clear()
 	_pads.clear()
+	_shores.clear()
 	var roads := []
 	for r in CityData.ROADS:
 		if r[0] in DYKES:
@@ -57,6 +61,11 @@ static func setup() -> void:
 				if not _cells.has(k):
 					_cells[k] = PackedInt32Array()
 				_cells[k].append(i)
+	for l in CityData.LAKES:
+		var shore := CityData.lake_shape(l, 0.0, 72)
+		var box := Lands.bounds(shore).grow(SHORE_END)
+		if near(box.position, maxf(box.size.x, box.size.y)):
+			_shores.append([box, shore])
 
 ## Metres above the flat city.
 static func h(p: Vector2) -> float:
@@ -68,6 +77,7 @@ static func h(p: Vector2) -> float:
 		if absf(d.dot(q[1])) < q[2].x and absf(d.dot(q[1].orthogonal())) < q[2].y:
 			return q[3]
 	var best := 0.0
+	var road := 0.0 # the top itself, which gives way to nothing
 	for i in pool:
 		var s: Array = _line[i]
 		var c := Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
@@ -75,7 +85,21 @@ static func h(p: Vector2) -> float:
 		if d < FLAT + RUN:
 			var up := lerpf(s[2], s[3], s[0].distance_to(c) / s[0].distance_to(s[1]))
 			best = maxf(best, up * (1.0 - smoothstep(FLAT, FLAT + RUN, d)))
+			road = maxf(road, up * (1.0 - smoothstep(FLAT, FLAT + 6.0, d)))
+	if best - road > 0.001:
+		for s in _shores:
+			if s[0].has_point(p):
+				best = maxf(road, best * smoothstep(SHORE, SHORE_END, _from_shore(s[1], p)))
 	return best
+
+## Metres from the water, 0 on it.
+static func _from_shore(shore: PackedVector2Array, p: Vector2) -> float:
+	if Geometry2D.is_point_in_polygon(p, shore):
+		return 0.0
+	var least := INF
+	for i in shore.size():
+		least = minf(least, Geometry2D.get_closest_point_to_segment(p, shore[i], shore[(i + 1) % shore.size()]).distance_squared_to(p))
+	return sqrt(least)
 
 static func pad(at: Vector2, axis: Vector2, half: Vector2, level: float) -> void:
 	_pads.append([at, axis, half, level])

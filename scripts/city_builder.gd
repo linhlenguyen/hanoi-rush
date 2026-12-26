@@ -192,6 +192,7 @@ func build(g: RoadGraph) -> void:
 	vapour.shader = load("res://shaders/steam.gdshader")
 	_b.steam = Batch.new(Models.steam(), vapour, 90.0, false)
 	_b.sampan = Batch.new(Models.get_mesh("sampan"), pm, 320.0)
+	_b.reeds = Batch.new(Models.get_mesh("reeds"), Models.leaf_material(), 130.0)
 	_b.banana = Batch.new(Models.get_mesh("banana"), Models.leaf_material(), 200.0)
 	_b.lantern = Batch.new(Models.get_mesh("lantern"), pm, 110.0, false)
 	var q := QuadMesh.new()
@@ -204,6 +205,8 @@ func build(g: RoadGraph) -> void:
 		_reserved.add((e.pa + e.pb) * 0.5, e.dir, Vector2(e.length * 0.5 + 0.5, e.half + RoadGraph.WALK[e.type] - 0.06))
 	for t in track_gaps():
 		_reserved.add((t.pa + t.pb) * 0.5, t.dir, Vector2(t.length * 0.5, 2.6))
+	_reserved.add(Train.river_gate(graph) - Vector2(0, 20), Vector2.RIGHT, Vector2(4.5, 20)) # under the railway bridge
+	Rails.reserve(self)
 	Airport.reserve(self)
 	_buildings()
 	_lots()
@@ -406,6 +409,14 @@ func covered(p: Vector2, y: float, toward: Vector2, rise: float, on := -1) -> bo
 			return true
 	return false
 
+## The flyover whose ramp is still near the ground at p, or -1.
+func ramp_at(p: Vector2) -> int:
+	for o in overhead:
+		if o.edge != null:
+			var s := (p - o.a).dot(o.dir)
+			if s > 0.0 and s < o.length and absf((p - o.a).dot(o.dir.orthogonal())) < o.half + 0.5 and o.edge.lift(s) < 1.5:
+				return o.edge.id
+	return -1
 
 func _claim(c: Vector2, front: Vector2, w: float, depth: float, tall: float) -> void:
 	Batch.owner = _houses.size()
@@ -549,13 +560,15 @@ func _roads() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
-## Stretches of the railway on land that no road follows, as loose edges.
+## Stretches of the railway on land that no road follows, as loose edges. The last
+## one crosses the dyke road to the foot of the bridge.
 func track_gaps() -> Array:
 	var out := []
-	for i in [0, 4]:
+	for q in [[Train.LINE[0], Train.LINE[1]], [Train.LINE[Train.FORK - 1], Train.LINE[Train.FORK]], [Train.LINE[-2], Train.river_gate(graph)]]:
 		var e := RoadGraph.Edge.new()
-		e.pa = Train.LINE[i]
-		e.pb = Train.LINE[i + 1]
+		e.pa = q[0]
+		e.pb = q[1]
+		e.steep = Terrain.h(e.pa) > 0.0
 		e.length = e.pa.distance_to(e.pb)
 		e.dir = (e.pb - e.pa) / e.length
 		e.right = Vector2(-e.dir.y, e.dir.x)
@@ -1402,17 +1415,15 @@ func activity(kind: String, p: Vector2, out: Vector2) -> void:
 	var size: Array = Landmarks.KINDS[kind].plots[0]
 	_busy.add(p, out.normalized().orthogonal(), Vector2(size[2], size[3]))
 
-func _promenade(c: Vector2, r: Vector2) -> void:
-	var ring := PI * (r.x + r.y)
-	loops.append([c, r, clampi(int(ring / 13.0), 5, 46)])
+func _promenade(way: CityData.Shore) -> void:
+	var ring := way.length()
+	loops.append([way.c, way.r, clampi(int(ring / 13.0), 5, 46), way])
 	var k := MeshKit.new()
-	var n := 48 if ring < 300.0 else 96
-	var inner := Vector2(1.0, 1.0)
-	var outer := Vector2(3.1, 3.1)
-	for i in n:
-		var u := Vector2.from_angle(TAU * i / n)
-		var v := Vector2.from_angle(TAU * (i + 1) / n)
-		k.quad(v3(c + u * (r + inner), 0.0095), v3(c + v * (r + inner), 0.0095), v3(c + v * (r + outer), 0.0095), v3(c + u * (r + outer), 0.0095), Vector3.UP, Color("b98a6a") if i % 2 else Color("ad8062"))
+	var near := way.rim(1.0)
+	var far := way.rim(3.1)
+	for i in near.size():
+		var j := (i + 1) % near.size()
+		k.quad(v3(near[i], 0.0095), v3(near[j], 0.0095), v3(far[j], 0.0095), v3(far[i], 0.0095), Vector3.UP, Color("b98a6a") if i / 2 % 2 else Color("ad8062"))
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.build()
 	var mat := ShaderMaterial.new()
@@ -1431,7 +1442,7 @@ func _draw_from(list: Array) -> String:
 
 ## True when a box by a lake is clear of roads, houses, trees, water and the railway.
 func _open_ground(p: Vector2, axis: Vector2, half: Vector2) -> bool:
-	if solid.overlaps(p, axis, half + Vector2(0.35, 0.35)) or _busy.overlaps(p, axis, half) or Train.near_track(p) < half.length() + 4.0:
+	if solid.overlaps(p, axis, half + Vector2(0.35, 0.35)) or _busy.overlaps(p, axis, half) or Train.near_any(p) < half.length() + 4.0:
 		return false
 	var side := axis.orthogonal()
 	for q: Vector2 in [p, p + axis * half.x + side * half.y, p + axis * half.x - side * half.y, p - axis * half.x + side * half.y, p - axis * half.x - side * half.y]:
@@ -1439,7 +1450,7 @@ func _open_ground(p: Vector2, axis: Vector2, half: Vector2) -> bool:
 			return false
 		for i in CityData.LAKES.size():
 			var l: Array = CityData.LAKES[i]
-			if not left_out.lakes.has(i) and ((q - Vector2(l[0], l[1])) / Vector2(l[2] + 2.9, l[3] + 2.9)).length() < 1.0:
+			if not left_out.lakes.has(i) and CityData.in_lake(l, q, 2.9):
 				return false
 	for l in pois:
 		if l.stop.distance_to(p) < 6.0:
@@ -1453,24 +1464,24 @@ func _lakeside() -> void:
 			continue
 		var l: Array = CityData.LAKES[i]
 		var c := Vector2(l[0], l[1])
-		var r := Vector2(l[2], l[3])
+		var way := CityData.shore_of(l)
 		_reseed("shore", c)
 		# the big groups first, while there is still room for them
 		for k in ["aerobics", "gym", "badminton", "tai_chi", "football"]:
 			var size: Array = Landmarks.KINDS[k].plots[0]
 			for t in 60:
-				var u := Vector2.from_angle(rng.randf() * TAU)
-				var n := (u * Vector2(r.y, r.x)).normalized()
-				var p: Vector2 = c + u * r + n * (3.5 + size[3])
+				var on := way.at(rng.randf() * TAU)
+				var n: Vector2 = on[1]
+				var p: Vector2 = on[0] + n * (3.5 + size[3])
 				if _open_ground(p, n.orthogonal(), Vector2(size[2], size[3])):
 					activity(k, p, -n)
 					_props(k, p, -n)
 					break
 		var a := 0.0
 		while a < TAU: # next to the path: company and something to drink
-			var u := Vector2.from_angle(a)
-			var n := (u * Vector2(r.y, r.x)).normalized() # straight out from the shore
-			var edge := c + u * r
+			var on := way.at(a)
+			var n: Vector2 = on[1]
+			var edge: Vector2 = on[0]
 			var roll := rng.randf()
 			var went := 2.6
 			if roll < 0.2:
@@ -1497,12 +1508,12 @@ func _lakeside() -> void:
 				put("angler", edge + n * 0.75, 0.0, Vector3.ONE, -n, Color(0, 0, 0, rng.randf()))
 			elif roll < 0.93:
 				_lake_tree(edge + n * rng.randf_range(3.9, 6.0))
-			a += went / maxf(5.0, (Vector2(-u.y, u.x) * r).length())
+			a += went / maxf(5.0, way.pace(a))
 		for row in 4: # and trees wherever there is room behind
-			var around := int(PI * (r.x + r.y) / 5.0)
+			var around := int(way.length() / 5.0)
 			for j in around:
-				var u := Vector2.from_angle(TAU * (j + rng.randf()) / around)
-				_lake_tree(c + u * r + (u * Vector2(r.y, r.x)).normalized() * (5.0 + row * 4.2 + rng.randf_range(-1.2, 1.2)))
+				var on := way.at(TAU * (j + rng.randf()) / around)
+				_lake_tree(on[0] + on[1] * (5.0 + row * 4.2 + rng.randf_range(-1.2, 1.2)))
 	for g in activities: # ones placed by hand or inside a park
 		if g.size() < 4:
 			_props(g[0], g[1], g[2])
@@ -1602,6 +1613,8 @@ func _off_road(p: Vector2, margin: float) -> bool:
 	return true
 
 func _blocked(e: RoadGraph.Edge, s: float, side: int) -> bool:
+	if Train.locate(e.at(s, e.half * side), 1)[0] > Train.fork() + 3.0 and Train.locate(e.at(s, e.half * side), 1)[1] < 5.5:
+		return true # under the viaduct
 	if not e.rail and (Train.near_track(e.at(s, e.half * side)) < 5.5 or Train.near_track(e.at(s + 3.0, e.half * side)) < 5.5):
 		return true
 	if not _off_road(e.at(s, (e.half + 1.3) * side), 0.9) or not _off_road(e.at(s + 3.0, (e.half + 1.3) * side), 0.9):
@@ -1664,6 +1677,12 @@ func _cable(a: Vector2, ya: float, b: Vector2, yb: float, sag: float) -> void:
 		_b.cube.add(Transform3D(bs.scaled_local(Vector3(0.06, 0.06, d.length())), (pts[i] + pts[i + 1]) * 0.5), Color(0.09, 0.09, 0.1, 0))
 	Batch.level = NAN
 
+## A sign on a post, lying along the street and readable from both sides.
+func _plaque(text: String, p: Vector2, y: float, w: float, h: float, along: Vector2) -> void:
+	for f in [1.0, -1.0]:
+		var out: Vector2 = along.orthogonal() * f
+		_sign(text, p + out * 0.06, y, w, h, out)
+
 func _street_signs() -> void:
 	for n in graph.nodes.size():
 		if not graph.blind(n) or Riverside.here(graph.edges[graph.node_edges[n][0]]) or FarBank.here(graph.edges[graph.node_edges[n][0]]):
@@ -1676,26 +1695,35 @@ func _street_signs() -> void:
 		var p: Vector2 = graph.nodes[way[0]] + into * (graph.node_trim[way[0]] + 1.2) + into.orthogonal() * -(e.half + 0.35)
 		if e.length < 14.0:
 			block(p, 1.4, Vector3(0.09, 2.8, 0.09), into, Color("9aa0a6"))
-		_sign("@NGÕ CỤT", p - into * 0.05, 2.15, 1.7, 0.5, -into)
+		_plaque("@NGÕ CỤT", p, 2.15, 1.7, 0.5, into)
 	for n in graph.nodes.size():
 		var done := {}
 		var meet: PackedInt32Array = graph.node_edges[n]
 		if meet.size() == 2 and graph.edges[meet[0]].name == graph.edges[meet[1]].name or graph.blind(n):
 			continue # just a bend, or the far end of a dead end
+		var lanes := 0
+		var streets := {}
+		for ei in meet:
+			if graph.edges[ei].type == CityData.ALLEY:
+				lanes += 1
+			else:
+				streets[graph.edges[ei].name] = true
+		var turning := lanes > 0 and streets.size() == 1 # an alley off a street: only the alley is named
 		for ei in meet:
 			var e := graph.edges[ei]
+			if turning and e.type != CityData.ALLEY:
+				continue
 			if done.has(e.name) or e.length < 14.0 or e.deck or graph.feet.has(n):
 				continue
 			done[e.name] = true
-			var s := graph.node_trim[n] + 1.2
+			var s := graph.node_trim[n] + 1.4
 			var lat := e.half + 0.35
 			if e.a != n:
 				s = e.length - s
 				lat = -lat
 			var p := e.at(s, lat)
 			block(p, 1.4, Vector3(0.09, 2.8, 0.09), e.dir, Color("9aa0a6"))
-			for f in [1.0, -1.0]:
-				_sign("#" + e.name, p + e.dir * 0.05 * f, 2.75, 2.5, 0.55, e.dir * f)
+			_plaque("#" + e.name, p, 2.75, 2.5, 0.55, e.dir)
 
 func _signals() -> void:
 	lamp_mm = MultiMesh.new()
@@ -1921,8 +1949,9 @@ func _buildings() -> void:
 			continue
 		var l: Array = CityData.LAKES[i]
 		_reseed("lake", Vector2(l[0], l[1]))
-		_pond(Vector2(l[0], l[1]), Vector2(l[2], l[3]), l[4], Color("3d6b4f") if l[2] < 60 else Color("4d7a78"))
-		_promenade(Vector2(l[0], l[1]), Vector2(l[2], l[3]))
+		var way := CityData.shore_of(l)
+		_pond(way.c, way.r, l[4], Color("3d6b4f") if l[2] < 60 else Color("4d7a78"), 0.0, way)
+		_promenade(way)
 	_river()
 	_gate()
 	_reseed("scenery")
@@ -2084,6 +2113,47 @@ func _draw_thing(id: int, on: bool) -> void:
 		for n in items[-1 - id].nodes:
 			n.visible = on
 
+var _mown := []                        ## rows of rice cut short for the editor: [multimesh, index, transform]
+
+## Takes the countryside's rice off some pieces of ground, and puts back what was taken before.
+func mow(grounds: Array) -> void:
+	_mown.reverse() # a row may have been cut twice
+	for o in _mown:
+		o[0].set_instance_transform(o[1], o[2])
+	_mown = []
+	if grounds.is_empty():
+		return
+	var drawn := {} # rows of land that is on the map already come and go with it
+	for o in _b.rice.placed:
+		drawn[[o[0], o[1]]] = true
+	for g: PackedVector2Array in grounds:
+		var box := Lands.bounds(g).grow(FarBank.ROW_PIECE)
+		for node: MultiMeshInstance3D in _b.rice.nodes:
+			var o := Vector2(node.position.x, node.position.z)
+			if not box.intersects(Rect2(o - Vector2.ONE * CHUNK * 0.5, Vector2.ONE * CHUNK)):
+				continue
+			var mm := node.multimesh
+			for i in mm.instance_count:
+				var x := mm.get_instance_transform(i)
+				var c := o + Vector2(x.origin.x, x.origin.z)
+				if not box.has_point(c) or drawn.has([mm, i]):
+					continue
+				var half := Vector2(x.basis.x.x, x.basis.x.z) * 0.5
+				if Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([c - half, c + half]), g).is_empty():
+					continue
+				_mown.append([mm, i, x])
+				var left := PackedVector2Array()
+				for bit in Geometry2D.clip_polyline_with_polygon(PackedVector2Array([c - half, c + half]), g):
+					if left.is_empty() or bit[0].distance_to(bit[-1]) > left[0].distance_to(left[-1]):
+						left = bit
+				if left.is_empty():
+					x.basis = Basis.from_scale(Vector3.ONE * 0.0001)
+				else:
+					var mid := (left[0] + left[-1]) * 0.5 - o
+					x.origin = Vector3(mid.x, x.origin.y, mid.y)
+					x.basis.x *= left[0].distance_to(left[-1]) / (half.length() * 2.0)
+				mm.set_instance_transform(i, x)
+
 func _blank() -> CityBuilder:
 	var n := CityBuilder.new()
 	n.graph = graph
@@ -2155,7 +2225,53 @@ func _water(mesh: Mesh, at: Vector3, tint: Color, shallow := 0.0, look := "water
 	add_child(mi)
 
 ## A lake with a kerb the bike cannot cross and, optionally, willows.
-func _pond(c: Vector2, r: Vector2, willows: bool, tint: Color, rim := 0.0) -> void:
+## A lake whose shore was drawn by hand.
+func _bay(way: CityData.Shore, willows: bool, tint: Color) -> void:
+	var grass := MeshKit.new()
+	var water := MeshKit.new()
+	var p := way.pts
+	var tri := Geometry2D.triangulate_polygon(p)
+	for i in range(0, tri.size(), 3):
+		water.tri(v3(p[tri[i]] - way.c), v3(p[tri[i + 1]] - way.c), v3(p[tri[i + 2]] - way.c), Vector3.UP, Color.WHITE)
+	var d := 0.0
+	var bank := way.rim(9.5)
+	for i in p.size():
+		var j := (i + 1) % p.size()
+		grass.quad(v3(p[i], 0.006), v3(p[j], 0.006), v3(bank[j], 0.006), v3(bank[i], 0.006), Vector3.UP, Color("6d9348"))
+		var l := p[i].distance_to(p[j])
+		if l < 0.05:
+			continue
+		var ax := (p[j] - p[i]) / l
+		var mid := (p[i] + p[j]) * 0.5 + ax.orthogonal() * 0.3
+		solid.add(mid, ax, Vector2(l * 0.5 + 0.2, 0.4), 0.5)
+		block(mid, 0.2, Vector3(0.6, 0.4, l + 0.3), ax, Color("b5ad9d"))
+	while willows and d < way.total - 6.0:
+		var on := way.at(TAU * d / way.total)
+		var tp: Vector2 = on[0] + on[1] * 3.8
+		_b.willow.add(Transform3D(Basis(Vector3.UP, -on[1].angle()), v3(tp)), Color.WHITE)
+		solid.add(tp, on[1], Vector2(0.25, 0.25), 2.0)
+		d += maxf(11.0, way.total / 36.0)
+	var gm := MeshInstance3D.new()
+	gm.mesh = grass.build()
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/ground.gdshader")
+	gm.material_override = mat
+	add_child(gm)
+	_water(water.build(), v3(way.c, 0.05), tint)
+	var box := Lands.bounds(p)
+	var x := box.position.x
+	while x < box.end.x: # keep houses out, strip by strip
+		var w := minf(6.0, box.end.x - x)
+		var strip := PackedVector2Array([Vector2(x, box.position.y - 1), Vector2(x + w, box.position.y - 1), Vector2(x + w, box.end.y + 1), Vector2(x, box.end.y + 1)])
+		for q in Geometry2D.intersect_polygons(p, strip):
+			var b := Lands.bounds(q)
+			_reserved.add(b.get_center(), Vector2.RIGHT, b.size * 0.5 + Vector2(9.5, 10.5))
+		x += 6.0
+
+func _pond(c: Vector2, r: Vector2, willows: bool, tint: Color, rim := 0.0, way: CityData.Shore = null) -> void:
+	if way != null and not way.pts.is_empty():
+		_bay(way, willows, tint)
+		return
 	var bank := Vector2(rim, rim) if rim > 0.0 else Vector2(9, 10)
 	var grass := MeshKit.new()
 	var water := MeshKit.new()
@@ -2281,32 +2397,6 @@ func _temple(c: Vector2) -> void:
 	for i in 12:
 		_b.tree.add(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.9, 1.3)), v3(c + Vector2(-24 + (i % 6) * 9.6, -30 if i < 6 else 29))), _pick(LEAF))
 
-## The far end of Long Biên: a stone abutment, and a bank that takes the line down to the fields.
-func _bridge_foot(x: float) -> void:
-	var stone := Color("9b927f")
-	landmark(Vector2(x + 1.5, -232), 3.3, Vector3(3, 7.3, 8), Vector2.DOWN, stone)
-	var run := 27.0
-	while run > 0.0:
-		var far := Vector2(x + 3.0 + run, -232)
-		if graph.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(far, e.pa, e.pb).distance_to(far) > e.half + RoadGraph.WALK[e.type] + 5.0):
-			break
-		run -= 3.0
-	solid.add(Vector2(x + 1.5 + run * 0.5, -232), Vector2.RIGHT, Vector2(1.5 + run * 0.5, 4.0), 7.0)
-	_reserved.add(Vector2(x + 1.5 + run * 0.5, -232), Vector2.RIGHT, Vector2(2.5 + run * 0.5, 5.5))
-	if run <= 0.0:
-		return
-	var k := MeshKit.new()
-	var a := x + 3.0
-	var b := a + run
-	var grass := Color("6f8a45")
-	for s: float in [-1.0, 1.0]: # grassy sides
-		k.quad(v3(Vector2(a, -232 + 3.0 * s), 6.9), v3(Vector2(b, -232 + 3.0 * s), 0.05), v3(Vector2(b, -232 + 3.4 * s), 0.0), v3(Vector2(a, -232 + 4.4 * s), 0.0), Vector3(0, 0.5, s), grass.darkened(0.1))
-	k.quad(v3(Vector2(a, -235), 6.9), v3(Vector2(b, -235), 0.05), v3(Vector2(b, -229), 0.05), v3(Vector2(a, -229), 6.9), Vector3.UP, Color("8b8272"))
-	FarBank._ground_mesh(self, k)
-	var tilt := Basis(Vector3.BACK, -atan2(6.85, run))
-	for z: float in [-0.75, 0.75]: # rusty rails
-		_b.far.add(Transform3D(tilt.scaled_local(Vector3(Vector2(run, 6.85).length(), 0.14, 0.12)), v3(Vector2((a + b) * 0.5, -232 + z), 3.56)), Color(0.42, 0.33, 0.28, 0))
-
 func _river() -> void:
 	# Mosaic wall on the dyke, the Red River and Long Bien bridge behind it.
 	for e in graph.streets:
@@ -2323,6 +2413,7 @@ func _river() -> void:
 		var n := ceili((s1 - s0) / 5.0) if e.steep else 1
 		for i in n: # in short lengths where the dyke comes down
 			put("house", e.at(lerpf(s0, s1, (i + 0.5) / n), lat * side), 1.6, Vector3((s1 - s0) / n, 3.2, 1.0), -e.right * side, Color(0.7, 0.5, 0.4, 5.3))
+	solid.add(Train.river_gate(graph), Vector2.RIGHT, Vector2(3.8, 0.4), 1.2) # only trains go out on the bridge
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(440, 2400)
 	_water(pm, Vector3(478, -0.6, 0), Color("9c6446"))
@@ -2340,27 +2431,7 @@ func _river() -> void:
 	haze.position.y = -1.6
 	haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(haze)
-	var steel := Color("6e5a4e")
-	var land := FarBank.shore(-232.0) + 1.0
-	for i in 6:
-		var x := 285.0 + i * 38.0
-		if i == 5: # a short last span comes ashore
-			landmark(Vector2(x, -232), 2.0, Vector3(3, 9, 7), Vector2.DOWN, Color("9b927f"))
-			landmark(Vector2((x + land) * 0.5, -232), 6.6, Vector3(land - x, 0.7, 7), Vector2.DOWN, steel)
-			for z in [-3.4, 3.4]:
-				landmark(Vector2((x + land) * 0.5, -232 + z), 7.9, Vector3(land - x, 0.15, 0.15), Vector2.DOWN, steel)
-				for j in 6:
-					landmark(Vector2(lerpf(x, land, (j + 0.5) / 6.0), -232 + z), 7.4, Vector3(0.15, 1.1, 0.15), Vector2.DOWN, steel)
-			break
-		landmark(Vector2(x, -232), 2.0, Vector3(3, 9, 7), Vector2.DOWN, Color("9b927f"))
-		landmark(Vector2(x + 19, -232), 6.6, Vector3(38, 0.7, 7), Vector2.DOWN, steel)
-		var top := 9.0 if i % 2 else 5.0
-		for z in [-3.4, 3.4]:
-			landmark(Vector2(x + 19, -232 + z), 6.6 + top, Vector3(26, 0.6, 0.5), Vector2.DOWN, steel)
-			for j in 6:
-				var px := x + 6 + j * 5.2
-				landmark(Vector2(px, -232 + z), 6.6 + top * 0.5, Vector3(0.45, top, 0.45), Vector2.DOWN, steel)
-	_bridge_foot(land)
+	Rails.build(self)
 	# the river sweeps round the north of the city
 	var bend := MeshKit.new()
 	var bank := points(CityData.RIVER)
@@ -2376,6 +2447,10 @@ func _river() -> void:
 ## How far from a junction the dyke wall starts: room for a gate, or for a bridge.
 func _wall_gap(n: int, on := Vector2.ZERO, lat := 0.0) -> float:
 	for ei in graph.node_edges[n]:
+		if graph.edges[ei].rail: # the line goes straight on, out to its bridge
+			var out := graph.edges[ei].dir if graph.edges[ei].b == n else -graph.edges[ei].dir
+			var turn := maxf(0.3, absf(on.cross(out)))
+			return maxf(-1.0, lat * on.dot(out) / turn + 3.6 / turn)
 		if graph.feet.has(graph.edges[ei].other(n)) and graph.edges[ei].type == CityData.STREET:
 			var e := graph.edges[ei]
 			var out := e.dir if e.a == n else -e.dir

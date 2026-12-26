@@ -48,7 +48,7 @@ class Edge:
 		if bridge and length < 140.0: # a short one is lower
 			return 5.4 * _ease(minf(s, length - s) / (length * 0.5))
 		if bridge:
-			return minf(lerpf(foot_y, OVER, _ease(s / 55.0)), OVER * _ease((length - s) / 80.0))
+			return minf(lerpf(foot_y, OVER, _ease(s / (80.0 - foot_y * 8.3))), OVER * _ease((length - s) / 80.0))
 		var t := clampf(minf(s, length - s) / ramp, 0.0, 1.0)
 		if t < 0.2:
 			return DECK * 1.25 * t * t / 0.4
@@ -100,6 +100,9 @@ func build() -> void:
 			var p := pts[i]
 			var q := pts[i + 1]
 			var cuts := [[0.0, p], [1.0, q]]
+			var over = _cross(p, q, Vector2(Train.LAND, Train.EAST[-1].y), Train.EAST[-1]) # a level crossing needs a junction
+			if over != null:
+				cuts.append([(over - p).length() / (q - p).length(), over])
 			for rj in roads.size():
 				if rj == ri:
 					continue

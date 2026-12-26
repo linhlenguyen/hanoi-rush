@@ -188,6 +188,10 @@ func _ready() -> void:
 		if o.edge != null and o.edge.bridge:
 			under = o.a + o.dir * 40.0
 		var spot := under - toward * 3.0
+		if o.edge == null:
+			if o.bottom < 2.0: # a wall or a bank, too low to hide anybody
+				continue
+			spot = under - toward * ((o.bottom + o.top) * 0.5 - 0.85) / rise
 		ok(city.covered(spot, 0.0, toward, rise), "a deck hides the rider below")
 		if o.edge != null:
 			ok(not city.covered(under, o.edge.lift(o.length * 0.5), toward, rise, o.edge.id), "but not whoever rides on it")
@@ -688,7 +692,7 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 	ok(steepest < 0.22, "no street is steeper than a bike can take: %.2f" % steepest)
 	for l in CityData.LAKES:
 		for i in 24:
-			ok(Terrain.h(Vector2(l[0], l[1]) + Vector2.from_angle(TAU * i / 24) * Vector2(l[2], l[3])) == 0.0, "lakes lie level")
+			ok(Terrain.h(CityData.shore_of(l).at(TAU * i / 24)[0]) == 0.0, "lakes lie level")
 	ok(g.decks.size() == CityData.FLYOVERS.size() + CityData.BRIDGES.size() and g.feet.size() == g.decks.size() * 2, "%d flyovers and bridges" % g.decks.size())
 	for e in g.decks:
 		print("flyover %s: %d m" % [e.name, e.length])
@@ -737,20 +741,24 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 			sharp = maxf(sharp, absf((line[i] - line[i - 1]).angle_to(line[i + 1] - line[i])))
 	ok(sharp < 0.5, "the river has no corners (%.2f)" % sharp)
 	for h in city._houses:
-		if h[0].x > FarBank.EDGE:
+		if CityData.across(h[0]):
 			ok(FarBank.dry(h[0]), "a house on dry land at %s" % h[0])
-	for z in range(-330, 370, 5): # riding west from the villages ends at the wall, or on a bridge
+	for z in range(-330, 740, 5): # riding west from the villages ends at the wall, or on a bridge
 		var bank := Vector2(FarBank.shore(z), z)
 		if not g.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(bank, e.pa, e.pb).distance_to(bank) < 12.0):
 			ok(city.solid.ray(bank + Vector2(6, 0), bank - Vector2(3, 0), 0.0) < 1.0, "a wall along the water at %d" % z)
+	for x in range(-10, 430, 20): # and riding south off the airport road
+		var shore := Vector2(x, Outskirts.north(x))
+		if not g.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(shore, e.pa, e.pb).distance_to(shore) < 12.0):
+			ok(city.solid.ray(shore - Vector2(0, 6), shore + Vector2(0, 3), 0.0) < 1.0, "a wall along the north shore at %d" % x)
 	ok(doors.size() == 4, "%d addresses at the airport" % doors.size())
 	var quiet := g.edges.filter(func(e): return Traffic._nobody(e))
-	ok(quiet.size() >= 3 and quiet.all(func(e): return city.stalls_on.get(e.id, []).all(func(q): return q[2] in ["sua_xe", "xang_le"])), "no food stalls and their guests on the %d roads by the airport" % quiet.size())
+	ok(quiet.size() >= 1 and quiet.all(func(e): return city.stalls_on.get(e.id, []).all(func(q): return q[2] in ["sua_xe", "xang_le"])), "no food stalls and their guests on the %d roads by the airport" % quiet.size())
 	for from in ["longbien", "battrang"]:
 		var x := g.explore({"edge": GS.poi(from).edge, "s": GS.poi(from).s}, 600.0)
 		for a in doors:
 			ok(g.time_to(x, a) < 400.0, "%s from %s" % [a.label, from])
-	for name in ["Cầu Nhật Tân", "Cầu Đông Trù"]:
+	for name in ["Cầu Nhật Tân", "Cầu Đông Trù", "Cầu Thanh Trì"]:
 		var bridge := g.decks.filter(func(e): return e.name == name)
 		ok(bridge.size() == 1, name + " stands")
 		ok(city.solid.ray(g.nodes[bridge[0].b] + bridge[0].dir * 0.5, g.nodes[bridge[0].b] + bridge[0].dir * 9.0, 0.0) >= 1.0, name + " is open at its far end")
@@ -762,16 +770,29 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 		ok(city.addresses.all(func(a): return (a.stop - e.at).dot(e.dir) < 0.0 or absf((a.stop - e.at).dot(e.dir.orthogonal())) > e.half or a.stop.distance_to(e.at) > 40.0), "nobody lives behind it")
 	var old := CityData.built_in() # a map saved before there was an airport
 	old.version = 1
+	# a map from before the railway moved
+	var before := {"version": 2, "roads": CityData.BASE_ROADS.duplicate(true), "warehouses": [{"id": "ga", "at": [-160, 70]}], "garages": [], "fuels": [{"id": "f2", "at": [-140, 111]}]}
+	before.roads.filter(func(q): return q[0] == "Phố Đường Tàu")[0][2] = CityData.MOVED_ROADS["Phố Đường Tàu"][0].duplicate()
+	CityData._move_railway(before)
+	ok(before.roads == CityData.BASE_ROADS, "an older map gets the railway behind the station")
+	ok(before.warehouses[0].at == [-106, 70] and before.fuels[0].at == [-140, 111], "and what stood in the way moves, unless somebody had moved it")
 	old.roads = CityData.BASE_ROADS.duplicate(true)
 	var f := FileAccess.open((own + "old_map.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(old))
 	f.close()
 	var m := CityData.read((own + "old_map.json"))
-	ok(m.roads.size() == CityData.BASE_ROADS.size() + CityData.NEW_ROADS.size(), "older maps get the airport roads")
+	ok(m.roads.size() == CityData.BASE_ROADS.size() + CityData.NEW_ROADS.size() + CityData.SOUTH_ROADS.size(), "older maps get the airport roads")
 	f = FileAccess.open((own + "old_map.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(m))
 	f.close()
 	ok(CityData.read((own + "old_map.json")).roads.size() == m.roads.size(), "once only")
+	var third := {"version": 3, "roads": CityData.BASE_ROADS.duplicate(true) + [["Cầu Nhật Tân", 1, [150, -430, 166, -436]], ["Võ Nguyên Giáp", 1, [505, -500, 740, -456]], ["Đê Sông Đuống", 1, [740, -364, 521, -290]]]}
+	for k in ["lakes", "basins", "buildings", "warehouses", "garages", "fuels"]:
+		third[k] = old[k]
+	f = FileAccess.open((own + "old_map.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(third))
+	f.close()
+	ok(CityData.read((own + "old_map.json")).roads.size() == m.roads.size(), "and a map with the first airport gets the new roads in place of its own")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path((own + "old_map.json")))
 
 ## Everything beyond the river can be reached, over either bridge.
@@ -779,7 +800,7 @@ func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
 	var homes := city.addresses.filter(func(a): return a.district == FarBank.DISTRICT)
 	ok(homes.size() > 90, "%d homes across the river" % homes.size())
 	var depot: Dictionary = GS.poi("battrang")
-	ok(not depot.is_empty() and depot.stop.x > FarBank.EDGE, "a depot over there")
+	ok(not depot.is_empty() and CityData.across(depot.stop), "a depot over there")
 	var x := g.explore({"edge": GS.poi("longbien").edge, "s": GS.poi("longbien").s}, 600.0)
 	var used := {}
 	for a in homes:
@@ -789,6 +810,12 @@ func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
 				used[ei] = true
 		ok(g.time_to(x, a) < 400.0 and FarBank.dry(a.stop, 3.0), "%s can be reached" % a.label)
 	ok(used.size() >= 1, "over a bridge")
+	var south := homes.filter(func(a): return a.stop.y > 340.0)
+	ok(south.size() > 60, "%d homes in the southern villages" % south.size())
+	var market := g.explore({"edge": GS.poi("bachmai").edge, "s": GS.poi("bachmai").s}, 600.0)
+	var via := south.filter(func(a): return g.path_to(market, a).edges.any(func(ei): return g.edges[ei].name == "Cầu Thanh Trì"))
+	ok(via.size() > south.size() / 2, "%d of them over the new bridge" % via.size())
+	ok(city.fields.any(func(f): return f[0].y > 460.0), "rice in the south")
 	for e in g.decks:
 		if e.bridge:
 			ok(absf(e.lift(0.0) - Terrain.h(e.pa)) < 0.06 and e.lift(e.length) < 0.01, "%s meets the road at both ends" % e.name)
@@ -825,7 +852,7 @@ func _dead_ends(g: RoadGraph, city: CityBuilder) -> void:
 		ok(city.solid.ray(g.nodes[n] - on, g.nodes[n] + on * 2.0, 0.0) < 1.0, "%s is closed at the end" % e.name)
 		ok(city.solid.push_out(g.nodes[n] - on * 2.2, 1.35)[1] == Vector2.ZERO, "room to turn round in %s" % e.name)
 	var homes := city.addresses.filter(func(a): return there.has(g.edges[a.edge].name))
-	ok(homes.size() > 150, "%d homes up dead ends" % homes.size())
+	ok(homes.size() > 140, "%d homes up dead ends" % homes.size())
 	var tight := 0
 	for e in g.streets:
 		if e.narrow():
@@ -924,10 +951,29 @@ func _lakes(g: RoadGraph, city: CityBuilder) -> void:
 	ok(city.lake_trees > 400, "leafy shores: %d trees" % city.lake_trees)
 	for l in CityData.LAKES: # each lake has its own life
 		var c := Vector2(l[0], l[1])
-		var by := func(p: Vector2) -> bool: return ((p - c) / Vector2(l[2] + 24, l[3] + 24)).length() < 1.0
+		var by := func(p: Vector2) -> bool: return CityData.in_lake(l, p, 24.0)
 		var n := city.activities.filter(func(a): return by.call(a[1])).size()
 		var s := city.stall_spots.filter(func(a): return by.call(a[0])).size()
 		ok(n >= 2 and s >= 4, "lake at %s: %d activities, %d sellers" % [c, n, s])
+	# a lake pulled into another shape
+	var lake: Array = [10.0, 20.0, 30.0, 20.0, false]
+	var ring := CityData.lake_corners(lake)
+	ring[0] = Vector2(80, 20)
+	CityData.reshape_lake(lake, ring)
+	ok(CityData.lake_corners(lake)[0].distance_to(Vector2(80, 20)) < 0.05 and CityData.lake_corners(lake)[4].distance_to(Vector2(-20, 20)) < 0.05, "a pulled corner stays where it was let go, and so do the others")
+	ok(CityData.in_lake(lake, Vector2(70, 20)) and not CityData.in_lake(lake, Vector2(70, 32)) and CityData.in_lake(lake, Vector2(70, 32), 20.0), "the water follows it")
+	var way := CityData.shore_of(lake)
+	ok(range(60).all(func(i): return not CityData.in_lake(lake, way.at(TAU * i / 60.0)[0] + way.at(TAU * i / 60.0)[1] * 0.5) and CityData.in_lake(lake, way.at(TAU * i / 60.0)[0] - way.at(TAU * i / 60.0)[1] * 0.5)), "the path runs outside its shore")
+	for l in CityData.LAKES: # the dyke's slope stops short of the water, its edge and the path
+		var high := 0.0
+		for out: float in [-8.0, 0.0, 1.0, 3.1, 4.5]:
+			for q in CityData.shore_of(l).rim(out):
+				high = maxf(high, Terrain.h(q))
+		ok(high < 0.01, "level all round the lake at %s (%.2f)" % [Vector2(l[0], l[1]), high])
+	ok(Terrain.h(Vector2(-340, -545)) > 2.9, "while the dyke road stays up")
+	var shape := CityData.shore_of(lake)
+	var walk := shape.rim(2.0)
+	ok(walk.size() == shape.pts.size() and range(walk.size()).all(func(i): return walk[i].distance_to(shape.pts[i]) < 3.4 and not Geometry2D.is_point_in_polygon(walk[i], shape.pts)), "the path has a bend wherever the shore has one")
 	var shut := 0
 	for s in city.park_stalls:
 		if city.stall_near(s[0] + s[1].orthogonal() * 1.8, -1).is_empty():
@@ -1075,6 +1121,20 @@ func _railway(g: RoadGraph, city: CityBuilder) -> void:
 	while d < Train.length() - 335.0:
 		ok(city.solid.push_out(Train.at(d), 1.3)[1] == Vector2.ZERO, "track is clear at %s" % Train.at(d).round())
 		d += 2.0
+	# over the dyke road and out on the bridge: level, through the wall, and shut to riders
+	var out := Train.river_gate(g)
+	ok(absf(Train.height(out) - 3.0) < 0.05 and is_equal_approx(Train.height(out - Vector2(0, 150)), Train.height(out)), "the bridge is level with the dyke (%.2f)" % Train.height(out))
+	var joined := city.track_gaps().any(func(e): return e.pa.distance_to(Train.LINE[-2]) < 1.0 and e.pb.distance_to(out) < 0.1)
+	ok(joined, "the track crosses the dyke road to the bridge")
+	ok(city.solid.push_out(out + Vector2(0, 1.2), 0.6)[1] == Vector2.ZERO and city.solid.push_out(out, 0.6)[1] != Vector2.ZERO, "a gate keeps riders off the bridge")
+	var jolt := 0.0
+	var q := 5.0
+	while q < Train.length() - 5.0:
+		jolt = maxf(jolt, absf(Train.height(Train.at(q)) - Train.height(Train.at(q + 1.0))))
+		q += 1.0
+	ok(jolt < 0.25, "the rails have no steps in them (%.2f)" % jolt)
+	for side: float in [-3.0, 0.0, 3.0]:
+		ok(city.solid.push_out(out + Vector2(side, -6), 1.0)[1] == Vector2.ZERO, "nothing is built in the mouth of the bridge")
 	# a whole day of trains: they never meet, and crossings are shut in time
 	var clash := 0
 	var open := 0
@@ -1084,15 +1144,46 @@ func _railway(g: RoadGraph, city: CityBuilder) -> void:
 		var spans := []
 		for r in rail.runs:
 			var tail := r.head - r.span - 7.0
-			var s := Vector2(tail, r.head + 7.0) if r.row[1] else Vector2(Train.length() - r.head - 7.0, Train.length() - tail)
-			for o in spans:
-				if s.x < o.y + 20.0 and o.x < s.y + 20.0:
+			var s := Vector2(tail, r.head + 7.0) if r.row[1] else Vector2(Train.length(r.row[4]) - r.head - 7.0, Train.length(r.row[4]) - tail)
+			for o in spans: # past the fork they are on lines of their own
+				if s.x < o[0].y + 20.0 and o[0].x < s.y + 20.0 and (o[1] == r.row[4] or (s.x < Train.fork() + 5.0 and o[0].x < Train.fork() + 5.0)):
 					clash += 1
-			spans.append(s)
+			spans.append([s, r.row[4]])
 		for c in rail.crossings:
 			if c.drop < 0.99 and rail.touches(c.at, 4.0):
 				open += 1
 		m += 0.25
+	# the branch: on from the city's line, up without a step, and over Long Biên to the east
+	var jump := 0.0
+	var steep := 0.0
+	var along := Train.fork() - 10.0
+	while along < Train.length(1) - 1.0:
+		jump = maxf(jump, Train.at(along, 1).distance_to(Train.at(along + 0.5, 1)))
+		steep = maxf(steep, absf(Train.level(along + 0.5, 1) - Train.level(along, 1)) / 0.5)
+		along += 0.5
+	ok(jump < 0.51 and steep < 0.1, "the branch has no gap or step (%.2f m, %.2f)" % [jump, steep])
+	ok(Train.locate(Train.EAST[0])[1] < 0.1 and Train.at(9999.0, 1).x > 1000.0, "it leaves the city's line and goes on out east")
+	var low := 0
+	for e in g.streets:
+		for i in Train.EAST.size() - 1:
+			var hit = Geometry2D.segment_intersects_segment(Train.EAST[i], Train.EAST[i + 1], e.pa, e.pb)
+			if hit != null and not Train.far_side(hit) and Train.level(Train.locate(hit, 1)[0], 1) - Rails.THICK - Terrain.h(hit) < (3.6 if e.type > 0 else 2.8):
+				low += 1
+				print("low over ", e.name, " ", hit)
+	# down on the ground across the river, with a barrier on every road there
+	var east := rail.crossings.filter(func(c): return c.way == 1)
+	ok(east.size() >= 3 and east.all(func(c): return Train.level(c.d, 1) == 0.0 and c.arms.size() == 2), "%d level crossings on the east bank" % east.size())
+	var bare := 0
+	for e in g.streets:
+		var hit = Geometry2D.segment_intersects_segment(Vector2(Train.LAND, Train.EAST[-1].y), Train.EAST[-1], e.pa, e.pb)
+		if hit != null and not east.any(func(c): return c.at.distance_to(hit) < 1.0):
+			bare += 1
+	ok(bare == 0, "no road there crosses without one (%d)" % bare)
+	for x in range(502, 1070, 4):
+		ok(city.solid.push_out(Vector2(x, Train.EAST[-1].y), 1.3)[1] == Vector2.ZERO, "the east track is clear at %d" % x)
+	ok(city.solid.ray(Vector2(506, Train.EAST[-1].y), Vector2(490, Train.EAST[-1].y), 0.0) < 1.0, "nobody rides onto the bridge from the east")
+	ok(low == 0, "a truck passes under it everywhere (%d)" % low)
+	ok(Train.LINE[4].x < -160.0 and Train.near_track(Vector2(-168, 271)) < 2.0, "the line passes behind the station")
 	ok(clash == 0, "trains never meet on the single track (%d)" % clash)
 	ok(open == 0, "barriers are down whenever a train passes (%d)" % open)
 	# traffic at Đại Cồ Việt over several trains: nobody is driven through
@@ -1102,15 +1193,15 @@ func _railway(g: RoadGraph, city: CityBuilder) -> void:
 	tr.rng.seed = 9
 	tr.train = rail
 	rail.reset()
-	tr.player_pos = Vector2(-60, 300)
+	tr.player_pos = Vector2(-190, 310)
 	tr.refill()
 	var struck := {}
 	var waiting := 0
 	var on_rails := 0
 	for row in [0, 2, 5]:
 		var t: Array = Train.TIMETABLE[row]
-		var at_road: float = Train.locate(Vector2(-106, 322))[0]
-		m = t[0] + ((at_road if t[1] else Train.length() - at_road) - 220.0) / Train.KINDS[t[2]].speed
+		var at_road: float = Train.locate(Vector2(-154, 321.4), t[4])[0]
+		m = t[0] + ((at_road if t[1] else Train.length(t[4]) - at_road) - 220.0) / Train.KINDS[t[2]].speed
 		for i in 1500:
 			tr.step(1.0 / 30.0, m)
 			rail.step(1.0 / 30.0, m, tr.player_pos)

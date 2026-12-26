@@ -24,6 +24,22 @@ func open() -> void:
 	show()
 	queue_redraw()
 
+var _roll := 0.0
+
+func _pull(_p: Vector2, by: Vector2) -> void:
+	if map.rect.has_point(_landed):
+		map.focus -= by / map.scale
+		return
+	_roll -= by.y
+	if absf(_roll) > 20.0:
+		_scroll = maxi(0, _scroll + int(signf(_roll)))
+		_roll = 0.0
+
+func _pinched(p: Vector2, ratio: float) -> void:
+	if map.rect.has_point(p):
+		map.zoom_at(p, ratio)
+		queue_redraw()
+
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var up: bool = e.button_index == MOUSE_BUTTON_WHEEL_UP

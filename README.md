@@ -32,6 +32,17 @@ Open `project.godot` in Godot 4.6 or 4.7 and press F5.
 
 Gamepads work for riding; the menus need a mouse.
 
+### On a phone
+
+Hold it on its side. The touch controls come up by themselves on phones and at the first touch of a screen; **Settings > Touch controls** can fix them on or off.
+
+- **Joystick (left):** up to go, down to brake, sideways to steer.
+- **Buttons (right):** Slide, Horn, Map (route planner), Cam (next camera) and pause.
+- **Green button:** appears wherever there is something to enter, buy or take.
+- **Fingers on the road:** drag to turn the camera, pinch to zoom. Pinching works on the maps too.
+
+`scripts/ui/touch_pad.gd` has the joystick and buttons, `touch.gd` decides when they show. The map editor needs a mouse and keyboard.
+
 ## Web version
 
 Export the `Web` preset with Godot 4.6.3 (Project > Export) to `build/web`, then serve that folder; `index.html` cannot be opened directly from disk. Browsers use the simpler Compatibility renderer: `shaders/linear.gdshaderinc` and `sun_gain` / `shade_gain` in `scripts/main.gd` keep the look close to the desktop one. The preset adds a service worker and a small script so that threads work on hosts such as GitHub Pages. Saves stay in the browser.
@@ -50,7 +61,8 @@ Title screen > Map editor. You move round the real city and change streets, buil
 - **Select:** click something, then drag it or change it on the right. On a road, big squares are its points and small ones add a point.
 - **Road:** click points, right-click or Enter to finish. Ends join nearby roads.
 - **Build:** pick from the catalogue and click. Houses turn to the street by themselves; Q and E turn what you are placing or have picked.
-- **Land:** pick grass, woodland, paving, sand, bare earth, vegetables or rice, then hold the button and paint with the round brush (three sizes), or switch to Outline and draw round an area or click its corners. A large area painted as rice is divided into fields by itself. Rub out takes land away. Ordinary houses on it make way; roads, lakes and placed buildings stay. Click a piece later to change its kind, reshape or delete it. Rice needs a field of at least 650 m² (`FIELD_LEAST`), smaller corners become grass.
+- **Lakes:** click the water, then drag a corner to reshape the shore. The small squares add a corner, Del takes the chosen one away, and "Make it an oval again" undoes it all.
+- **Land:** pick a kind of field (young rice, ripe rice, flooded paddy, vegetables) or ground (grass, woodland, paving, sand, bare earth), click on the map to put it down, then drag its 8 corners into shape. Q and E turn it, the middle moves it, Ctrl+D copies it. Ordinary houses on it make way; roads, lakes and placed buildings stay. Rice needs flat ground. The size it starts with is `SIZE` in `scripts/lands.gd`.
 - **Keys:** Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D copies, Del deletes, Ctrl+S saves.
 - **Test ride from here** rebuilds the city and drops you at the centre of the map. It never touches your saved game. Pause > Back to map editor returns.
 - Things that do not fit (a building on a road, a road that joins nothing) turn red and are left out of the game. The railway and the first depot cannot be removed.
@@ -92,7 +104,7 @@ The map is saved to `data/map.json`, with the previous version in `data/map.json
 - **Empty tank:** you get off and push the bike at walking pace until you reach a petrol station or a street seller (Xăng lẻ, a red can on the maps), who pours in 30% of a tank for more than the pump price. `BOTTLE` and `BOTTLE_DEAR` are in `scripts/game_state.gd`, `GAS_GAP` in `scripts/city_builder.gd`. Electric bikes need a station.
 - **Light:** clear and bright in the morning, blue at noon, yellow and then orange in the afternoon, muted by cloud (`_daylight` in `scripts/main.gd`).
 - **Bikes:** six to buy at a garage, each with its own numbers, look and three parts (`BIKES` in `scripts/game_state.gd`). You keep every bike you buy; each has its own fuel and wear. You can only change to one your parcels fit on. Rider and phone upgrades (`UPGRADES`) apply whatever you ride.
-- **Heights:** the riverside roads run along a raised dyke (`scripts/terrain.gd`). Three bridges cross the Red River and one the Đuống (`BRIDGES` in `scripts/city_data.gd`), and three flyovers cross busy junctions (`FLYOVERS` in `scripts/city_data.gd`); trucks, buses and bicycles stay below. Neither can be changed in the map editor. The river bends through the points in `FAR`, `FAR_NORTH` and `NEAR_SOUTH`.
+- **Heights:** the riverside roads run along a raised dyke (`scripts/terrain.gd`). Four road bridges cross the Red River and one the Đuống (`BRIDGES` in `scripts/city_data.gd`), and three flyovers cross busy junctions (`FLYOVERS` in `scripts/city_data.gd`); trucks, buses and bicycles stay below. Neither can be changed in the map editor. The river bends through the points in `FAR`, `FAR_NORTH` and `NEAR_SOUTH`.
 - **Costs:** fuel (F), repairs and upgrades (G), daily rent, and 40% of the fee for parcels still on the bike when the day ends.
 
 The game saves at the end of each day and after each upgrade. There are three careers, each with its own save (`slots` in `scripts/game_state.gd`): Continue carries on the last one played, Careers on the title screen picks another, begins one in an empty slot or starts one over.
@@ -103,10 +115,11 @@ The game saves at the end of each day and after each upgrade. There are three ca
 |---|---|
 | `scripts/city_data.gd` | The built-in map, and loading and saving an edited one |
 | `scripts/outskirts.gd` | What surrounds the map: closed roads out of town (`EXITS`), suburbs and countryside, all scenery |
-| `scripts/airport.gd` | Nội Bài airport in the north-east, and the planes that come and go |
-| `scripts/lands.gd` | Land drawn in the map editor: grass, woodland, paving, rice and so on |
+| `scripts/airport.gd` | Nội Bài airport in the north-east (`PLACE` and `TURN` set where it lies), and the planes that come and go |
+| `scripts/lands.gd` | Fields and land put down in the map editor: rice, vegetables, grass, woodland, paving and so on |
 | `scripts/ui/map_editor.gd`, `city_view.gd` | The map editor, and its camera over the real city |
 | `scripts/ba_dinh.gd` | Ba Đình square, the mausoleum, state buildings, museum and Bách Thảo park |
+| `scripts/rails.gd` | The railway branch over the old town, Long Biên bridge and the track on the ground across the river; the route is `EAST`, and `DROP_AT` and `LAND` say where it comes down, in `scripts/train.gd` |
 | `scripts/leisure.gd` | Joggers, cyclists, sport and exercise by the lakes |
 | `scripts/landmarks.gd`, `metro.gd` | Sights outside the old centre, lakes, bridges, the elevated metro |
 | `scripts/road_graph.gd` | Junctions, congestion, signals, pathfinding |
@@ -133,11 +146,11 @@ Village ponds have `shaders/pond.gdshader`; `cover` is how much of them the duck
 
 Rice: `shaders/rice.gdshader` draws the stalks on long upright planes, one to a row (`ROW` in `scripts/far_bank.gd` is the distance between them, `FIELD_SIZE` how big the fields are, `FIELD_LEAST` and `FIELD_WIDTH` the smallest worth sowing, `CORNERS` the most corners one may have), rolls the gusts over the field and parts the crop round the rider. `strength` is how far a gust bends the tips, `speed` how fast it travels; flooded paddies are the water shader with `shallow` at 1.
 
-Isometric view: nothing is lowered. When a wall, roof, tree or flyover really hides the rider, everything in front of them opens in one round window (`rider_hidden` and `BUBBLE` in `scripts/main.gd`, `shaders/bubble.gdshaderinc`). Settings > See-through circle: gradual, instant, always on, or off (an arrow then marks the bike). Zoom is `ISO_SIZE`.
+Isometric view: nothing is lowered. When a wall, roof, tree or flyover really hides the rider, or the road two bike lengths ahead (`AHEAD`), everything in front of them opens in one round window (`rider_hidden` and `BUBBLE` in `scripts/main.gd`, `shaders/bubble.gdshaderinc`). Zoom is `ISO_SIZE`.
 
 ## The city
 
-About 1480 x 1250 m, nine districts: Old Quarter, French Quarter, Đống Đa, Ba Đình, Tây Hồ, Cầu Giấy, Hai Bà Trưng, Long Biên (villages and rice fields across the river: `scripts/far_bank.gd`, trees and village buildings in `scripts/grove.gd`, size of the paddies `FIELD_SIZE`) and Phúc Tân, the shanty quarter that lines the whole river bank outside the dyke wall and runs under all three bridges (`scripts/riverside.gd`, shore line `BANK` in `scripts/city_data.gd`). `MIX` in `scripts/city_builder.gd` sets which house styles each district gets. A new kind of building needs an entry in `KINDS` and a line in `raise()` in `scripts/landmarks.gd`; it then shows up in the map editor. What surrounds the lakes is set by `LAKE_FUN` and `LAKE_TRADE` in `scripts/city_builder.gd`.
+About 1480 x 1650 m, nine districts: Old Quarter, French Quarter, Đống Đa, Ba Đình, Tây Hồ, Cầu Giấy, Hai Bà Trưng, Long Biên (villages, rice fields and the airport across the river: `scripts/far_bank.gd`, trees and village buildings in `scripts/grove.gd`, size of the paddies `FIELD_SIZE`) and Phúc Tân, the shanty quarter that lines the whole river bank outside the dyke wall and runs under the bridges (`scripts/riverside.gd`, shore line `BANK` in `scripts/city_data.gd`). `MIX` in `scripts/city_builder.gd` sets which house styles each district gets. A new kind of building needs an entry in `KINDS` and a line in `raise()` in `scripts/landmarks.gd`; it then shows up in the map editor. What surrounds the lakes is set by `LAKE_FUN` and `LAKE_TRADE` in `scripts/city_builder.gd`.
 
 Khu tập thể: nine old collective housing blocks with shops below and caged balconies above. `scripts/tap_the.gd` builds them and `BASE_BUILDINGS` in `scripts/city_data.gd` places them; more can be added in the map editor under Houses.
 
@@ -155,10 +168,11 @@ godot --path . -- --bot --ui
 godot --path . -- --bot --people
 godot --path . -- --bot --sights
 godot --path . -- --bot --edit
+godot --path . -- --bot --touch
 godot --headless --path . --fixed-fps 60 -- --bot --from=420 --until=640
 ```
 
-The first checks the map and economy, the second drives every screen with real key presses, the third tries passengers, friends, events and the night shift, the fourth covers the map editor, and the last is a self-driving courier.
+The first checks the map and economy, the second drives every screen with real key presses, the third tries passengers, friends, events and the night shift, the fourth covers the map editor, the fifth plays by touch on a phone-shaped screen, and the last is a self-driving courier.
 
 To watch the game play itself from a new game to the win (keys 1 to 4 set the speed, nothing is saved):
 
