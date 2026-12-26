@@ -108,13 +108,37 @@ body {
 		else { say('This browser cannot run the game. Try a recent Chrome, Edge or Firefox, outside a private window.'); }
 	});
 })();
-// On a phone: the whole screen, on its side.
+// On a phone: the whole screen, on its side. Held upright, or with its rotation locked, the game itself is laid on its side.
 (function () {
 	const css = document.createElement('style');
-	css.textContent = 'html,body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#sideways{display:none;position:fixed;inset:0;z-index:99;background:#0f1218;color:#ffd35c;font:22px monospace;align-items:center;justify-content:center;text-align:center;padding:2em}@media (orientation:portrait) and (pointer:coarse){#sideways{display:flex}}';
+	css.textContent = 'html,body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}';
 	document.head.appendChild(css);
-	addEventListener('DOMContentLoaded', () => { const d = document.createElement('div'); d.id = 'sideways'; d.textContent = 'Turn your phone on its side to ride'; document.body.appendChild(d); });
-	if (!matchMedia('(pointer:coarse)').matches || !document.documentElement.requestFullscreen) { return; }
+	if (!matchMedia('(pointer:coarse)').matches) { return; }
+	const getter = (o, k) => Object.getOwnPropertyDescriptor(o, k).get;
+	const wide = getter(window, 'innerWidth').bind(window), high = getter(window, 'innerHeight').bind(window);
+	const upright = () => wide() < high();
+	// the game is told of a screen on its side, and of fingers where they are on that
+	Object.defineProperty(window, 'innerWidth', {configurable: true, get: () => Math.max(wide(), high())});
+	Object.defineProperty(window, 'innerHeight', {configurable: true, get: () => Math.min(wide(), high())});
+	for (const kind of [window.Touch, window.MouseEvent]) {
+		if (!kind) { continue; }
+		const x = getter(kind.prototype, 'clientX'), y = getter(kind.prototype, 'clientY');
+		Object.defineProperty(kind.prototype, 'clientX', {configurable: true, get() { return upright() ? y.call(this) : x.call(this); }});
+		Object.defineProperty(kind.prototype, 'clientY', {configurable: true, get() { return upright() ? wide() - x.call(this) : y.call(this); }});
+	}
+	addEventListener('DOMContentLoaded', () => {
+		const c = document.getElementById('canvas'), plain = c.getBoundingClientRect.bind(c);
+		c.getBoundingClientRect = () => upright() ? new DOMRect(0, 0, c.clientWidth, c.clientHeight) : plain();
+		const lay = () => {
+			c.style.position = upright() ? 'fixed' : '';
+			c.style.left = c.style.top = upright() ? '0' : '';
+			c.style.transformOrigin = '0 0';
+			c.style.transform = upright() ? 'translateX(' + wide() + 'px) rotate(90deg)' : '';
+		};
+		lay();
+		addEventListener('resize', lay);
+	});
+	if (!document.documentElement.requestFullscreen) { return; }
 	addEventListener('touchend', () => { document.documentElement.requestFullscreen({navigationUI: 'hide'}).then(() => screen.orientation.lock('landscape')).catch(() => {}); }, {once: true, capture: true});
 })();
 </script>
@@ -136,7 +160,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1007900,"index.wasm":37024354},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1007884,"index.wasm":37024354},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = true;
 const engine = new Engine(GODOT_CONFIG);
 
