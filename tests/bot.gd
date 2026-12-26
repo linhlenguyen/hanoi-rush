@@ -752,10 +752,10 @@ func _sights() -> void:
 		var e := g.streets[i]
 		if e.type != CityData.ALLEY or e.length < 20.0 or e.pa.x > 400.0:
 			continue
-		game.by_hand = true
+		game.still = true
 		for turn in 8:
-			game._turned = turn * PI / 4
-			game._iso_yaw = game._turned
+			game._corner = turn * PI / 4
+			game._iso_yaw = game._corner
 			pl.place(e.at(8.0), e.dir)
 			if game._hidden_at(pl.pos, pl.height, pl.deck) == INF and game.ahead_hidden() < INF:
 				only += 1
@@ -765,7 +765,8 @@ func _sights() -> void:
 				break
 		if only >= 3:
 			break
-	game.by_hand = false
+	game.still = false
+	game._corner = PI / 4
 	_expect(only == 3 and opened == only, "the circle opens when only the road ahead is hidden (%d of %d)" % [opened, only])
 	await stand.call(clear, clear_dir, 120)
 	_expect(game._open == 0.0 and game._reach == 0.0, "and closes again in the open")
@@ -1588,7 +1589,8 @@ func _ui() -> void:
 	await _snap("iso_in")
 	_expect(game.zoom[0] == 1.0, "the chase view keeps its own zoom")
 	await _tap(KEY_V)
-	_expect(game.by_hand and game.cam.projection == Camera3D.PROJECTION_ORTHOGONAL, "V goes on to the view you turn yourself")
+	_expect(game.still and game.cam.projection == Camera3D.PROJECTION_ORTHOGONAL, "V goes on to the isometric view")
+	await _frames(60)
 	var held: float = game._iso_yaw
 	pl.place(pl.pos, pl.forward().orthogonal())
 	await _frames(60)
@@ -1597,18 +1599,15 @@ func _ui() -> void:
 	await _frames(40)
 	_key(KEY_E, false)
 	await _frames(40)
-	_expect(angle_difference(held, game._iso_yaw) > 0.4, "E turns it")
-	held = game._iso_yaw
 	var drag := InputEventMouseMotion.new()
 	drag.button_mask = MOUSE_BUTTON_MASK_RIGHT
 	drag.relative = Vector2(-80, 0)
 	game._unhandled_input(drag)
-	await _frames(60)
-	_expect(absf(angle_difference(held, game._iso_yaw) - 0.8) < 0.05, "dragging turns it")
+	game.swing(60.0)
 	await _tap(KEY_C)
-	await _frames(60)
-	_expect(is_zero_approx(fposmod(game._turned - PI / 4 + 0.001, PI / 2) - 0.001), "C turns it to the next corner")
-	await _snap("iso_by_hand")
+	await _frames(40)
+	_expect(absf(angle_difference(game._iso_yaw, PI / 4)) < 0.02 and game._swing == 0.0, "and nothing turns it: not E, C, the mouse or a finger")
+	await _snap("iso_still")
 	await _tap(KEY_V)
 	_expect(game.cam.projection == Camera3D.PROJECTION_PERSPECTIVE and part[0].get_instance_transform(part[1]).is_equal_approx(part[2]), "V goes back and houses regrow")
 	_key(KEY_Q, true)

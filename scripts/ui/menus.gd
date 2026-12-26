@@ -6,7 +6,7 @@ var mode := ""
 var log := {}
 var pixels := 1
 var iso := false
-var by_hand := false
+var still := false
 var testing := false         ## riding a map from the editor
 
 var page := ""               ## "" the home screen, or an app: "settings", "controls", "careers"
@@ -183,7 +183,7 @@ func _settings(s: Rect2) -> void:
 	text(s.position + Vector2(1, 0), "Settings", Color.WHITE)
 	var y := s.position.y + 20
 	for q in [["Pixels", ["chunky", "fine", "sharp"][pixels], "pixels", true],
-			["Camera", ("isometric, by hand" if by_hand else "isometric") if iso else "chase", "view", true],
+			["Camera", ("isometric" if still else "aerial") if iso else "chase", "view", true],
 			["Radio", Sfx.radio.station_name() if Sfx.radio.station >= 0 else "off", "radio", true],
 			["Radio volume", ["quiet", "normal", "loud"][Sfx.radio.level], "radio_level", Sfx.radio.station >= 0],
 			["Sound", "off" if Sfx.muted else "on", "mute", true],
@@ -200,16 +200,19 @@ func _settings(s: Rect2) -> void:
 	button(Rect2(s.position.x, s.end.y - 22, s.size.x, 22), "Back", back, true, Color("56627a"))
 
 const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"], ["F", "enter, buy"], ["Tab", "route planner"], ["Q E", "turn the camera"],
-	["C", "look back, quarter turn"], ["V", "next camera (3)"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
+	["C", "look back"], ["V", "next camera (3)"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
 
-const THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["Slide", "slide round a bend"], ["Horn", "horn"], ["Map", "route planner"], ["Cam", "next camera (3)"],
-	["Drag", "turn the camera"], ["Pinch", "zoom view or map"], ["Green", "button: enter, buy"], ["Phone", "tap the tab to fold"], ["II", "pause, radio, sound"]]
+const THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["Slide", "slide round a bend"], ["Horn", "horn"], ["map", "route planner"], ["camera", "next camera (3)"],
+	["Drag", "turn the camera"], ["Pinch", "zoom view or map"], ["Green", "button: enter, buy"], ["Phone", "tap the tab to fold"], ["pause", "pause, radio, sound"]]
 
 func _controls(s: Rect2) -> void:
 	text(s.position + Vector2(1, 0), "Controls", Color.WHITE)
 	var y := s.position.y + 17
 	for k in THUMBS if Touch.on() else KEYS:
-		text(Vector2(s.position.x + 1, y), k[0], GOLD)
+		if Glyphs.ART.has(k[0]):
+			Glyphs.put(self, k[0], Vector2(s.position.x + 1, y + 3))
+		else:
+			text(Vector2(s.position.x + 1, y), k[0], GOLD)
 		text(Vector2(s.position.x + (64 if Touch.on() else 48), y), k[1], TEXT)
 		y += 14
 	text(Vector2(s.position.x + 1, y + 1), "Green ring: deliver here", Color("6fe3a0"))

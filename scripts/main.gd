@@ -56,9 +56,9 @@ var _leaves := CPUParticles3D.new()
 var _open := 0.0                   ## how far the see-through circle has opened
 var _open_hold := 0.0
 var pixels := 1              ## 3D detail: 0 chunky (320x180), 1 fine (640x360), 2 sharp (window resolution)
-var iso := true               ## isometric view instead of the chase camera
-var by_hand := false          ## the isometric view stays as you turn it, instead of following the bike
-var _turned := PI / 4           ## which way you have turned it
+var iso := true               ## seen from high up (aerial or isometric) instead of the chase camera
+var still := false            ## isometric: always from the same corner. Else aerial, which follows the bike
+var _corner := PI / 4           ## the corner the isometric view looks from
 var zoom := [CHASE_ZOOM, 1.0]        ## wheel zoom of the chase and isometric views, 1 = normal, more = further out
 var _zoom := [CHASE_ZOOM, 1.0]       ## the same, eased
 var _iso_on := false          ## what the world is currently set up for
@@ -760,10 +760,6 @@ func _unhandled_input(e: InputEvent) -> void:
 		Sfx.toggle_mute()
 	elif e.is_action_pressed("view") and state == RIDE:
 		_switch_view()
-	elif by_hand and iso and state == RIDE and e.is_action_pressed("back_look"): # on to the next corner
-		_turned = snappedf(_turned - PI / 4, PI / 2) + PI * 0.75
-	elif by_hand and iso and state == RIDE and e is InputEventMouseMotion and e.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
-		_turned -= e.relative.x * 0.01
 	elif e.is_action_pressed("pause"):
 		if menus.visible and menus.back():
 			pass
@@ -820,9 +816,7 @@ func pinch(p: Vector2, ratio: float) -> void:
 
 ## A finger drawn over the road by so many pixels turns the camera.
 func swing(by: float) -> void:
-	if by_hand and iso:
-		_turned -= by * 0.01
-	else:
+	if not (still and iso):
 		_swing = wrapf(_swing - by * 0.01, -PI, PI)
 		_swing_rest = 0.0
 
@@ -1170,20 +1164,19 @@ func _fold_phone(down: bool) -> void:
 		_save_settings()
 
 func _switch_view() -> void:
-	if iso and not by_hand:
-		by_hand = true
-		_turned = _iso_yaw
+	if iso and not still:
+		still = true
 	else:
 		iso = not iso
-		by_hand = false
+		still = false
 	_apply_view()
 	_save_settings()
-	GS.toast.emit("Camera: " + ("turn it yourself with Q, E or the right mouse button" if by_hand else "isometric, follows the bike" if iso else "chase"), GS.INFO)
+	GS.toast.emit("Camera: " + ("chase" if not iso else "isometric" if still else "aerial"), GS.INFO)
 
 ## Sets the camera, shadows, rain and houses up for the chosen view.
 func _apply_view() -> void:
 	menus.iso = iso
-	menus.by_hand = by_hand
+	menus.still = still
 	menus.queue_redraw()
 	var on := iso and state != TITLE or state == EDIT
 	if on == _iso_on:
@@ -1250,9 +1243,8 @@ func _hidden_at(at: Vector2, ground: float, deck: int) -> float:
 	return INF
 
 func _iso_camera(dt: float) -> void:
-	if by_hand:
-		_turned += Input.get_axis("turn_left", "turn_right") * TURN * dt
-		_iso_yaw = lerp_angle(_iso_yaw, _turned, 1.0 - exp(-12.0 * dt))
+	if still:
+		_iso_yaw = lerp_angle(_iso_yaw, _corner, 1.0 - exp(-12.0 * dt))
 	else:
 		var d := _behind(dt)
 		_iso_yaw = atan2(-d.x, -d.y)
@@ -1315,8 +1307,7 @@ func _load_settings() -> void:
 		var older := not f.has_section_key("view", "defaults") # from when the game began in a close chase view
 		if not older:
 			iso = bool(f.get_value("view", "isometric", iso))
-			by_hand = iso and bool(f.get_value("view", "by_hand", false))
-			_turned = float(f.get_value("view", "hand", _turned))
+			still = iso and bool(f.get_value("view", "by_hand", false))
 		hud.folded = bool(f.get_value("view", "phone_down", false))
 		hud._mini.zoom = clampf(float(f.get_value("view", "zoom_phone", Hud.Minimap.ZOOM)), Hud.Minimap.FAR, Hud.Minimap.NEAR)
 		Sfx.radio.tune_to(int(f.get_value("radio", "station", 0)))
@@ -1335,8 +1326,7 @@ func _save_settings() -> void:
 		f.set_value("view", "pixels", pixels)
 		f.set_value("view", "touch", Touch.mode)
 		f.set_value("view", "isometric", iso)
-		f.set_value("view", "by_hand", by_hand)
-		f.set_value("view", "hand", wrapf(_turned, -PI, PI))
+		f.set_value("view", "by_hand", still)
 		f.set_value("view", "defaults", 2)
 		f.set_value("view", "phone_down", hud.folded)
 		f.set_value("view", "zoom_chase", zoom[0])

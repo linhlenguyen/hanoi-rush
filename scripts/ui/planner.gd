@@ -194,7 +194,7 @@ func _dot_under(m: Vector2):
 		return null
 	map.layout(_map_rect().grow(-3))
 	var best = null
-	var least := 12.0 if Touch.on() else 7.0
+	var least := 12.0 if Touch.on() else 8.0
 	for p in GS.cargo + (GS.offers.get(wid, []) if wid != "" else []):
 		var d := map.to_map(p.stop).distance_to(m)
 		if d < least and map.shows(p.stop):
@@ -374,8 +374,8 @@ func _draw_map(r: Rect2) -> void:
 			if not map.shows(p.stop):
 				continue
 			var c := map.to_map(p.stop).floor()
-			draw_rect(Rect2(c - Vector2(2, 2), Vector2(5, 5)), INK)
-			draw_rect(Rect2(c - Vector2(1, 1), Vector2(3, 3)), Color(GS.KINDS[p.kind].col))
+			draw_circle(c, 6.0, INK)
+			draw_circle(c, 4.5, Color(GS.KINDS[p.kind].col))
 	if chosen != null:
 		hit(r, _choose.bind(null))
 	if who != null:

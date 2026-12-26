@@ -22,10 +22,10 @@ Open `project.godot` in Godot 4.6 or 4.7 and press F5.
 | F or Enter | Use a warehouse, garage or petrol station; order at a food stall |
 | Tab | Route planner (pauses the clock) |
 | H | Horn: riders ahead move over |
-| V | Next camera: isometric behind the bike (the default), isometric turned by hand, street view |
+| V | Next camera: aerial, high behind the bike (the default); isometric, always from the same corner; chase, down in the street |
 | Mouse wheel | Zoom in and out (each camera remembers its own zoom); over the phone's map, zoom the map |
-| Q, E | Turn the camera gradually (hold); right-drag also turns the one you turn by hand |
-| C | Look back (hold); a quarter turn in the view you turn by hand |
+| Q, E | Turn the camera gradually (hold); the isometric one stays put |
+| C | Look back (hold); not in the isometric view |
 | R | Radio: next station, then off (d-pad up on a gamepad). Volume is in the settings |
 | P, Page Up/Down, or the arrow on the phone | Fold the phone away or bring it back (d-pad down on a gamepad) |
 | M, F11, Esc | Mute, fullscreen, pause |
@@ -34,12 +34,12 @@ Gamepads work for riding; the menus need a mouse.
 
 ### On a phone
 
-Hold it on its side. The touch controls come up by themselves on phones and at the first touch of a screen; **Settings > Touch controls** can fix them on or off.
+The game always lies on its side, even with the phone's rotation locked. The touch controls come up by themselves on phones and at the first touch of a screen; **Settings > Touch controls** can fix them on or off.
 
 - **Joystick (left):** up to go, down to brake, sideways to steer.
-- **Buttons (right):** Slide, Horn, Map (route planner), Cam (next camera) and pause.
+- **Buttons (right):** Slide and Horn, then icons for the next camera, the map (route planner) and pause.
 - **Green button:** appears wherever there is something to enter, buy or take.
-- **Fingers on the road:** drag to turn the camera, pinch to zoom. Pinching works on the maps too.
+- **Fingers on the road:** drag to turn the camera (not the isometric one), pinch to zoom. Pinching works on the maps too.
 
 `scripts/ui/touch_pad.gd` has the joystick and buttons, `touch.gd` decides when they show. The map editor needs a mouse and keyboard.
 

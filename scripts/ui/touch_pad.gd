@@ -8,7 +8,7 @@ const ACTIONS := ["throttle", "brake", "left", "right"]
 var game: Node
 var stick := Vector2.ZERO            ## -1..1, up is negative
 var fingers := {}                    ## finger -> {what, from, at, moved}
-var buttons := {}                    ## name -> [middle, radius, words, action]
+var buttons := {}                    ## name -> [middle, radius, word or icon, action]
 var _middle := Vector2.INF           ## where the thumb came down
 
 func _ready() -> void:
@@ -34,7 +34,7 @@ func _layout() -> void:
 	# beside the phone while it is up, above it once it is folded away
 	var foot := Vector2(lerpf(ph.position.x - 32.0, size.x - 38.0, down), lerpf(size.y - 34.0, ph.position.y - 46.0, down))
 	buttons = {"slide": [foot, 23.0, "Slide", "slide"], "horn": [foot - Vector2(0, 50), 20.0, "Horn", "horn"],
-		"pause": [Vector2(size.x - 25, 23), 17.0, "", "pause"], "plan": [Vector2(size.x - 65, 23), 17.0, "Map", "plan"], "view": [Vector2(size.x - 105, 23), 17.0, "Cam", "view"]}
+		"pause": [Vector2(size.x - 25, 23), 17.0, "pause", "pause"], "plan": [Vector2(size.x - 65, 23), 17.0, "map", "plan"], "view": [Vector2(size.x - 105, 23), 17.0, "camera", "view"]}
 
 func _act(action: String, down: bool) -> void:
 	var e := InputEventAction.new()
@@ -151,8 +151,7 @@ func _draw() -> void:
 		var lit: bool = b in pressed
 		draw_circle(q[0], q[1], Color(APP, 0.85) if lit else Color(INK, 0.5))
 		draw_arc(q[0], q[1], 0.0, TAU, 32, Color(1, 1, 1, 0.55), 1.0)
-		if b == "pause":
-			for x in [-5, 2]:
-				draw_rect(Rect2(q[0] + Vector2(x, -6), Vector2(3, 12)), Color.WHITE)
+		if Glyphs.ART.has(q[2]):
+			Glyphs.put(self, q[2], q[0] - Glyphs.tex(q[2]).get_size() + Vector2(0.5, 0.5), 2)
 		else:
 			text_mid(q[0] - Vector2(0, 7), q[2], Color.WHITE)
