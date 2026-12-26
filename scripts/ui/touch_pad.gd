@@ -30,9 +30,12 @@ func _process(_dt: float) -> void:
 
 func _layout() -> void:
 	reach = 34.0 if not tall() else 55.0
-	if tall(): # all along the foot, and down the right side
+	if tall(): # all down the right side, over the phone: the longer the screen, the bigger
 		var x := size.x - 28.0
-		buttons = {"slide": [Vector2(size.x - 43, size.y - 74), 35.0, "slide", "slide"], "horn": [Vector2(size.x - 119, size.y - 40), 30.0, "horn", "horn"],
+		var t := clampf((size.y - 533.0) / 100.0, 0.0, 1.0)
+		var h := lerpf(22.0, 27.0, t)
+		var s := lerpf(24.0, 31.0, t)
+		buttons = {"horn": [Vector2(size.x - 6 - h, 157 + h), h, "horn", "horn"], "slide": [Vector2(size.x - 6 - s, 162 + h * 2 + s), s, "slide", "slide"],
 			"pause": [Vector2(x, 30), 22.0, "pause", "pause"], "plan": [Vector2(x, 80), 22.0, "map", "plan"], "view": [Vector2(x, 130), 22.0, "camera", "view"]}
 		return
 	var ph: Rect2 = game.hud.phone_rect()
@@ -65,7 +68,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _stick_zone() -> Rect2:
-	return Rect2(0, size.y - 156.0, 176, 156) if not tall() else Rect2(0, size.y - Hud.THUMBS, 146, Hud.THUMBS)
+	return Rect2(0, size.y - 156.0, 176, 156) if not tall() else Rect2(0, size.y - Hud.THUMBS, Hud.THUMBS, Hud.THUMBS)
 
 func _down(i: int, p: Vector2) -> void:
 	_layout()

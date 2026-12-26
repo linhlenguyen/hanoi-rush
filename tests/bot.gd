@@ -735,6 +735,8 @@ func _upright() -> void:
 		pl.place(GS.poi("ga").stop, pl.forward())
 		await _frames(6)
 		_expect(hud.prompt_button.has_area() and view.encloses(hud.prompt_button) and not hud.prompt_button.intersects(hud.fold_tab()), "the green button is clear of the phone")
+		var near: Array = pad.buttons.slide
+		_expect(near[0].distance_to(near[0].clamp(hud.prompt_button.position, hud.prompt_button.end)) > near[1], "and of the slide button")
 		await _snap("prompt")
 		await _touch_at(hud.prompt_button.get_center())
 		_expect(P.visible, "it opens the depot")

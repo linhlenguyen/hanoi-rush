@@ -135,14 +135,10 @@ func _ready() -> void:
 		_purse = GS.money
 		_change_t = 0.0)
 
-const THUMBS := 138.0            ## upright: what the joystick and the buttons need at the foot
+const THUMBS := 138.0            ## upright: what the joystick needs at the foot, both ways
 
 ## Where the rider's phone sits: the lower right corner, its foot out of sight.
-## Upright: a wide one, on its side above the thumbs, that folds down to its first line.
 func phone_rect() -> Rect2:
-	if tall():
-		var h := lerpf(130.0, 34.0, smoothstep(0.0, 1.0, _fold))
-		return Rect2(8, size.y - (THUMBS if Touch.on() else 8.0) - h, size.x - 16, h)
 	return Rect2(size.x - 160, size.y - lerpf(260.0, 33.0, smoothstep(0.0, 1.0, _fold)), 152, 272)
 
 func raised() -> bool:
@@ -156,8 +152,6 @@ func fold(down: bool) -> void:
 ## The tab on top of the phone that folds it away and brings it back.
 func fold_tab() -> Rect2:
 	var ph := phone_rect()
-	if tall(): # leaves the left side to the passenger
-		return Rect2(ph.end.x - 62, ph.position.y - 17, 50, 19)
 	return Rect2(ph.get_center().x - 23, ph.position.y - 15, 46, 17)
 
 func _draw_tab() -> void:
@@ -196,21 +190,22 @@ func _process(dt: float) -> void:
 		var up := 31.0 if _idle() else 0.0 # nothing to steer by: the map takes the room
 		_mini.size = Vector2(ph.size.x - 12, 106 + up)
 		_mini.position = ph.position + Vector2(6, 64 - up)
-		if tall():
-			_mini.position = ph.position + Vector2(6, 34)
-			_mini.size = Vector2(floorf(ph.size.x * 0.5) - 8, maxf(0.0, ph.size.y - 40.0))
-			_mini.visible = _mini.size.y > 16.0
 		_mini.k = lerpf(_mini.k, _mini.zoom, 1.0 - exp(-14.0 * get_process_delta_time()))
 		_mini.queue_redraw()
 		queue_redraw()
 
-var _stack := 0.0               ## upright: how tall the panels standing on the phone are
-
-## Upright: the foot of the road view, just above the phone and what stands on it.
+## Upright: the foot of the road view, just above the phone and the joystick.
 func _road_end() -> float:
-	return floorf(phone_rect().position.y - maxf(40.0, _stack + 24.0))
+	return floorf(minf(phone_rect().position.y, size.y - (THUMBS if Touch.on() else 0.0)) - 40.0)
 
 var _down := 0.0                ## upright: how far down the left side the notices have come
+
+## How far right the green button may reach: upright, a short screen has the slide button beside it.
+func _prompt_end() -> float:
+	var q: Array = game.pad.buttons.get("slide", [])
+	if tall() and Touch.on() and q.size() and _road_end() - 32.0 < q[0].y + q[1]:
+		return q[0].x - q[1] - 8.0
+	return size.x - 8.0
 
 func _draw() -> void:
 	_down = 106.0
@@ -219,28 +214,23 @@ func _draw() -> void:
 	_phone()
 	_dash()
 	var b := size.y - (74.0 if Touch.on() else 0.0) # above the joystick
-	if tall():
-		b = phone_rect().position.y + 53.0 # on top of the phone
 	var px := 8.0
 	for id in GS.perks: # what you ate and when it wears off
 		if GS.has_perk(id):
 			var t := "%s %s" % [id.capitalize(), GS.clock_text(GS.perks[id])]
+			if tall() and px > 8.0 and px + width(t) + 10 > phone_rect().position.x: # a row of its own, beside the phone
+				px = 8.0
+				b -= 17.0
 			rbox(Rect2(px, b - 72, width(t) + 10, 15), GLASS)
 			text(Vector2(px + 5, b - 72), t, PERK_COL[id])
 			px += width(t) + 13
-	var y := b - (90.0 if px > 8.0 else 72.0)
-	var above := _minded(y)
-	_stack = y - above + (18.0 if px > 8.0 else 0.0) + (16.0 if not GS.passenger().is_empty() else 0.0) # and room to talk
-	var over_it := 0.0
-	if tall() and prompt != "": # the green button goes between the panel and what is said
-		over_it = 46.0 + 14.0 * (_wrap(Touch.words(prompt), size.x - 54.0).size() - 1)
-	_aside(above, over_it)
+	_aside(_minded(b - (90.0 if px > 8.0 else 72.0)))
 	_home_chip()
 	_police_chip()
 	_radio_chip()
 	# messages
 	var top := 60.0 if not tall() else _down + 4.0
-	var room := size.x if not tall() else size.x - 52.0 # the buttons are on the right
+	var room := size.x if not tall() else size.x - 64.0 # the buttons are on the right
 	for i in toasts.size():
 		var t: Array = toasts[i]
 		if tall() and i < toasts.size() - 2: # the latest two will do
@@ -264,11 +254,11 @@ func _draw() -> void:
 	elif prompt != "":
 		var gap := 14.0 if prompt_icon != "" else 0.0
 		var tap := Touch.on() and prompt.begins_with("[F]")
-		var lines := _wrap(Touch.words(prompt), size.x - 40.0 - gap)
+		var lines := _wrap(Touch.words(prompt), (size.x if not tall() else _prompt_end()) - 40.0 - gap)
 		var w: float = lines.map(func(l): return width(l)).max() + 16 + gap
 		var r := Rect2(maxf(4.0, floorf(minf(size.x * 0.5 - w * 0.5, phone_rect().position.x - w - 4.0))), floorf(size.y * 0.72), w, 3 + 14 * lines.size())
 		if tall():
-			r.position = Vector2(floorf(size.x * 0.5 - w * 0.5), _road_end() + 14.0 - r.size.y)
+			r.position = Vector2(floorf(minf(size.x * 0.5 - w * 0.5, _prompt_end() - w)), _road_end() + 14.0 - r.size.y)
 		if tap:
 			prompt_button = r.grow(5)
 			rbox(prompt_button, APP.darkened(0.2), 7, Color.WHITE)
@@ -289,10 +279,10 @@ func _minded(y: float) -> float:
 		if p.kind != "fare" and not k.has("rule"):
 			continue
 		var rule: String = Fares.TEMPERS[p.temper].rule if p.kind == "fare" else k.rule
-		var r := Rect2(8, y - 13, 212 if not tall() else 188, 28)
+		var r := Rect2(8, y - 13, 212 if not tall() else 126, 28) # upright: beside the phone, over the joystick
 		rbox(r, GLASS)
 		Glyphs.put(self, "face" if p.kind == "fare" else "star", r.position + Vector2(5, 3))
-		text(r.position + Vector2(18, -1), p.name, TEXT)
+		text(r.position + Vector2(18, -1), fit(p.name, r.size.x - 28 - width(rule)), TEXT)
 		text_right(Vector2(r.end.x - 5, r.position.y - 1), rule, DIM)
 		var mood := LIME if p.cond > 0.7 else (GOLD if p.cond > 0.4 else RED)
 		var long := r.size.x - (10.0 if p.kind != "fare" else 77.0)
@@ -308,7 +298,7 @@ var said := Rect2()
 
 ## What is said on your own bike: a comic speech bubble over the passenger's panel, its tail on
 ## their face, in every view. Over the bike it would cover the road.
-func _aside(y: float, up := 0.0) -> void:
+func _aside(y: float) -> void:
 	said = Rect2()
 	for s in game.trouble.shouts:
 		if s[0] != game.player:
@@ -318,8 +308,14 @@ func _aside(y: float, up := 0.0) -> void:
 		if who != "": # the panel says who it is
 			words = words.trim_prefix(who + ": ")
 		var loud: bool = words.ends_with("!") and s[3] != Mates.KIND
-		var lines := _wrap(words, 168.0 if not tall() else size.x - 50.0)
+		var lines := _wrap(words, 168.0 if not tall() else 102.0)
 		var b := _bubble_size(lines, loud)
+		var up := 0.0
+		if tall() and prompt != "": # clear of the green button
+			var foot := _road_end() + 14.0
+			var top := foot - 13.0 - 14.0 * _wrap(Touch.words(prompt), _prompt_end() - 54.0).size()
+			if y + 6 - b.y < foot:
+				up = maxf(0.0, y + 6 - top)
 		said = _speech(Rect2(Vector2(10, y + 6 - b.y - up), b), lines, loud, 36.0, Vector2(17, y + 17), s[2])
 
 const PAD := Vector2(11, 6)
@@ -429,9 +425,6 @@ func _idle() -> bool:
 
 ## The phone on the handlebar: clock and weather, the next turn, the map, the stops, the load.
 func _phone() -> void:
-	if tall():
-		_wide_phone()
-		return
 	var ph := phone_rect()
 	_draw_tab()
 	phone(ph)
@@ -465,39 +458,6 @@ func _phone() -> void:
 func _load_col() -> Color:
 	var tippy := GS.top_heavy() # orange: careful in the bends, red: about to go over
 	return RED if game.player.sway > 0.2 else Color("ffb04a") if tippy > 0.15 else ON_SHEET
-
-## Upright: clock, weather and load along the top, the map on the left, the turn and the stops on the right.
-func _wide_phone() -> void:
-	var ph := phone_rect()
-	_draw_tab()
-	phone(ph)
-	var x := ph.position.x + 6
-	var y := ph.position.y
-	text(Vector2(x + 4, y + 3), GS.clock_text(GS.minute), Color.WHITE, 32)
-	Glyphs.put(self, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(x + 72, y + 4), 2)
-	var ahead := GS.weather.next(GS.minute)
-	if not ahead.is_empty():
-		Glyphs.put(self, Glyphs.sky(ahead[1], ahead[0]), Vector2(x + 106, y + 3))
-		text(Vector2(x + 102, y + 16), GS.clock_text(ahead[0]), DIM)
-	if ph.size.y < 126.0: # folded, or on its way
-		return
-	icon_pkg(Vector2(x + 150, y + 6), Color("c9a06b"))
-	text(Vector2(x + 163, y + 3), "%d/%d  %d kg" % [GS.used(), GS.capacity(), roundi(GS.load_kg())], _load_col())
-	bar(Rect2(x + 150, y + 21, ph.size.x - 166, 5), float(GS.used()) / GS.capacity(), APP, LINE)
-	var r := Rect2(_mini.position.x + _mini.size.x + 4, y + 34, 0, ph.size.y - 40)
-	r.size.x = ph.end.x - 6 - r.position.x
-	draw_rect(r, SHEET)
-	var sos: Dictionary = game.mates.status()
-	var card := game.fares.request != null or not sos.is_empty()
-	if not card or not _idle():
-		_next_turn(r.position.x, r.position.y, r.size.x)
-	var low := Rect2(r.position.x, r.end.y - 88, r.size.x, 88)
-	if game.fares.request != null:
-		_ride_request(low)
-	elif card:
-		_rescue(low, sos)
-	else:
-		_stops(r.position.x, r.position.y + (2 if _idle() else 33), r.size.x, 2)
 
 func _next_turn(x: float, y: float, w: float) -> void:
 	if not _idle():
