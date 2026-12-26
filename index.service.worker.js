@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1798317458|2997158';
+const CACHE_VERSION = '1798318956|2820322';
 /** @type {string} */
 const CACHE_PREFIX = 'Hanoi Rush-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
