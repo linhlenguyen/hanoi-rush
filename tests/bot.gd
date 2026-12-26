@@ -797,6 +797,9 @@ func _upright() -> void:
 		await _touch_at(hud.prompt_button.get_center())
 		await _frames(8)
 		_expect(not GS.passenger().is_empty(), "a passenger gets on")
+		GS.finish_meal("alley_food")
+		GS.finish_meal("cafe")
+		GS.minute += 60.0
 		game.trouble.shouts.append([pl, "This is a long remark about the traffic, the weather and my cousin's wedding", 0.0, Color.WHITE])
 		await _frames(30)
 		_expect(hud.said.has_area() and view.encloses(hud.said) and hud.said.position.y > (game.on_screen(pl.pos, 0.2) * pad.size).y and not hud.said.intersects(hud.phone_rect()), "what they say is clear of the bike and the phone (%s, %s)" % [hud.said, game.on_screen(pl.pos, 0.2) * pad.size])
@@ -809,6 +812,8 @@ func _upright() -> void:
 		await _frames(3)
 		game._show_only(game.homes)
 		game.homes.open(GS.home)
+		await _within(game.homes, "home_gear")
+		game.homes._show_gear(false)
 		await _within(game.homes, "homes")
 		game.homes._look_at("phoco")
 		await _within(game.homes, "homes_other")
@@ -1466,6 +1471,19 @@ func _people() -> void:
 	game._cam_pos = Vector3.INF
 	await _ticks(20)
 	await _snap("at_home")
+	# your own upgrades are at home
+	GS.money = 400
+	GS.up.service = 0
+	await _tap(KEY_F)
+	await _frames(3)
+	await _snap("home_gear")
+	await _mouse(game.homes.labels[GS.cash(150)].get_center(), true, true)
+	_expect(GS.up.service == 1 and GS.money == 250, "buying an upgrade at home works")
+	await _mouse(game.homes.labels["Places to live"].get_center(), true, true)
+	await _frames(3)
+	_expect(game.homes.labels.has("phoco") and game.homes.labels.has("Go to bed, end the day"), "the places are on the other tab")
+	await _snap("home_places")
+	await _tap(KEY_F)
 	# another place, and to bed in it
 	GS.money = 2000
 	var there: Dictionary = GS.poi("vuon")
@@ -1832,8 +1850,7 @@ func _ui() -> void:
 	await _frames(5)
 	await _tap(KEY_F)
 	_expect(game.shop.visible, "F opens the garage")
-	await _mouse(game.shop.labels[GS.cash(150)].get_center(), true, true)
-	_expect(GS.up.service == 1, "buying an upgrade works")
+	_expect(not game.shop.labels.has(GS.cash(150)) and game.shop.labels.has(GS.cash(100)), "it sells parts, not your own upgrades")
 	await _snap("garage")
 	GS.money = 5000
 	for id in ["trau150", "lua125"]:
@@ -2162,7 +2179,7 @@ func _ui() -> void:
 	law.clear()
 	# a battered bike smokes, weaves and is slower to answer
 	var drift := []
-	for shape in [1.0, 0.12]:
+	for shape in [1.0, 0.3, 0.0]:
 		GS.condition = shape
 		pl.place(av.at(12.0, 4.0), av.dir)
 		pl.grace = 30.0
@@ -2178,7 +2195,8 @@ func _ui() -> void:
 		drift.append(off)
 		_expect(pl._smoke.emitting == (shape < 0.5), "smoke at %d%%: %s" % [shape * 100, pl._smoke.emitting])
 	await _snap("wreck")
-	_expect(drift[1] > drift[0] + 0.08, "a wreck wanders off line by itself (%.2f rad, sound bike %.2f)" % [drift[1], drift[0]])
+	_expect(drift[1] < drift[0] + 0.02, "a damaged bike still holds its line (%.2f rad, sound bike %.2f)" % [drift[1], drift[0]])
+	_expect(drift[2] > drift[0] + 0.08, "a wreck wanders off line by itself (%.2f rad)" % drift[2])
 	GS.condition = 1.0
 	pl.grace = 0.0
 	law._calm = 9999.0 # the rest of the test is not about the police
@@ -2261,6 +2279,9 @@ func _ui() -> void:
 		_expect(GS.has_perk(perk) and GS.minute - before > GS.MENU[kind].takes and not pl.frozen, "%s takes time and leaves you %s" % [kind, perk])
 	_expect(GS.money == 30, "and costs money (%d left)" % GS.money)
 	await _snap("perks")
+	GS.minute = GS.perks.awake - 9.0
+	await _frames(4)
+	await _snap("perks_ending")
 	GS.cargo.clear()
 	GS.energy = 0.0
 	await _frames(5)

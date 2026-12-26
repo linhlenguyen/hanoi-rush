@@ -239,7 +239,7 @@ func step(dt: float) -> void:
 	f = forward()
 	var side := Vector2(-f.y, f.x)
 	var slip := vel.dot(side)
-	var grip := (8.5 + 1.4 * tires) * (1.0 - 0.4 * GS.wreck()) * (1.0 - 0.45 * wet) * (0.22 if in_slide else 1.0)
+	var grip := (8.5 + 1.4 * tires) * (1.0 - 0.4 * GS.unruly()) * (1.0 - 0.45 * wet) * (0.22 if in_slide else 1.0)
 	vel -= side * slip * (1.0 - exp(-grip * dt))
 	_blow(side, v, dt)
 	if in_slide and v > 0.0:
@@ -423,8 +423,8 @@ func _wade(dt: float, v: float) -> void:
 			GS.toast.emit("Water in the engine! Slow down or turn back", GS.BAD)
 		_drowned = 9.0
 
-## What a battered bike does to you: it smokes, pulls to one side, weaves and
-## now and then misses a beat. Returns the steering it adds by itself.
+## What a battered bike does to you: it smokes, and once it is all but finished it pulls to
+## one side, weaves and now and then misses a beat. Returns the steering it adds by itself.
 func _ailing(dt: float, v: float) -> float:
 	var w := GS.wreck()
 	_age += dt
@@ -439,6 +439,7 @@ func _ailing(dt: float, v: float) -> float:
 	soot.a = lerpf(0.35, 0.75, w)
 	_smoke.color = soot
 	_smoke.speed_scale = lerpf(0.7, 1.4, w)
+	w = GS.unruly()
 	_cough = maxf(0.0, _cough - dt)
 	if _cough <= 0.0 and v > 1.0 and randf() < dt * 0.9 * maxf(0.0, w - 0.25):
 		_cough = randf_range(0.15, 0.2 + 0.4 * w)

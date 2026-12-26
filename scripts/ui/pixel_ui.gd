@@ -130,6 +130,29 @@ func button(r: Rect2, label: String, cb: Callable, enabled := true, col := GREEN
 		labels[label] = r
 		hot.append([r, cb, null])
 
+## Something to buy: its icon, what it does, the levels it has and the price of the next.
+func item(r: Rect2, icon: Texture2D, title: String, desc: String, level: int, levels: int, cost: int, cb: Callable, open_to_buy := true) -> void:
+	box(r, PANEL2 if r.has_point(mouse) else PANEL)
+	draw_texture(icon, r.position + Vector2(4, floorf((r.size.y - 24) * 0.5)), Color.WHITE if open_to_buy and (level > 0 or GS.money >= cost) else Color(0.75, 0.75, 0.8))
+	text(r.position + Vector2(33, 0), title, TEXT)
+	for i in levels:
+		draw_rect(Rect2(r.end.x - 4 - (levels - i) * 9, r.position.y + 19, 7, 7), GREEN if i < level else INK)
+	text(r.position + Vector2(33, 13), fit(desc, r.size.x - 66), DIM)
+	if cost < 0:
+		text_right(Vector2(r.end.x - 8, r.position.y + 1), "MAX", LIME)
+	elif open_to_buy:
+		button(Rect2(r.end.x - 60, r.position.y + 2, 57, 14), GS.cash(cost), cb, GS.money >= cost, GREEN)
+	else:
+		text_right(Vector2(r.end.x - 8, r.position.y + 1), GS.cash(cost), DIM)
+
+static var _gear := {}           ## the icons of the rider's own upgrades
+
+func upgrade(r: Rect2, id: String, cb: Callable) -> void:
+	if not _gear.has(id):
+		_gear[id] = load("res://assets/icons/%s.png" % id)
+	var u: Dictionary = GS.UPGRADES[id]
+	item(r, _gear[id], u.name, u.next[GS.up[id]] if u.has("next") and GS.up[id] < u.cost.size() else u.desc, GS.up[id], u.cost.size(), GS.upgrade_cost(id), cb)
+
 func fresh() -> void: ## call first in _draw
 	hot.clear()
 	labels.clear()

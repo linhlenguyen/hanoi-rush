@@ -1058,7 +1058,7 @@ func _handover(dt: float) -> void:
 			"office":
 				hud.prompt = "[F] %s: %s in the till" % [GS.company.name, GS.cash(GS.company.till)]
 			"home":
-				hud.prompt = "[F] Home: go to bed, or move" if q.id == GS.home else ("[F] %s: move in" if GS.homes.has(q.id) or q.data.rent == 0 else "[F] %s: rent or buy") % q.name
+				hud.prompt = "[F] Home: sleep, upgrade or move" if q.id == GS.home else ("[F] %s: move in" if GS.homes.has(q.id) or q.data.rent == 0 else "[F] %s: rent or buy") % q.name
 			"fuel":
 				hud.prompt = ("[F] Swap battery  %s" if GS.electric() else "[F] Fill up  %s") % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else ("Battery is full" if GS.electric() else "Tank is full")
 	elif speed < 3.0:
@@ -1076,8 +1076,7 @@ func _handover(dt: float) -> void:
 			hud.prompt_icon = Glyphs.STALL[s[2]]
 			hud.prompt = GS.no_sale(s[2])
 			if hud.prompt == "":
-				var more := "+%d%% stamina, " % roundi(minf(GS.rest_of(s[2]), 1.0 - GS.energy) * 100.0) if m.has("rest") and GS.energy < 0.99 else ""
-				hud.prompt = "[F] %s  %s, %d min: %s%s" % [m.name, GS.cash(GS.price_of(s[2])), m.takes, more, GS.PERKS[m.gives]] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
+				hud.prompt = "[F] %s  %s, %d min: %s" % [m.name, GS.cash(GS.price_of(s[2])), m.takes, GS.PERKS[m.gives]] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
 		if hud.prompt == "": # someone to talk to comes first: the barriers can be seen anyway
 			for c in train.crossings:
 				if c.closed and c.at.distance_to(player.pos) < 22.0:

@@ -199,7 +199,7 @@ func _go_home(s: Rect2) -> void:
 	var short := GS.energy < GS.home_need()
 	var lines := [[CityData.home(GS.home).name, TEXT], ["%.1f km away" % (GS.home_dist / 1000.0), TEXT],
 		["Takes %d%% stamina" % ceili(GS.home_need() * 100.0), TEXT], ["You have %d%%" % roundi(GS.energy * 100.0), RED if short else LIME],
-		["Eat something first!" if short else "Press F at the door to sleep.", RED if short else DIM]]
+		["Too far: you may pass out!" if short else "Press F at the door to sleep.", RED if short else DIM]]
 	for i in lines.size():
 		text(s.position + Vector2(2, 42 + i * 15), lines[i][0], lines[i][1])
 	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 24)), "Show the way", _pick.bind("way_home"), true, Color("8f6fd8"))
@@ -261,8 +261,8 @@ const GUIDE := [
 		["Ride to a warehouse, tap the green button and load some parcels.", "Drag the stops into the order you want to ride them.", "Stop in the green ring to hand a parcel over. Late ones pay less."]],
 	["Passengers", ["face", ">", "star", ">", "coin"], ["A face over the street is someone who wants a ride. Stop beside them and press F.", "Some ring your phone: G takes the job, X turns it down.", "Ride the way they like and they tip more."],
 		["A face over the street is someone who wants a ride. Stop beside them and tap the green button.", "Some ring your phone: tap Take or No.", "Ride the way they like and they tip more."]],
-	["Three bars", ["pump", "wrench", "bowl"], ["F, fuel: fill up at a petrol station.", "B, bike: crashes damage it. A garage repairs it.", "S, stamina: food helps, sleep refills it. The red mark is what the way home takes. Run out and you pass out."]],
-	["Get rich", ["police", ">", "wrench", ">", "office"], ["Police fine you for red lights, the wrong side and pavements. Trains never stop.", "Buy better bikes and parts at a garage.", "Save %s to start your own company, then hire %d riders to be the biggest in Hanoi."]],
+	["Three bars", ["pump", "wrench", "bed"], ["F, fuel: fill up at a petrol station.", "B, bike: a garage repairs it.", "S, stamina: only sleep refills it. The red mark is the ride home. At zero you pass out.", "Food: fewer falls, better tips. Coffee: more speed."]],
+	["Get rich", ["police", ">", "wrench", ">", "office"], ["Police fine you for red lights, the wrong side and pavements. Trains never stop.", "Buy better bikes and parts at a garage, improve yourself at home.", "Save %s to start your own company, then hire %d riders to be the biggest in Hanoi."]],
 ]
 
 func _guide(s: Rect2) -> void:

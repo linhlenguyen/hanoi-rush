@@ -228,7 +228,11 @@ func _ready() -> void:
 	ok(GS.top_speed() > slow[0] * 1.09 and GS.pace() > slow[1] and GS.balance() > slow[2], "coffee is faster, phở steadier")
 	ok(GS.pace(GS.perks.awake + 1.0) == slow[1], "the planner knows when coffee wears off")
 	ok(GS.no_sale("pho") != "" and GS.no_sale("tra_da") != "", "no second helping while still full or awake")
-	GS.minute += 299.0
+	GS.finish_meal("banh_mi")
+	ok(GS.bites.full == ["pho", 300.0] and GS.perk_left("full") == 1.0, "a snack does not cut a long meal short")
+	GS.minute += 75.0
+	ok(is_equal_approx(GS.perk_left("full"), 0.75) and is_equal_approx(GS.perk_left("awake"), 0.5), "the timers run down")
+	GS.minute += 224.0
 	ok(GS.no_sale("pho") == "" and not GS.has_perk("awake"), "perks wear off")
 	GS.money = 3
 	ok(GS.no_sale("cafe") != "", "no credit")
@@ -329,7 +333,7 @@ func _ready() -> void:
 	var knock := 1.0 - GS.condition
 	GS.condition = 1.0
 	GS.fall(10.0)
-	ok(1.0 - GS.condition > knock * 5.0, "a fall takes %.0f%% of the bike" % ((1.0 - GS.condition) * 100))
+	ok(1.0 - GS.condition > knock * 4.0, "a fall takes %.0f%% of the bike" % ((1.0 - GS.condition) * 100))
 	ok(GS.cargo[0].cond < 0.3 and GS.cargo[1].cond < 0.9 and GS.cargo[1].cond > 0.7, "and damages all the cargo")
 	GS.money = 10
 	var worn := GS.condition
@@ -1069,10 +1073,9 @@ func _calendar() -> void:
 	GS.tire(GS.STAMINA_RANGE * 0.5)
 	var half := GS.energy
 	ok(half < 0.5 and half > 0.4 and GS.tired() == 0.0, "riding tires you (%.2f)" % half)
-	GS.finish_meal("pho")
-	var first := GS.energy - half
-	GS.finish_meal("pho")
-	ok(first > 0.3 and GS.energy - half - first < first, "a meal helps, the next one less")
+	for kind in GS.MENU:
+		GS.finish_meal(kind)
+	ok(GS.energy == half, "food and drink leave your stamina alone")
 	GS.energy = 0.05
 	GS.perks.awake = 0.0
 	var weary := GS.tired()

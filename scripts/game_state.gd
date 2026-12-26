@@ -18,7 +18,6 @@ const STAMINA_RANGE := 5000.0      ## metres you can ride on a night's sleep
 const START_MONEY := 80
 const GROGGY := 0.6                ## stamina you start with after passing out in the street
 const DEPOSIT := 3                 ## days of rent to pay when moving into a rented place
-const MEAL_FADE := 0.85            ## each meal of the day helps this much as well as the one before
 const NIGHT_PAY := 1.5
 
 const GOOD := Color("7de08a")
@@ -106,14 +105,14 @@ const RETIRED := {"engine": [150, 340, 700, 1300, 2200], "tires": [100, 240, 520
 	"box": [160, 380, 760, 1400, 2300], "frame": [120, 320, 700]}
 ## Pavement food: price, game minutes it takes, what it does and for how many minutes.
 const MENU := {
-	"pho":           {"name": "Phở", "price": 30, "takes": 12.0, "gives": "full", "lasts": 300.0, "rest": 0.35},
-	"banh_mi_stand": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0, "rest": 0.14},
-	"banh_mi":       {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0, "rest": 0.14},
-	"cafe":          {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0, "rest": 0.1},
-	"alley_cafe":    {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0, "rest": 0.1},
-	"alley_food":    {"name": "Bún chả", "price": 25, "takes": 10.0, "gives": "full", "lasts": 240.0, "rest": 0.28},
-	"alley_banh_mi": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0, "rest": 0.14},
-	"tra_da":        {"name": "Trà đá", "price": 4, "takes": 2.0, "gives": "awake", "lasts": 40.0, "rest": 0.04},
+	"pho":           {"name": "Phở", "price": 30, "takes": 12.0, "gives": "full", "lasts": 300.0},
+	"banh_mi_stand": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
+	"banh_mi":       {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
+	"cafe":          {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0},
+	"alley_cafe":    {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0},
+	"alley_food":    {"name": "Bún chả", "price": 25, "takes": 10.0, "gives": "full", "lasts": 240.0},
+	"alley_banh_mi": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
+	"tra_da":        {"name": "Trà đá", "price": 4, "takes": 2.0, "gives": "awake", "lasts": 40.0},
 	"sua_xe":        {"name": "Sửa xe", "price": 25, "takes": 10.0, "gives": "fix", "lasts": 0.0}, # not food: patches the bike
 	"xang_le":       {"name": "Xăng lẻ", "price": 0, "takes": 3.0, "gives": "gas", "lasts": 0.0}, # petrol by the bottle, see price_of
 }
@@ -132,7 +131,6 @@ var groggy := false                ## passed out last time: today starts short o
 var home := CityData.FIRST_HOME    ## where you live, see CityData.HOMES
 var homes := {}                    ## the ones you have bought: id -> true
 var home_dist := 0.0               ## metres to your own door from here, kept up to date by main
-var meals := 0                     ## eaten since you got up
 var dawns := 0                     ## nights worked through without going home
 var rating := 4.5
 var delivered_total := 0
@@ -154,6 +152,7 @@ var events: Array = []             ## what is on today, see Calendar
 var friends := {}                  ## riders you have helped -> whether they still owe you
 
 var perks := {"full": 0.0, "awake": 0.0}  ## clock time each one wears off
+var bites := {}                    ## perk -> [what gave it, minutes it had left just after]
 var cargo: Array = []              ## parcels on the bike
 var offers := {}                   ## warehouse id -> parcels
 var route: Array = []              ## stops: {"pkg": id} or {"poi": id}
@@ -294,7 +293,7 @@ func no_sale(kind: String) -> String:
 			return "%s: no use, your bike is electric" % m.name
 		if fuel > 1.0 - BOTTLE:
 			return "%s: your tank is full enough" % m.name
-	elif energy > 0.3 and perks[m.gives] - minute > m.lasts * 0.6: # it would add little, so save the money
+	elif perks[m.gives] - minute > m.lasts * 0.6: # it would add little, so save the money
 		return "%s: still %s until %s" % [m.name, m.gives, clock_text(perks[m.gives])]
 	if money < price_of(kind):
 		return "%s costs %s" % [m.name, cash(price_of(kind))]
@@ -321,15 +320,14 @@ func finish_meal(kind: String) -> void:
 		fuel = minf(1.0, fuel + BOTTLE)
 		toast.emit("A few bottles in the tank: %d%%" % roundi(fuel * 100.0), GOOD)
 		return
-	perks[m.gives] = maxf(perks[m.gives], minute + m.lasts)
-	var more := minf(rest_of(kind), 1.0 - energy)
-	energy += more
-	meals += 1
-	toast.emit("%s: %s%s until %s" % [m.name, "+%d%% stamina, " % roundi(more * 100.0) if more > 0.005 else "", PERKS[m.gives], clock_text(perks[m.gives])], GOOD)
+	if minute + m.lasts > perks[m.gives]:
+		perks[m.gives] = minute + m.lasts
+		bites[m.gives] = [kind, m.lasts]
+	toast.emit("%s: %s until %s" % [m.name, PERKS[m.gives], clock_text(perks[m.gives])], GOOD)
 
-## Stamina a meal puts back: less with every one you have had since you got up.
-func rest_of(kind: String) -> float:
-	return MENU[kind].get("rest", 0.0) * pow(MEAL_FADE, meals)
+## Share of a perk's time that is still to come.
+func perk_left(id: String) -> float:
+	return clampf((perks[id] - minute) / maxf(1.0, bites[id][1] if bites.has(id) else 1.0), 0.0, 1.0)
 
 ## Share of a day's stamina it takes to ride this far with what is on the bike.
 func effort(metres: float) -> float:
@@ -339,7 +337,7 @@ func tire(metres: float) -> void:
 	var was := energy
 	energy = maxf(0.0, energy - effort(metres))
 	if was > 0.2 and energy <= 0.2:
-		toast.emit("Getting tired: eat something, or ride home to bed", BAD)
+		toast.emit("Getting tired: ride home to bed", BAD)
 	elif was > 0.07 and energy <= 0.07:
 		toast.emit("You can hardly keep your eyes open!", BAD)
 
@@ -411,9 +409,13 @@ func live_traffic() -> bool:
 func spot_range() -> float:
 	return [32.0, 70.0, 120.0, 180.0][up.eyes]
 
-## 0 while the bike is sound, up to 1 for a wreck: drives the smoke, shaking and pulling.
+## 0 while the bike is sound, up to 1 for a wreck: how much it smokes and rattles.
 func wreck() -> float:
 	return clampf((0.55 - condition) / 0.45, 0.0, 1.0)
+
+## How hard it is to handle: nothing above a fifth of its health, all of it only at zero.
+func unruly() -> float:
+	return pow(clampf(1.0 - condition / 0.2, 0.0, 1.0), 2.0)
 
 func handover_time() -> float:
 	return 2.0 - 0.5 * up.hands
@@ -447,7 +449,6 @@ func start_day(evening := false) -> void:
 	if groggy:
 		toast.emit("Your whole body aches from passing out: only %d%% stamina today" % roundi(GROGGY * 100.0), BAD)
 	groggy = false
-	meals = 0
 	dawns = 0
 	events = Calendar.on(day)
 	cargo.clear()
@@ -457,6 +458,7 @@ func start_day(evening := false) -> void:
 	streak = 0
 	for k in perks:
 		perks[k] = 0.0
+	bites.clear()
 	weather.roll(day)
 	graph.roll_day(rng)
 	graph.set_events(events)
@@ -888,7 +890,7 @@ func hurt(force: float) -> void:
 		if p.frag > 0.0:
 			p.cond = maxf(0.0, p.cond - force * 0.028 * p.frag * stat("soft"))
 
-const FALL_BIKE := [0.15, 0.022]   ## share of the bike a fall costs: fixed, plus per unit of force
+const FALL_BIKE := [0.12, 0.018]   ## share of the bike a fall costs: fixed, plus per unit of force
 const FALL_CARGO := 0.07           ## damage to a fully fragile parcel per unit of force
 const FALL_STURDY := 0.2           ## how fragile ordinary parcels count as in a fall
 

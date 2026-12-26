@@ -215,16 +215,11 @@ func _draw() -> void:
 	_dash()
 	var b := size.y - ((74.0 if not tall() else 60.0) if Touch.on() else 0.0) # above the joystick
 	var px := 8.0
-	for id in GS.perks: # what you ate and when it wears off
+	for id in GS.perks: # what you ate, running out
 		if GS.has_perk(id):
-			var t := "%s %s" % [id.capitalize(), GS.clock_text(GS.perks[id])]
-			if tall() and px > 8.0 and px + width(t) + 10 > phone_rect().position.x: # a row of its own, beside the phone
-				px = 8.0
-				b -= 17.0
-			rbox(Rect2(px, b - 72, width(t) + 10, 15), GLASS)
-			text(Vector2(px + 5, b - 72), t, PERK_COL[id])
-			px += width(t) + 13
-	_aside(_minded(b - (90.0 if px > 8.0 else 72.0)))
+			_buff(Vector2(px, b - 82), id)
+			px += 60
+	_aside(_minded(b - (100.0 if px > 8.0 else 72.0)))
 	_home_chip()
 	_police_chip()
 	_radio_chip()
@@ -271,6 +266,28 @@ func _draw() -> void:
 			Glyphs.put(self, prompt_icon, r.position + Vector2(5, 4))
 		for i in lines.size():
 			text(r.position + Vector2(8 + gap, 1 + i * 14), lines[i], Color.WHITE if tap else GOLD)
+
+## A buff: what gave it, shaded round like a clock as it wears off, and the hours and minutes left.
+func _buff(at: Vector2, id: String) -> void:
+	var left := maxf(0.0, GS.perks[id] - GS.minute)
+	var ending := left < 15.0 and fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.4
+	var col: Color = RED if left < 15.0 else PERK_COL[id]
+	rbox(Rect2(at, Vector2(57, 25)), GLASS, 5, Color.WHITE if ending else col.darkened(0.25))
+	var icon: String = Glyphs.STALL[GS.bites[id][0]] if GS.bites.has(id) else {"full": "bowl", "awake": "cup"}[id]
+	Glyphs.put(self, icon, at + Vector2(4, 4), 2)
+	var c := at + Vector2(13, 13)
+	var gone := (1.0 - GS.perk_left(id)) * TAU
+	var from := 0.0
+	while from < gone - 0.001: # slices of a square, clockwise from the top
+		var to := minf(gone, from + TAU / 32.0)
+		var tri := PackedVector2Array([c])
+		for a in [from, to]:
+			var d := Vector2(sin(a), -cos(a))
+			tri.append(c + d * 11.0 / maxf(absf(d.x), absf(d.y)))
+		draw_primitive(tri, PackedColorArray([Color(0, 0, 0, 0.68), Color(0, 0, 0, 0.68), Color(0, 0, 0, 0.68)]), PackedVector2Array())
+		from = to
+	var m := ceili(left)
+	text(at + Vector2(28, 5), "%d:%02d" % [m / 60, m % 60], col)
 
 ## How the passenger and the delicate loads are doing, stacked upwards from y. Returns where the stack ends.
 func _minded(y: float) -> float:

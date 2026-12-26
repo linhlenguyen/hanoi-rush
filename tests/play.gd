@@ -341,11 +341,11 @@ func _choose_goal() -> Dictionary:
 		return GS.stop_loc(GS.route[0])
 	if not hungry.is_empty():
 		return hungry
-	if GS.energy < 0.6 and GS.meals < 4 and GS.money > 70 and _no_food <= 0.0:
+	if not GS.has_perk("full") and GS.energy > need + 0.25 and GS.money > 150 and _no_food <= 0.0:
 		_no_food = 60.0
 		hungry = _food()
 		if not hungry.is_empty():
-			why = "Stamina at %d%%: stopping for %s" % [roundi(GS.energy * 100.0), GS.MENU[hungry.meal].name]
+			why = "Stopping for %s: fewer falls, better tips" % GS.MENU[hungry.meal].name
 			return hungry
 	if GS.energy < need + 0.12:
 		bedtime = true
@@ -384,7 +384,7 @@ func _food() -> Dictionary:
 	var best := {}
 	var least := 520.0
 	for m in GS.city.seller_marks():
-		var d: float = m[0].distance_to(game.player.pos) + (0.35 - GS.MENU.get(m[1], {}).get("rest", 0.0)) * 1200.0 # a filling meal is worth a detour
+		var d: float = m[0].distance_to(game.player.pos) + (300.0 - GS.MENU.get(m[1], {}).get("lasts", 0.0)) * 1.4 # a filling meal is worth a detour
 		if m[1] in ["pho", "alley_food", "banh_mi_stand", "banh_mi"] and d < least and not GS.city.shut.has(m[0]) and GS.no_sale(m[1]) == "":
 			var l := GS.graph.locate(m[0])
 			var e := GS.graph.edges[l.edge]
