@@ -167,6 +167,16 @@ func _ready() -> void:
 		ok(seen.get(k, 0) > 20, "%s rides the Old Quarter" % k)
 	ok(astray == 0, "%d vehicles strayed off the road" % astray)
 	ok(still < 0.4, "traffic keeps moving: %.2f standing" % still)
+	var looks := {}
+	for i in 600:
+		for kind in Traffic.BODIES:
+			var a := tr.make(kind)
+			looks[a.look] = looks.get(a.look, 0) + 1
+	for kind in Traffic.BODIES:
+		for q in Traffic.BODIES[kind]:
+			ok(looks.get(q[0], 0) > 5, "%s is among the cars (%d)" % [q[0], looks.get(q[0], 0)])
+			var box := Models.get_mesh(q[0]).get_aabb()
+			ok(maxf(-box.position.z, box.end.z) <= Traffic.HALF_LEN[kind] + 0.1 and box.end.x <= Traffic.HALF_WID[kind] + 0.05 and box.position.y > -0.05, "%s fits the room a car has" % q[0])
 	print("traffic mix ", seen, " standing %.2f" % still)
 	tr.queue_free()
 	_railway(g, city)
@@ -650,10 +660,11 @@ func _homes() -> void:
 	for h in CityData.HOMES:
 		ok(not GS.poi(h.id).is_empty() and Vector2(h.at[0], h.at[1]).distance_to(GS.poi(h.id).stop) < 60.0, "%s stands in its own district" % h.name)
 	var far := GS.effort(1000.0)
-	GS.money = GS.deposit("hotay") - 1
-	ok(not GS.rent_home("hotay") and GS.home == CityData.FIRST_HOME, "no deposit, no room")
+	GS.money = 0
+	ok(GS.rent_home("hotay") and GS.home == "hotay" and GS.money == 0, "no deposit to move in")
+	GS.rent_home(CityData.FIRST_HOME)
 	GS.money = 10000
-	ok(GS.rent_home("hotay") and GS.money == 10000 - GS.deposit("hotay") and GS.effort(1000.0) < far, "a better bed takes you further")
+	ok(GS.rent_home("hotay") and GS.money == 10000 and GS.effort(1000.0) < far, "a better bed takes you further")
 	var before := GS.money
 	ok(GS.buy_home("vuon") and GS.home == "vuon" and GS.money == before - CityData.home("vuon").price and GS.rent() == 0, "bought: no more rent")
 	ok(not GS.buy_home("vuon"), "once is enough")
@@ -673,7 +684,7 @@ func _homes() -> void:
 	GS.money = 0
 	GS._pay_rent()
 	ok(GS.home == "lang", "an empty purse never cost you a home of your own")
-	ok(not GS.can_buy(CityData.FIRST_HOME) and not GS.rent_home("tro") and GS.rent_home(CityData.FIRST_HOME) and GS.money == 0, "without money you can still move back to the free room")
+	ok(not GS.can_buy(CityData.FIRST_HOME) and GS.rent_home("tro") and GS.rent_home(CityData.FIRST_HOME) and GS.money == 0, "without money you can still move back to the free room")
 	GS.homes = {}
 	GS.money = 0
 	GS.start_day()

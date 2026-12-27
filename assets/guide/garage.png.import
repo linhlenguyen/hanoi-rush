@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cahawkqecia6g"
-path="res://.godot/imported/bikes.png-556d5bc2052226c88b155dbbc2d1d3b9.ctex"
+uid="uid://tuxdl4cfbjmw"
+path="res://.godot/imported/garage.png-1aa8312ed5322544d7bb274642c6bbe1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guide/bikes.png"
-dest_files=["res://.godot/imported/bikes.png-556d5bc2052226c88b155dbbc2d1d3b9.ctex"]
+source_file="res://assets/guide/garage.png"
+dest_files=["res://.godot/imported/garage.png-1aa8312ed5322544d7bb274642c6bbe1.ctex"]
 
 [params]
 

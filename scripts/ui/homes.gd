@@ -128,8 +128,6 @@ func _card(r: Rect2) -> void:
 		text(Vector2(x, y), "Rent is free, for as long as you like.", LIME)
 	else:
 		text(Vector2(x, y), "Rent %s a day" % GS.cash(h.rent), TEXT)
-		if not here:
-			text(Vector2(x, y + 15), "and %s deposit" % GS.cash(GS.deposit(h.id)), DIM)
 		text_right(Vector2(r.end.x - 8, y), "or buy: %s" % GS.cash(h.price), TEXT)
 	text_right(Vector2(r.end.x - 8, y + 15), _stamina(h), LIME if h.rest > 1.0 else (DIM if h.rest == 1.0 else RED))
 	var a := Rect2(x, r.end.y - 27, 150, 20)
@@ -141,6 +139,6 @@ func _card(r: Rect2) -> void:
 	elif mine or h.rent == 0:
 		button(a, "Move in", _move if mine else _rent)
 	else:
-		button(a, "Rent  %s" % GS.cash(GS.deposit(h.id)), _rent, GS.can_rent(h.id))
+		button(a, "Rent  %s/day" % GS.cash(h.rent), _rent, GS.can_rent(h.id))
 	if pick == at and not mine and h.price > 0:
 		button(Rect2(r.end.x - 158, a.position.y, 150, 20), "Buy  %s" % GS.cash(h.price), _buy, GS.can_buy(h.id), GOLD)

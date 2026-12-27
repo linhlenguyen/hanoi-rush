@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bccpq7b843tpc"
-path="res://.godot/imported/repair.png-6c2121016a0e2b6b24ae8420fae0c13d.ctex"
+uid="uid://dq2f7lgjjrcjr"
+path="res://.godot/imported/smoke.png-26455b1d19f0ed997c6545fbed7ee496.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guide/repair.png"
-dest_files=["res://.godot/imported/repair.png-6c2121016a0e2b6b24ae8420fae0c13d.ctex"]
+source_file="res://assets/guide/smoke.png"
+dest_files=["res://.godot/imported/smoke.png-26455b1d19f0ed997c6545fbed7ee496.ctex"]
 
 [params]
 

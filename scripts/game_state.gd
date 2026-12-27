@@ -18,7 +18,6 @@ const SLEEP := 540.0               ## minutes between going home and setting out
 const STAMINA_RANGE := 5000.0      ## metres you can ride on a night's sleep
 const START_MONEY := 80
 const GROGGY := 0.6                ## stamina you start with after passing out in the street
-const DEPOSIT := 3                 ## days of rent to pay when moving into a rented place
 const NIGHT_PAY := 1.5
 
 const GOOD := Color("7de08a")
@@ -363,20 +362,16 @@ func should_head_home() -> bool:
 func rent() -> int:
 	return 0 if homes.has(home) else CityData.home(home).rent
 
-func deposit(id: String) -> int:
-	return CityData.home(id).rent * DEPOSIT
-
 func can_rent(id: String) -> bool:
-	return id != home and not homes.has(id) and (deposit(id) == 0 or money >= deposit(id))
+	return id != home and not homes.has(id)
 
 func can_buy(id: String) -> bool:
 	return not homes.has(id) and CityData.home(id).price > 0 and money >= CityData.home(id).price
 
-## Move into a rented place. The first room is free, even for those in debt.
+## Move into a rented place. Nothing to pay until the end of the day.
 func rent_home(id: String) -> bool:
 	if not can_rent(id):
 		return false
-	money -= deposit(id)
 	home = id
 	return true
 

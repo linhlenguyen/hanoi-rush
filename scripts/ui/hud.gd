@@ -643,13 +643,13 @@ func _dash() -> void:
 	text(r.position + Vector2(8, 0), "%d" % roundi(game.player.vel.length() * 3.6), dark, 32)
 	text(r.position + Vector2(8, 27), "km/h", dark)
 	var y := r.position.y + 2
-	for g in [["F", GS.fuel, 0.2], ["B", GS.condition, 0.4], ["S", maxf(0.0, GS.energy), 0.2]]: # fuel, bike, stamina
+	for g in [["fuel_bar", GS.fuel, 0.2], ["bike_bar", GS.condition, 0.4], ["stamina_bar", maxf(0.0, GS.energy), 0.2]]:
 		var low: bool = g[1] < g[2]
 		var ink := Color("a3231a") if low else dark
-		text(Vector2(r.position.x + 54, y), g[0], ink)
+		draw_texture(Glyphs.shape(g[0]), Vector2(r.position.x + 53, y + 3), ink)
 		for i in 10:
 			draw_rect(Rect2(r.position.x + 65 + i * 5, y + 4, 4, 7), ink if i < ceili(g[1] * 10.0 - 0.01) else Color(dark, 0.14))
-		if g[0] == "S": # a mark at what it takes to get home
+		if g[0] == "stamina_bar": # a mark at what it takes to get home
 			var at := r.position.x + 65 + clampf(GS.home_need(), 0.0, 1.0) * 49.0
 			draw_rect(Rect2(floorf(at), y + 2, 2, 11), Color("c8281e"))
 		y += 13

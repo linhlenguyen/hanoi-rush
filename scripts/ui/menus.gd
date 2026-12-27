@@ -263,34 +263,34 @@ func _controls(s: Rect2) -> void:
 	button(Rect2(s.position.x, s.end.y - 22, 100, 22), "How to play", turn_to.bind("guide"))
 	button(Rect2(s.position.x + 108, s.end.y - 22, 100, 22), "Back", back, true, Color("56627a"))
 
-## What a new rider needs to know: [title, three of [picture in assets/guide, name, words], the line below].
+## What a new rider needs to know: [title, three of [picture in assets/guide, name, words, icon after them if any], a name may be [icon, name], the line below].
 ## A pair of words is by keys and by touch.
 const GUIDE := [
 	["Deliver parcels", [
-		["pick_up", "1. Pick up", ["Stop in the blue ring at a warehouse and press F.", "Stop in the blue ring at a warehouse and tap the button."]],
-		["plan", "2. Plan", "Load some parcels and put the stops in the best order."],
+		["pick_up", "1. Pick up", "Pick up parcels at the warehouse", "warehouse"],
+		["plan", "2. Plan", "Organise your delivery route efficiently"],
 		["deliver", "3. Deliver", "Stop in the green ring to hand it over. Late ones pay less."]],
 		["W S: go and brake.  A D: steer.  Esc, Controls: all keys.", "Ride with the joystick. More under pause, Controls."]],
 	["Keep going", [
-		["fuel", "F  Fuel", "Fill up at a petrol station. If you run dry, you push."],
-		["repair", "B  Bike", "Falls and knocks wear it out. A garage repairs it."],
-		["sleep", "S  Stamina", "Only sleep at home refills it. At zero you pass out."]],
+		["fuel", ["fuel_bar", "Fuel"], "Fill up at a petrol station. If you run dry, you push."],
+		["smoke", ["bike_bar", "Bike"], "Try to keep your bike in good condition!"],
+		["sleep", ["stamina_bar", "Stamina"], "Nothing beats a good night's sleep. Go home when you are out of stamina."]],
 		"The three bars are next to your speed."],
 	["Get better", [
-		["bikes", "Garage", "Buy a better bike, or parts for speed, cargo and grip."],
+		["garage", "Garage", "Buy and upgrade your bike"],
 		["train", "Gym", "Train your stamina, strength and reflexes."],
-		["shop", "Shops", "Helmets, clothes, watches and phones. Many have a perk."]],
+		["shop", "Shops", "Helmets, clothes, phones and more..."]],
 		"Look for their signs in the street and on the map."],
 	["Money and company", [
-		["bank", "Bank", "Savings earn {save}% a day. A loan grows by {loan}% a day."],
-		["office", "Company", "Register for {fee} in the map's Company tab. Rent an office."],
-		["team", "Team", "Hire riders to earn for you. With {big} you are the biggest."]],
-		"Keep some money for petrol, repairs and rent."],
+		["bank", "Bank", "Savings earn {save}% a day. A loan charges {loan}% interest a day."],
+		["office", "Company", "Create your own delivery company"],
+		["team", "Team", "Manage your staff, keep them delivering!"]],
+		""],
 ]
 
 func _said(q: Variant) -> String:
 	var s: String = (q[1] if Touch.on() else q[0]) if q is Array else q
-	return s.format({"fee": GS.cash(Company.FEE), "big": Company.BIG, "save": roundi(Bank.SAVE_RATE * 100), "loan": roundi(Bank.LOAN_RATE * 100)})
+	return s.format({"save": roundi(Bank.SAVE_RATE * 100), "loan": roundi(Bank.LOAN_RATE * 100)})
 
 ## A card over the street, with three pictures side by side, or below each other upright.
 func _guide() -> void:
@@ -299,7 +299,7 @@ func _guide() -> void:
 	var up := tall()
 	var pic := Vector2(144, 96)
 	var foot := _wrap(_said(g[2]), 268.0 if up else 456.0)
-	var card := Vector2(284, 416) if up else Vector2(480, 252)
+	var card := Vector2(284, 416) if up else Vector2(480, 266)
 	var r := Rect2(((size - card) * 0.5).floor(), card)
 	rbox(r.grow(3), INK, 9)
 	rbox(r, PANEL, 7, LINE)
@@ -312,10 +312,16 @@ func _guide() -> void:
 		draw_rect(at.grow(1), INK)
 		draw_texture_rect(_photo(q[0]), at, false)
 		var p := Vector2(at.end.x + 8, y) if up else Vector2(x, at.end.y + 4)
-		text(p, q[1], GOLD)
+		if q[1] is Array:
+			draw_texture(Glyphs.shape(q[1][0]), p + Vector2(0, 3), GOLD)
+			text(p + Vector2(14, 0), q[1][1], GOLD)
+		else:
+			text(p, q[1], GOLD)
 		for l in _wrap(_said(q[2]), r.end.x - 6 - p.x if up else pic.x + 4):
 			p.y += 14
 			text(p, l, TEXT)
+		if q.size() > 3:
+			place_badge(p + Vector2(width(_wrap(_said(q[2]), r.end.x - 6 - p.x if up else pic.x + 4)[-1]) + 12, 7), q[3], MapView.POI_COL[q[3]])
 		if up:
 			y += pic.y + 8
 		else:

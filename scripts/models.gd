@@ -118,6 +118,9 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"parked": _scooter(k, Color.WHITE, MeshKit.PAINT)
 			"car": _car(k, false)
 			"taxi": _car(k, true)
+			"hatch", "suv", "mpv", "pickup", "minivan", "mini_ev", "jeep": _motor(k, id)
+			"taxi_hatch": _motor(k, "hatch", true)
+			"taxi_mpv": _motor(k, "mpv", true)
 			"bus": _bus(k)
 			"truck": _truck(k)
 			"person": _person(k, false)
@@ -284,6 +287,90 @@ static func _car(k: MeshKit, taxi: bool) -> void:
 	if taxi:
 		k.box(Vector3(0, 1.6, 0.2), Vector3(0.6, 0.2, 0.24), Color("fff7d0"), Vector2(0, 1.2))
 		k.box(Vector3(0, 0.68, 0), Vector3(1.72, 0.16, 2.6), Color("f5f1e4"))
+
+## A cabin of glass with sloping ends and a roof: `foot` and `head` are its front and back at the bottom and the top.
+static func _cabin(k: MeshKit, y0: float, y1: float, foot: Vector2, head: Vector2, w0: float, w1: float, roof := Color.WHITE, tag := MeshKit.PAINT) -> void:
+	var glass := Color("232a33")
+	var a := w0 * 0.5
+	var b := w1 * 0.5
+	k.quad(Vector3(-a, y0, foot.x), Vector3(a, y0, foot.x), Vector3(b, y1, head.x), Vector3(-b, y1, head.x), Vector3(0, 0.3, -1), glass)
+	k.quad(Vector3(-a, y0, foot.y), Vector3(a, y0, foot.y), Vector3(b, y1, head.y), Vector3(-b, y1, head.y), Vector3(0, 0.3, 1), glass)
+	for s in [-1.0, 1.0]:
+		k.quad(Vector3(a * s, y0, foot.x), Vector3(a * s, y0, foot.y), Vector3(b * s, y1, head.y), Vector3(b * s, y1, head.x), Vector3(s, 0.1, 0), glass)
+		var mid := lerpf(foot.x + head.x, foot.y + head.y, 0.5) * 0.5 # the post between the doors
+		k.box(Vector3((a + b) * 0.5 * s, (y0 + y1) * 0.5, mid), Vector3(absf(a - b) + 0.05, y1 - y0, 0.09), roof, tag)
+	k.box(Vector3(0, y1 + 0.03, (head.x + head.y) * 0.5), Vector3(w1 + 0.04, 0.08, head.y - head.x + 0.06), roof, tag)
+
+## The other cars, none longer than 4.1 m or wider than 1.7: the traffic gives them all the same room.
+static func _motor(k: MeshKit, id: String, taxi := false) -> void:
+	var white := Color.WHITE
+	var dark := Color("2d2f35")
+	var paint := MeshKit.PAINT
+	# half its length, floor, waist, wheel radius, where the axles are
+	var q: Array = {"hatch": [1.8, 0.32, 0.88, 0.31, 1.15], "suv": [2.0, 0.42, 1.08, 0.38, 1.22], "mpv": [2.03, 0.34, 0.95, 0.33, 1.3], "pickup": [2.05, 0.46, 1.0, 0.39, 1.3],
+		"minivan": [1.95, 0.36, 1.0, 0.32, 1.2], "mini_ev": [1.6, 0.34, 0.95, 0.32, 1.1], "jeep": [1.8, 0.5, 1.0, 0.4, 1.12]}[id]
+	var l: float = q[0]
+	var y0: float = q[1]
+	var y1: float = q[2]
+	for sx in [-0.76, 0.76]:
+		for z in [-q[4], q[4]]:
+			_wheel(k, Vector3(sx, q[3], z), q[3])
+	k.box(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(1.66, y1 - y0, l * 2.0 - 0.06), white, paint)
+	k.box(Vector3(0, y0 + 0.04, 0), Vector3(1.69, 0.14, l * 2.0), dark)
+	var top := 1.5
+	match id:
+		"hatch":
+			top = 1.4
+			_cabin(k, y1, top, Vector2(-0.85, 1.72), Vector2(-0.3, 1.35), 1.54, 1.3)
+			k.box(Vector3(0, top + 0.06, 1.42), Vector3(1.2, 0.05, 0.26), dark)
+		"suv":
+			top = 1.68
+			_cabin(k, y1, top, Vector2(-0.8, 1.94), Vector2(-0.35, 1.7), 1.58, 1.4)
+			for s in [-0.6, 0.6]:
+				k.box(Vector3(s, top + 0.12, 0.7), Vector3(0.06, 0.07, 1.7), dark)
+			k.box(Vector3(0, 0.86, -l), Vector3(0.8, 0.3, 0.05), dark)
+		"mpv":
+			top = 1.62
+			_cabin(k, y1, top, Vector2(-1.3, 1.98), Vector2(-0.45, 1.75), 1.56, 1.36)
+			k.box(Vector3(0, 0.7, -l), Vector3(0.9, 0.18, 0.05), dark)
+		"pickup":
+			top = 1.68
+			_cabin(k, y1, top, Vector2(-1.0, 0.62), Vector2(-0.5, 0.45), 1.56, 1.38)
+			k.box(Vector3(0, y1 + 0.005, 1.32), Vector3(1.4, 0.03, 1.25), Color("1d1e22")) # the bed, with its sides
+			for s in [-0.78, 0.78]:
+				k.box(Vector3(s, y1 + 0.12, 1.33), Vector3(0.1, 0.26, 1.38), white, paint)
+			k.box(Vector3(0, y1 + 0.12, 1.98), Vector3(1.6, 0.26, 0.09), white, paint)
+			k.box(Vector3(0, y1 + 0.35, 0.74), Vector3(1.4, 0.07, 0.07), dark)
+			for s in [-0.68, 0.68]:
+				k.box(Vector3(s, y1 + 0.2, 0.74), Vector3(0.07, 0.36, 0.07), dark)
+			k.box(Vector3(0, 0.84, -l), Vector3(1.0, 0.26, 0.05), dark)
+		"minivan": # goods behind closed sides
+			top = 1.8
+			_cabin(k, y1, top - 0.06, Vector2(-1.85, -0.5), Vector2(-1.35, -0.5), 1.6, 1.46)
+			k.box(Vector3(0, (y1 + top) * 0.5, 0.72), Vector3(1.62, top - y1 + 0.06, 2.42), white, paint)
+			k.box(Vector3(0, 1.42, 1.94), Vector3(1.2, 0.42, 0.03), Color("232a33"))
+			for s in [-0.82, 0.82]:
+				k.box(Vector3(s, 1.1, 0.35), Vector3(0.02, 0.05, 1.5), dark) # the rail of the sliding door
+		"mini_ev":
+			top = 1.56
+			_cabin(k, y1, top, Vector2(-0.8, 1.5), Vector2(-0.45, 1.35), 1.52, 1.38, dark, MeshKit.PLAIN)
+			k.box(Vector3(0, 0.84, -l), Vector3(1.2, 0.2, 0.04), dark)
+		"jeep": # the old army kind, with a canvas top
+			top = 1.72
+			_cabin(k, y1, top, Vector2(-0.55, 1.74), Vector2(-0.45, 1.68), 1.5, 1.44, Color("8a8058"), MeshKit.PLAIN)
+			k.box(Vector3(0, 1.36, 1.0), Vector3(1.54, 0.66, 0.8), Color("8a8058"))
+			k.box(Vector3(0, 0.8, -l), Vector3(0.7, 0.34, 0.05), dark)
+			k.cyl(Vector3(0, 0.95, l + 0.04), 0.33, 0.16, Color("1c1c20"), 8, -1.0, MeshKit.PLAIN, Basis(Vector3.RIGHT, PI / 2))
+	var h := y1 - 0.17
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.63 * s, h, -l), Vector3(0.3, 0.15, 0.06), Color("fff3c8"), Vector2(0, 2.0))
+		k.box(Vector3(0.68 * s, h, l), Vector3(0.22, 0.2, 0.06), Color("d8261c"), Vector2(0, 1.4))
+	k.box(Vector3(0, y0 + 0.16, -l), Vector3(0.44, 0.12, 0.08), Color("f1efe6")) # number plates
+	if id != "jeep":
+		k.box(Vector3(0, y0 + 0.22, l), Vector3(0.44, 0.12, 0.08), Color("f1efe6"))
+	if taxi:
+		k.box(Vector3(0, top + 0.17, 0.3), Vector3(0.6, 0.2, 0.24), Color("fff7d0"), Vector2(0, 1.2))
+		k.box(Vector3(0, (y0 + y1) * 0.5 + 0.06, 0), Vector3(1.69, 0.15, 2.3), Color("f5f1e4"))
 
 static func _bus(k: MeshKit) -> void:
 	for sx in [-1.05, 1.05]:

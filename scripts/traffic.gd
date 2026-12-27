@@ -12,6 +12,11 @@ const BICYCLE := 6
 const FLOWER_BIKE := 7
 const XICH_LO := 8
 const MODEL := ["bike", "bike_load", "car", "taxi", "truck", "bus", "bicycle", "bicycle_load", "xich_lo"]
+## What a car or taxi can look like: [model, share, own colours if any]. All fit in the space of a plain one.
+const BODIES := {
+	CAR: [["car", 0.2], ["hatch", 0.17], ["suv", 0.19], ["mpv", 0.12], ["pickup", 0.1], ["minivan", 0.1, ["e9e9e6", "c9ccd0", "2c5b9b"]], ["mini_ev", 0.08, ["f2d64b", "8fd3c4", "f0a8b8", "e9e9e6", "7fb4e0"]], ["jeep", 0.04, ["5b6b3a", "6f7a4a"]]],
+	TAXI: [["taxi", 0.45], ["taxi_hatch", 0.3], ["taxi_mpv", 0.25]],
+}
 const HALF_LEN := [0.95, 1.0, 2.05, 2.05, 2.7, 4.5, 0.9, 1.0, 1.3]
 const ALLEY_LANE := 1.6   ## half the width left between the tables in an alley
 const HALF_WID := [0.36, 0.5, 0.85, 0.85, 0.98, 1.15, 0.3, 0.45, 0.54]
@@ -22,7 +27,7 @@ const LIGHT := [true, true, false, false, false, false, true, true, true]
 const PEDAL := [[0.08, 0.035, 0.07], [0.07, 0.025, 0.045], [0.08, 0.02, 0.004], [0.08, 0.02, 0.012], [0.08, 0.04, 0.01], [0.06, 0.015, 0.0], [0.08, 0.02, 0.004], [0.16, 0.05, 0.0], [0.26, 0.05, 0.0]]
 const HOODS := ["a8242a", "2c5b9b", "2f7d4b", "b8862e"]
 const PAINTS := ["c8322d", "24262c", "e9e6df", "2c5b9b", "8d9299", "7a1f2a", "2f7d6b", "1fa351"]
-const CAR_PAINTS := ["e9e9e6", "2a2c33", "9aa0a8", "7c1f24", "26456f", "d8d0bd"]
+const CAR_PAINTS := ["e9e9e6", "2a2c33", "9aa0a8", "7c1f24", "26456f", "d8d0bd", "c23a2b", "5a4636", "3f5f52"]
 const SPAWN_MAX := 118.0
 const DROP := 135.0
 const MAX_AGENTS := 210
@@ -32,6 +37,7 @@ const HASH := 10.0
 
 class Agent:
 	var kind: int
+	var look := ""               ## the model of a car or taxi, "" for the one of its kind
 	var edge: RoadGraph.Edge
 	var fwd: bool
 	var s: float
@@ -106,7 +112,7 @@ var clock := 0.0
 var rng := RandomNumberGenerator.new()
 var _hash := {}
 var _close := {}              ## agent -> the others near enough to touch, refreshed with its thinking
-var _mm: Array[MultiMesh] = []
+var _mm := {}                 ## model -> MultiMesh
 var _walk_mm: Array[MultiMesh] = []
 var fans := 0.0                ## share of riders waving a flag
 var _flags: MultiMesh
@@ -128,7 +134,11 @@ var fills := 0                ## times the streets were emptied and filled again
 func setup(g: RoadGraph) -> void:
 	graph = g
 	for m in MODEL:
-		_mm.append(_layer(m, MAX_AGENTS))
+		_mm[m] = _layer(m, MAX_AGENTS)
+	for k in BODIES:
+		for q in BODIES[k]:
+			if not _mm.has(q[0]):
+				_mm[q[0]] = _layer(q[0], MAX_AGENTS)
 	for m in ["person", "hat", "vendor"]:
 		_walk_mm.append(_layer(m, MAX_WALKERS))
 	_flags = _layer("fan_flag", MAX_AGENTS)
@@ -307,6 +317,15 @@ func _dress(a: Agent) -> void:
 	if a.kind == TAXI:
 		a.paint = Color("1f9b56") if rng.randf() < 0.6 else Color("e9e9e6")
 	a.paint.a = rng.randf()
+	if BODIES.has(a.kind):
+		var x := fposmod(a.paint.a * 97.0, 1.0)
+		for q in BODIES[a.kind]:
+			a.look = q[0]
+			if x < q[1]:
+				if q.size() > 2:
+					a.paint = Color(Color(q[2][int(x / q[1] * q[2].size())]), a.paint.a)
+				break
+			x -= q[1]
 
 const LEVEL := 2.2               ## further apart in height than this, two vehicles never meet
 
@@ -913,12 +932,13 @@ func _ground(a: Agent, off: Vector2) -> float:
 	return a.lift + Terrain.h(p)
 
 func draw_all() -> void:
-	var n := []
-	n.resize(MODEL.size())
-	n.fill(0)
+	var n := {}
+	for m in _mm:
+		n[m] = 0
 	var waving := 0
 	for a in agents:
-		var i: int = n[a.kind]
+		var model: String = a.look if a.look != "" else MODEL[a.kind]
+		var i: int = n[model]
 		var yaw := atan2(-a.dir.x, -a.dir.y)
 		var b := Basis(Vector3.UP, yaw)
 		if LIGHT[a.kind]:
@@ -929,14 +949,14 @@ func draw_all() -> void:
 			var back := _ground(a, a.dir * -0.8)
 			y = (up + back) * 0.5
 			b = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, atan2(up - back, 1.6)) * Basis(Vector3.FORWARD, a.sway if LIGHT[a.kind] else 0.0)
-		_mm[a.kind].set_instance_transform(i, Transform3D(b, Vector3(a.pos.x, 0.03 + y, a.pos.y)))
-		_mm[a.kind].set_instance_custom_data(i, a.paint)
+		_mm[model].set_instance_transform(i, Transform3D(b, Vector3(a.pos.x, 0.03 + y, a.pos.y)))
+		_mm[model].set_instance_custom_data(i, a.paint)
 		if a.kind <= BIKE_LOAD and a.bold < fans:
 			_flags.set_instance_transform(waving, Transform3D(b, Vector3(a.pos.x, 0.03 + y, a.pos.y)))
 			waving += 1
-		n[a.kind] = i + 1
+		n[model] = i + 1
 	_flags.visible_instance_count = waving
-	for k in MODEL.size():
+	for k in _mm:
 		_mm[k].visible_instance_count = n[k]
 	var m := [0, 0, 0]
 	for w in walkers:

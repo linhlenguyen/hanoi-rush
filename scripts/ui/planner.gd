@@ -28,7 +28,7 @@ var _shown := 0                      ## jobs in view in the cargo panel
 var _scroll := 0
 var _pan := false
 
-const LEFT := 208.0
+const LEFT := RIGHT
 const RIGHT := 160.0
 
 func _ready() -> void:
@@ -334,7 +334,7 @@ func _draw_left(r: Rect2) -> void:
 	var cap := GS.capacity()
 	var used := GS.used()
 	text(r.position + Vector2(6, 3), "Cargo %d/%d" % [used, cap], TEXT)
-	text_right(Vector2(r.end.x - 6, r.position.y + 3), ("%d kg, slow in bends" if GS.top_heavy() > 0.15 and not tall() else "%d kg") % roundi(GS.load_kg()), Color("f0a848") if GS.top_heavy() > 0.15 else DIM)
+	text_right(Vector2(r.end.x - 6, r.position.y + 3), ("%d kg") % roundi(GS.load_kg()), Color("f0a848") if GS.top_heavy() > 0.15 else DIM)
 	var cell := minf(12.0, (r.size.x - 12) / cap)
 	var i := 0
 	for p in GS.cargo:
@@ -395,13 +395,12 @@ func _row(r: Rect2, p: Dictionary, on_bike: bool) -> void:
 		text(at + Vector2(15, 0), fit(p.label, x - at.x - 15), TEXT if ok else DIM)
 		return
 	icon_pkg(r.position + Vector2(4, 4), Color(k.col))
-	text(r.position + Vector2(17, 1), fit(p.name, r.size.x - 34 - width(fee) if k.tag == "" else 78), TEXT if ok else DIM)
-	text(r.position + Vector2(97, 1), fit(k.tag, r.size.x - 102 - width(fee)) if k.tag != "" else "", Color(k.col))
+	text(r.position + Vector2(17, 1), fit(p.name, r.size.x - 26 - width(fee)), Color(k.col) if ok else DIM) # the colour tells its kind
 	text_right(Vector2(r.end.x - 4, r.position.y + 1), fee, GOLD if ok else DIM)
 	draw_rect(Rect2(r.position + Vector2(4, 19), Vector2(9, 9)), CityData.DISTRICT_COLORS[p.district])
-	text(r.position + Vector2(17, 15), fit(p.label, minf(112, r.size.x - 74)), DIM)
-	if p.slots > 0: # passengers take the seat, not the box
-		text_right(Vector2(r.end.x - 40, r.position.y + 15), "x%d" % p.slots, TEXT if ok else RED)
+	text(r.position + Vector2(17, 15), fit(p.label, r.size.x - 27 - width(due) - (width("x%d" % p.slots) + 5 if p.slots > 1 else 0.0)), DIM)
+	if p.slots > 1:
+		text_right(Vector2(r.end.x - 9 - width(due), r.position.y + 15), "x%d" % p.slots, TEXT if ok else RED)
 	text_right(Vector2(r.end.x - 4, r.position.y + 15), due, due_col)
 
 func _draw_map(r: Rect2) -> void:
@@ -428,9 +427,9 @@ func _draw_map(r: Rect2) -> void:
 		for p in GS.offers[wid]:
 			if map.shows(p.stop):
 				var c := map.to_map(p.stop).floor()
-				_highlight(c, 7.0)
-				draw_rect(Rect2(c - Vector2(7, 7), Vector2(15, 15)), INK)
-				icon_pkg(c - Vector2(6, 6), Color(GS.KINDS[p.kind].col), 13)
+				_highlight(c, 6.0)
+				draw_rect(Rect2(c - Vector2(6, 6), Vector2(13, 13)), INK)
+				icon_pkg(c - Vector2(5, 5), Color(GS.KINDS[p.kind].col), 11)
 	for i in GS.route.size():
 		var s: Dictionary = GS.route[i]
 		if not map.shows(GS.stop_pos(s)):
@@ -467,7 +466,7 @@ func _draw_map(r: Rect2) -> void:
 
 ## A yellow frame with a soft glow round a parcel's address, `half` the size of what is in it.
 func _highlight(c: Vector2, half: float) -> void:
-	for g in [[5.0, 0.22], [3.5, 0.4], [2.0, 1.0]]:
+	for g in [[4.0, 0.22], [3.0, 0.4], [2.0, 1.0]]:
 		var o: Vector2 = Vector2.ONE * (half + g[0])
 		draw_rect(Rect2(c - o, o * 2.0 + Vector2.ONE), Color(HIGHLIGHT, g[1]))
 

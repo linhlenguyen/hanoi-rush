@@ -183,7 +183,7 @@ func build(g: RoadGraph) -> void:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 420.0)
 	for k in ["cage_bars", "cage_belly", "cage_tin", "cage_open"]:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 230.0)
-	for k in ["car", "taxi"]: # waiting at the airport
+	for k in ["car", "suv", "mpv", "taxi", "taxi_hatch", "taxi_mpv"]: # waiting at the airport
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 230.0)
 	_b.vendor = Batch.new(Models.get_mesh("vendor"), pm, 110.0)
 	for k in STALLS:
@@ -1144,24 +1144,20 @@ func _set_up(p: Vector2, dir: Vector2, out: Vector2, kind: String, edge: int) ->
 	stall_spots.append([p, dir, kind, edge])
 	match kind:
 		"tra_da": # hand-painted board, readable from both directions
-			for f in [1.0, -1.0]:
-				_sign("TRÀ ĐÁ", p + dir * (1.3 + 0.03 * f) + out * 0.55, 0.62, 0.85, 0.4, dir * f)
+			_plaque("TRÀ ĐÁ", p + dir * 1.3 + out * 0.55, 0.62, 0.85, 0.4, dir.orthogonal(), 0.08)
 			block(p + dir * 1.3 + out * 0.55, 0.45, Vector3(0.05, 0.9, 0.05), out, Color("8a6a42"))
 		"sua_xe": # an old board hung on a post, for both directions
 			var line: String = ["SỬA XE", "SỬA XE", "VÁ XĂM", "BƠM VÁ"][rng.randi() % 4]
-			for f in [1.0, -1.0]:
-				_sign(line, p + facing_side(out) * 1.35 + out * 0.3 + dir * 0.05 * f, 1.55, 1.0, 0.42, dir * f)
+			_plaque(line, p + facing_side(out) * 1.35 + out * 0.3, 1.55, 1.0, 0.42, dir.orthogonal(), 0.1)
 		"xang_le":
-			for f in [1.0, -1.0]:
-				_sign("XĂNG", p + dir * 0.03 * f - out * 0.3 + facing_side(out) * -0.35, 1.72, 0.9, 0.36, dir * f)
+			_plaque("XĂNG", p - out * 0.3 + facing_side(out) * -0.35, 1.72, 0.9, 0.36, dir.orthogonal(), 0.08)
 		"banh_mi":
 			_sign("BÁNH MÌ", p + out * 0.42, 0.63, 1.35, 0.4, out)
 		"alley_cafe", "alley_food", "alley_banh_mi":
 			var names: Array = BOARDS[kind]
 			var board: String = names[rng.randi() % names.size()]
 			var hang: Vector2 = p + dir * (size[0] - 0.1) * (1.0 if rng.randf() < 0.5 else -1.0)
-			for f in [1.0, -1.0]: # hung out from the wall, facing both ways along the alley
-				_sign(board, hang + dir * 0.03 * f, 2.55, 0.72, 0.3, dir * f)
+			_plaque(board, hang, 2.55, 0.72, 0.3, dir.orthogonal(), 0.08) # hung out from the wall, facing both ways along the alley
 			if kind == "alley_food":
 				var grill := facing(out) * Vector3(-1.45, 0, 0.08)
 				_b.steam.add(Transform3D(Basis.IDENTITY, v3(p, 0.42) + grill), Color())
@@ -1678,11 +1674,13 @@ func _cable(a: Vector2, ya: float, b: Vector2, yb: float, sag: float) -> void:
 		_b.cube.add(Transform3D(bs.scaled_local(Vector3(0.06, 0.06, d.length())), (pts[i] + pts[i + 1]) * 0.5), Color(0.09, 0.09, 0.1, 0))
 	Batch.level = NAN
 
-## A sign on a post, lying along the street and readable from both sides.
-func _plaque(text: String, p: Vector2, y: float, w: float, h: float, along: Vector2) -> void:
+## A solid board lying along `along`, readable from both sides.
+func _plaque(text: String, p: Vector2, y: float, w: float, h: float, along: Vector2, thick := 0.12) -> void:
+	var col := Color("1b4fa0") if text.begins_with("#") else Color("f2ede0") if text.begins_with("@") else Color(SCHEMES[_sign_id(text) % SCHEMES.size()][0])
+	block(p, y, Vector3(w, h, thick - 0.01), along.orthogonal(), col.darkened(0.15), 0.15)
 	for f in [1.0, -1.0]:
 		var out: Vector2 = along.orthogonal() * f
-		_sign(text, p + out * 0.06, y, w, h, out)
+		_sign(text, p + out * thick * 0.5, y, w, h, out)
 
 func _street_signs() -> void:
 	for n in graph.nodes.size():
@@ -2549,6 +2547,7 @@ func _gate() -> void:
 # ---------------------------------------------------------------- sign atlas
 const CELL := Vector2i(160, 32)
 const COLS := 4
+const SCHEMES := [["b3261e", "ffe24d"], ["f4d23c", "b3261e"], ["1d5f3a", "fff6da"], ["1f3f7a", "ffffff"], ["f2ede0", "b3261e"], ["2b2b30", "ffb347"], ["f2ede0", "1d5f3a"], ["d6601f", "fff6da"]]
 
 func _make_atlas() -> void:
 	var rows := ceili(_sign_texts.size() / float(COLS))
@@ -2574,7 +2573,6 @@ func _make_atlas() -> void:
 func _paint_signs(ci: Control) -> void:
 	var font := ThemeDB.get_project_theme().default_font if ThemeDB.get_project_theme() else ThemeDB.fallback_font
 	font = load("res://fonts/VT323-Regular.ttf")
-	var schemes := [["b3261e", "ffe24d"], ["f4d23c", "b3261e"], ["1d5f3a", "fff6da"], ["1f3f7a", "ffffff"], ["f2ede0", "b3261e"], ["2b2b30", "ffb347"], ["f2ede0", "1d5f3a"], ["d6601f", "fff6da"]]
 	for i in _sign_texts.size():
 		var t: String = _sign_texts[i]
 		var r := Rect2(Vector2(i % COLS, i / COLS) * Vector2(CELL), CELL)
@@ -2593,7 +2591,7 @@ func _paint_signs(ci: Control) -> void:
 			fg = Color("b3261e")
 			t = t.substr(1).to_upper()
 		else:
-			var s: Array = schemes[i % schemes.size()]
+			var s: Array = SCHEMES[i % SCHEMES.size()]
 			bg = Color(s[0])
 			fg = Color(s[1])
 		ci.draw_rect(r, bg)

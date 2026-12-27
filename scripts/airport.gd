@@ -122,7 +122,7 @@ static func _terminal(b: CityBuilder) -> void:
 static func _yard(b: CityBuilder) -> void:
 	for i in 9:
 		var p := Vector2(604 + i * 12.5, FACE + 3.0)
-		b.put("taxi" if i % 3 else "car", at(p), 0.0, Vector3.ONE, EAST, [Color("f2f0ea"), Color("2f9d5b"), Color("e8b23a")][i % 3])
+		b.put((["taxi", "taxi_mpv", "taxi_hatch"] if i % 3 else ["car", "suv", "mpv"])[i / 3], at(p), 0.0, Vector3.ONE, EAST, [Color("f2f0ea"), Color("2f9d5b"), Color("e8b23a")][i % 3])
 		b.solid.add(at(p), EAST, Vector2(2.2, 1.0), 1.5)
 	for i in 6:
 		var p := Vector2(745 + i * 2.2, -484)

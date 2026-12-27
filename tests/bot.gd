@@ -112,10 +112,12 @@ func _process(_dt: float) -> void:
 				_touch()
 			elif args.has("--upright"):
 				_upright()
+			elif args.has("--cars"):
+				_cars()
 			elif args.has("--pages"):
 				_pages()
 		return
-	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages"):
+	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars"):
 		return
 	match game.state:
 		game.SUMMARY:
@@ -144,7 +146,7 @@ func _shop() -> void:
 			GS.buy(id)
 
 func _physics_process(dt: float) -> void:
-	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages"):
+	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars"):
 		return
 	if opt("sky", "") != "" and GS.weather.plan.size() > 1:
 		GS.weather.force(opt("sky", ""), float(opt("water", "0")))
@@ -1026,6 +1028,23 @@ func _sights() -> void:
 			extra += int(hung.any(func(q): return q[0] == e.name and q[1].distance_to(post) < 0.3))
 	_expect(hung.size() > 500 and across == 0, "street signs lie along their street (%d, %d askew)" % [hung.size(), across])
 	_expect(extra == 0, "and where an alley leaves a street only the alley is named (%d)" % extra)
+	var eye := Camera3D.new() # one from the front, along its edge and from behind
+	eye.fov = 40.0
+	game.world.add_child(eye)
+	var board: Vector2 = hung[0][1]
+	for q in hung:
+		if q[1].distance_to(pl.pos) < board.distance_to(pl.pos):
+			board = q[1]
+	var lies: RoadGraph.Edge = g.edges[g.locate(board).edge]
+	for turn: float in [0.5, 1.45, 3.6]:
+		var from_side := lies.right.rotated(turn) * 4.0
+		eye.position = Vector3(board.x + from_side.x, 3.6 + Terrain.h(board), board.y + from_side.y)
+		eye.look_at(Vector3(board.x, 2.7 + Terrain.h(board), board.y))
+		eye.make_current()
+		await _frames(6)
+		await _snap("street_sign")
+	game.cam.make_current()
+	eye.queue_free()
 	# the same circle opens in trees and flyovers
 	var lens := Vector2.LEFT # the camera follows, and they ride east
 	var under := Vector2.INF
@@ -3009,6 +3028,47 @@ func _on_foot() -> void:
 func _iso_off() -> float:
 	return absf(Vector2(-sin(game._iso_yaw), -cos(game._iso_yaw)).angle_to(game.player.forward()))
 
+## Every kind of car, parked on an avenue, from in front, behind and at night: --cars
+func _cars() -> void:
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	await _ticks(30)
+	var at: Dictionary = GS.poi("sh_caugiay")
+	var d: Vector2 = GS.graph.edges[at.edge].dir * at.side
+	var side := Vector2(-d.y, d.x)
+	await _pose(at.stop - side * 2.5, d, 30.0)
+	var eye := Camera3D.new()
+	eye.fov = 45.0
+	game.world.add_child(eye)
+	var all: Array = Traffic.BODIES[Traffic.CAR] + Traffic.BODIES[Traffic.TAXI]
+	var mid: Vector2 = at.stop - side * 5.0 - d * 50.0
+	for shot in ["front", "back", "night"]:
+		if shot == "night":
+			GS.minute = 1290.0
+		var over := mid + d * 12.0
+		eye.position = Vector3(over.x, 6.5, over.y)
+		eye.look_at(Vector3(mid.x, 0.0, mid.y))
+		eye.make_current()
+		for f in 60:
+			game.traffic.agents.clear()
+			for i in all.size():
+				var a: Traffic.Agent = game.traffic.make(Traffic.CAR)
+				a.look = all[i][0]
+				a.paint = Color(Traffic.CAR_PAINTS[i % 9] if all[i].size() < 3 else all[i][2][0], 0.5)
+				if i >= 8:
+					a.paint = Color("1f9b56", 0.5)
+				a.edge = GS.graph.edges[at.edge]
+				a.pos = mid + side * ((i % 4) * 2.7 - 4.0) - d * ((i / 4) * 5.4 - 4.0)
+				a.dir = d.rotated(0.35) if shot != "back" else -d.rotated(-0.35)
+				a.visiting = true
+				game.traffic.agents.append(a)
+			game.traffic.draw_all()
+			await RenderingServer.frame_post_draw
+		game.hud.visible = false
+		game.traffic.draw_all()
+		await _snap("cars_" + shot)
+	get_tree().quit()
+
 ## Takes the pictures for the how-to-play pages anew and saves them in assets/guide: --pages
 func _pages() -> void:
 	game.bot = null
@@ -3021,26 +3081,33 @@ func _pages() -> void:
 	DirAccess.make_dir_recursive_absolute("res://assets/guide")
 	await _ticks(60)
 	var street := Rect2i(400, 20, 880, 587)
-	for q in [["pick_up", "badinh"], ["fuel", "f3"], ["repair", "g2"], ["sleep", GS.home], ["train", "gym_langha"], ["shop", "sh_caugiay"], ["bank", "bk_hoankiem"], ["office", "of_haiba"]]:
+	for q in [["pick_up", "badinh"], ["fuel", "f3"], ["garage", "g2"], ["sleep", GS.home], ["train", "gym_langha"], ["shop", "sh_caugiay"], ["bank", "bk_hoankiem"], ["office", "of_haiba"]]:
 		var at: Dictionary = GS.poi(q[1])
 		await _pose(at.stop, GS.graph.edges[at.edge].dir * at.side, 4.0)
 		await _page(q[0], street)
-	for p in GS.offers.longbien.filter(func(o): return o.kind != "peach").slice(0, 4):
+	var depot: Dictionary = GS.poi("longbien")
+	await _pose(depot.stop, GS.graph.edges[depot.edge].dir * depot.side, 4.0)
+	var near: Array = GS.offers.longbien.filter(func(o): return o.kind != "peach" and o.stop.distance_to(depot.stop) > 90.0)
+	near.sort_custom(func(x, y): return x.stop.distance_to(depot.stop) < y.stop.distance_to(depot.stop))
+	for p in near.slice(0, 3):
 		GS.load_parcel("longbien", p)
 	game.open_planner("longbien")
+	var map: MapView = game.planner.map
+	var box := Rect2(depot.stop, Vector2.ZERO)
+	for q in GS.route:
+		box = box.expand(GS.stop_pos(q))
+	map.zoom *= minf(120.0 / box.size.x, 72.0 / box.size.y) / map.scale # the route fills a picture of 144 by 96
+	map.focus = box.get_center()
+	map.layout(map.rect)
 	await _frames(20)
-	await _page("plan", Rect2i(958, 66, 288, 192))
+	await _snap("pages_plan")
+	await _page("plan", Rect2i(Vector2i(map.to_map(box.get_center()) * 2.0) - Vector2i(144, 96), Vector2i(288, 192)))
 	game._ride()
-	var to: Dictionary = GS.stop_loc(GS.route[0])
+	var to: Dictionary = GS.stop_loc(GS.route[1])
 	await _pose(to.stop, GS.graph.edges[to.edge].dir, 9.0)
 	await _page("deliver", Rect2i(200, 60, 880, 587))
+	await _smoking()
 	GS.money = 5000
-	game._show_only(game.shop)
-	game.shop.open(true)
-	await _frames(20)
-	await _page("bikes", Rect2i(480, 130, 288, 192))
-	game._ride()
-	await _frames(5)
 	await _tap(KEY_TAB)
 	await _desk("Company", game.planner)
 	for step in ["Register for 1.500k", "Rent  60k/day", "Bikes", "Buy  800k", "Team", "Hire " + GS.company.applicants[0].name if GS.company.applicants else ""]:
@@ -3049,6 +3116,40 @@ func _pages() -> void:
 	await _frames(5)
 	await _page("team", Rect2i(22, 146, 288, 192))
 	get_tree().quit()
+
+## A worn-out bike blowing smoke and veering off its lane.
+func _smoking() -> void:
+	var eye := Camera3D.new()
+	eye.fov = 50.0
+	game.world.add_child(eye)
+	var at: Dictionary = GS.poi("sh_caugiay")
+	var d: Vector2 = GS.graph.edges[at.edge].dir * at.side
+	var side := Vector2(-d.y, d.x)
+	await _pose(at.stop - side * 2.5, d, 30.0)
+	GS.condition = 0.0
+	var puffs: CPUParticles3D = game.player._smoke # thicker than on the road, to be seen in a small picture
+	puffs.amount = 60
+	puffs.gravity.y = 3.0
+	puffs.mesh.material.vertex_color_is_srgb = true
+	game.player.vel = d * 7.0
+	_key(KEY_W, true)
+	for i in 90:
+		game.player.down = 0.0
+		if i < 50: # straight on, then off to the left
+			game.player.heading = atan2(d.x, -d.y)
+		elif i == 50:
+			_key(KEY_A, true)
+		await _ticks(1)
+	var p: Vector3 = game.player.position
+	eye.position = p - Vector3(d.x, 0, d.y) * 5.0 - Vector3(side.x, 0, side.y) * 1.5 + Vector3.UP * 2.4
+	eye.look_at(p + Vector3(side.x, 0, side.y) * 0.5 + Vector3.UP * 0.8)
+	eye.make_current()
+	await _page("smoke", Rect2i(200, 60, 880, 587))
+	_key(KEY_A, false)
+	_key(KEY_W, false)
+	game.cam.make_current()
+	eye.queue_free()
+	GS.condition = 1.0
 
 func _pose(p: Vector2, d: Vector2, back: float) -> void:
 	game.player.place(p - d * back, d)

@@ -6,6 +6,10 @@ const PAL := {"K": "23262e", "W": "f6f3ea", "w": "c3cad4", "g": "8a8f9c", "R": "
 	"G": "3fb062", "d": "23703f", "B": "4a8fd8", "b": "274f8a", "C": "8fd8ee", "N": "8a5a34", "n": "cf9d62", "s": "f5c890", "P": "f08ab0", "V": "9a6fc0"}
 
 const ART := {
+	# the three bars by the speed, in one colour
+	"fuel_bar": ["KKKKK....", "K...K.K..", "K...K..K.", "KKKKK..KK", "KKKKKK..K", "KKKKK.K.K", "KKKKK.K.K", "KKKKK..K.", "KKKKKK..."],
+	"bike_bar": [".....KKK...", ".......K...", "KKKKK..KK..", ".KKKKKKKK..", "..KKKKKK.K.", ".KK.KKK.KK.", "K..K...K..K", "K..K...K..K", ".KK.....KK."],
+	"stamina_bar": ["....KKK..", "...KKK...", "..KKK....", ".KKKKKK..", "...KKK...", "..KKK....", "..KK.....", ".KK......", ".K......."],
 	# the buttons for thumbs
 	"horn": [".......YY..", "......YYY.W", ".RR..YYYY..", "RRRRyYYYY..", "RRRRyYYYYWW", "RRRRyYYYY..", ".RR..YYYY..", "......YYY.W", ".......YY.."],
 	"camera": [".WW..WW....", "WggWWggW...", "WggWWggW...", ".WW..WW...W", "WWWWWWWW.WW", "WRWWWWWWWWW", "WWWWWWWWWWW", "WWWWWWWW.WW", "wwwwwwww..w"],
