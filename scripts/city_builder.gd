@@ -1786,6 +1786,8 @@ func _lots() -> void:
 		_lot(s, "gear", 9.0, 8.0)
 	for s in Gear.GYMS:
 		_lot(s, "gym", 11.0, 9.0)
+	for s in Bank.BRANCHES:
+		_lot(s, "bank", 11.0, 9.0)
 	for h in range(first, _houses.size()): # whose they are: a poi, by its nearest lot
 		var best := INF
 		for p in pois:
@@ -1840,7 +1842,7 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 				solid.add(p, e.dir, Vector2(0.5, 0.5), 1.0)
 		"home", "office":
 			_home(d, c, e.dir, out)
-		"gear", "gym":
+		"gear", "gym", "bank":
 			_parlour(d, kind, c, e.dir, out, w, depth)
 		"garage":
 			solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), 6.0)
@@ -1866,7 +1868,7 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 			_sign("@" + d.name, c + out * (1.1 + depth * 0.5), 5.7, 8.0, 1.4, out)
 	Batch.level = NAN
 
-## A gym or a gear shop: a wide glass front under a bright sign, with what it is about standing outside.
+## A gym, a bank or a gear shop: a wide glass front under a bright sign, with what it is about standing outside.
 func _parlour(d: Dictionary, kind: String, c: Vector2, along: Vector2, out: Vector2, w: float, depth: float) -> void:
 	var col := Color(d.col)
 	var tall := 6.6
@@ -1887,7 +1889,18 @@ func _parlour(d: Dictionary, kind: String, c: Vector2, along: Vector2, out: Vect
 	_sign("@" + d.name, f + out * 0.25, 3.85, w * 0.94, 1.35, out)
 	Batch.owner = -1
 	var yard := f + out * 1.0
-	if kind == "gym":
+	if kind == "bank":
+		for x: float in [-0.46, -0.13, 0.13, 0.46]: # white columns, and a gold coin over the door
+			block(f + along * w * x + out * 1.0, 1.45, Vector3(0.42, 2.9, 0.42), out, Color("f3efe4"))
+			solid.add(f + along * w * x + out * 1.0, along, Vector2(0.22, 0.22), 2.9)
+		block(p + out * deep * 0.5, tall + 0.7, Vector3(2.4, 1.2, 0.3), out, Color("f3efe4"))
+		block(p + out * (deep * 0.5 + 0.18), tall + 0.7, Vector3(0.8, 0.8, 0.1), out, Color("ffd35c"), 0.5)
+		var atm := yard + along * w * 0.3
+		block(atm, 1.05, Vector3(1.0, 2.1, 0.7), out, col.darkened(0.15))
+		block(atm + out * 0.37, 1.45, Vector3(0.6, 0.45, 0.06), out, Color("9fe8ff"), 0.8)
+		block(atm + out * 0.38, 1.0, Vector3(0.6, 0.12, 0.12), out, Color("dfe3e8"))
+		solid.add(atm, along, Vector2(0.5, 0.35), 2.1)
+	elif kind == "gym":
 		for s: float in [-1.0, 1.0]: # punch bags on their frames
 			var q := yard + along * w * 0.36 * s
 			block(q, 2.3, Vector3(1.3, 0.1, 0.1), out, Color("4a4f57"))

@@ -1,7 +1,7 @@
 class_name Company extends RefCounted
 ## Your own delivery company: a headquarters, bikes, staff and warehouse space.
-## Riders work from 08:00 to 20:00 whatever you are doing. What they take in lies
-## in the till until the date changes; then the bills are paid and you get the rest.
+## Riders work from 08:00 to 20:00 whatever you are doing. What they take in is
+## yours at once, there is no money but your own; the bills are paid when the date changes.
 
 signal changed
 
@@ -49,8 +49,7 @@ var depots := {}                   ## warehouse id -> whether today is paid
 var fleet: Array = []              ## {model, own, paid}
 var staff: Array = []              ## see _person
 var applicants: Array = []
-var till := 0                      ## taken in today
-var spent := 0                     ## repairs and fines today
+var today := 0                     ## what it has brought you today, or cost you
 var drops := 0
 var last := 0                      ## yesterday's result
 var earned := 0                    ## all results together
@@ -313,13 +312,14 @@ func _back(r: Dictionary, quiet: bool) -> void:
 				gain /= 2
 				_tell("%s broke some parcels: half the money for that trip" % r.name, GS.BAD, quiet)
 			1:
-				spent += 60
+				_pay(60)
 				_tell("%s was fined by the police: 60k" % r.name, GS.BAD, quiet)
 			2:
-				spent += 80
+				_pay(80)
 				r.off = true
 				_tell("%s fell: 80k for repairs, back tomorrow" % r.name, GS.BAD, quiet)
-	till += gain
+	GS.money += gain
+	today += gain
 	r.today += gain
 	r.drops += t.n
 	drops += t.n
@@ -354,56 +354,52 @@ func daily() -> int:
 		sum += b
 	return sum
 
-## The end of a date: the last trips come in, the bills are paid and the rest is yours.
-## Whatever cannot be paid for is lost, but it never puts you in debt.
+## A cost of the company, out of your own money like any other: as much of it as you have.
+func _pay(n: int) -> void:
+	today -= GS._charge(n)
+
+## The same for something you lose when you cannot pay all of it.
+func _afford(n: int) -> bool:
+	if GS.money + GS.bank.savings < n:
+		return false
+	_pay(n)
+	return true
+
+## The end of a date: the last trips come in and the bills are paid. Whatever you cannot pay for
+## is lost, but it never puts you in debt. Returns what the company brought you all day.
 func settle(next_day: int) -> int:
 	if not registered:
 		worked = 0.0
 		return 0
 	work(CLOSE)
-	var purse := GS.money + till
-	var before := purse
-	purse = maxi(0, purse - spent)
 	var lost := []
 	for r in riders():
 		if r.drops > 0:
-			purse = maxi(0, purse - _gas(r))
+			_pay(_gas(r))
 	if hq != "" and not hq_owned.has(hq) and not hq_paid:
-		if purse >= office(hq).rent:
-			purse -= office(hq).rent
-		else:
+		if not _afford(office(hq).rent):
 			lost.append("the office")
 			hq = hq_owned.keys()[0] if hq_owned.size() and office(hq_owned.keys()[0]).desks >= staff.size() else ""
 	for id in depots.keys():
 		if depots[id]:
 			depots[id] = false
-		elif purse >= depot_rent(id):
-			purse -= depot_rent(id)
-		else:
+		elif not _afford(depot_rent(id)):
 			lost.append(depot(id).name)
 			drop_depot(id)
 	for b in fleet.duplicate():
-		if not b.own and not b.paid:
-			if purse >= FLEET[b.model].rent:
-				purse -= FLEET[b.model].rent
-			else:
-				lost.append("a rented bike")
-				fleet = fleet.filter(func(q): return not is_same(q, b))
+		if not b.own and not b.paid and not _afford(FLEET[b.model].rent):
+			lost.append("a rented bike")
+			fleet = fleet.filter(func(q): return not is_same(q, b))
 		b.paid = false
 	for r in staff.duplicate():
-		if not r.paid:
-			if purse >= r.wage:
-				purse -= r.wage
-			else:
-				lost.append(r.name)
-				fire(r)
+		if not r.paid and not _afford(r.wage):
+			lost.append(r.name)
+			fire(r)
 		r.merge({"paid": false, "off": false, "today": 0, "drops": 0, "free": 0.0, "trip": {}, "days": r.days + 1}, true)
 	hq_paid = false
-	last = purse - before + till
+	last = today
 	earned += last
-	GS.money += last
-	till = 0
-	spent = 0
+	today = 0
 	drops = 0
 	worked = 0.0
 	if not lost.is_empty():
@@ -421,7 +417,7 @@ func pack() -> Dictionary:
 		q.free = 0.0
 		people.append(q)
 	return {"registered": registered, "name": name, "color": color.to_html(false), "hq": hq, "hq_owned": hq_owned.keys(), "hq_paid": hq_paid, "depots": depots, "fleet": fleet,
-		"staff": people, "till": till, "spent": spent, "drops": drops, "last": last, "earned": earned, "worked": worked, "news": news}
+		"staff": people, "today": today, "drops": drops, "last": last, "earned": earned, "worked": worked, "news": news}
 
 func unpack(d: Dictionary) -> void:
 	registered = bool(d.get("registered", false))
@@ -448,8 +444,12 @@ func unpack(d: Dictionary) -> void:
 		if not depots.has(p.depot):
 			p.depot = ""
 		staff.append(p)
-	for k in ["till", "spent", "drops", "last", "earned"]:
-		set(k, int(d[k]))
+	for k in ["today", "drops", "last", "earned"]:
+		set(k, int(d.get(k, 0)))
+	if d.has("till"): # saved when the company kept its own money
+		GS.money += int(d.till)
+		today += int(d.till)
+		_pay(int(d.spent))
 	worked = float(d.worked)
 	news = d.news
 	_advertise(GS.day)

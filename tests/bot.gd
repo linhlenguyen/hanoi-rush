@@ -112,8 +112,10 @@ func _process(_dt: float) -> void:
 				_touch()
 			elif args.has("--upright"):
 				_upright()
+			elif args.has("--pages"):
+				_pages()
 		return
-	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright"):
+	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages"):
 		return
 	match game.state:
 		game.SUMMARY:
@@ -142,7 +144,7 @@ func _shop() -> void:
 			GS.buy(id)
 
 func _physics_process(dt: float) -> void:
-	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright"):
+	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages"):
 		return
 	if opt("sky", "") != "" and GS.weather.plan.size() > 1:
 		GS.weather.force(opt("sky", ""), float(opt("water", "0")))
@@ -534,6 +536,11 @@ func _touch() -> void:
 	await _snap("title")
 	game._menu("new_yes")
 	await _frames(6)
+	game._welcome()
+	for i in Menus.GUIDE.size():
+		await _within(game.menus, "guide_%d" % (i + 1))
+		await _touch_at(game.menus.labels["Next" if i < Menus.GUIDE.size() - 1 else "Ride!"].get_center())
+	_expect(game.state == game.RIDE, "thumbs get through the guide")
 	var pad: TouchPad = game.pad
 	var pl: PlayerBike = game.player
 	_expect(pad.visible, "the joystick shows while riding")
@@ -720,9 +727,7 @@ func _upright() -> void:
 		_expect(game.menus.page == "controls" and game.state == game.TITLE, "and closes to where it was")
 		game._menu("new_yes")
 		await _frames(50)
-		game.state = game.PAUSE
-		game._show_only(game.menus)
-		game.menus.open("guide")
+		game._welcome()
 		for i in Menus.GUIDE.size():
 			await _within(game.menus, "guide_%d" % (i + 1))
 			game.menus.turn_leaf(1)
@@ -849,13 +854,15 @@ func _upright() -> void:
 		await _within(game.homes, "homes_other")
 		game.homes.close()
 		await _frames(3)
-		for id in ["gym_langha", "sh_non", "sh_caugiay"]:
+		GS.bank.unpack({"savings": 12500, "loan": 1200})
+		for id in ["gym_langha", "club_lb", "bk_dongda"] + Gear.SHOPS.map(func(s): return s.id):
 			game._show_only(game.market)
 			game.market.open(GS.poi(id))
 			await _within(game.market, "market_" + id)
 			game.market.close()
 			await _frames(3)
-		GS.gear = {"non_la": true, "helmet": true, "fullface": true, "smart": true, "poncho": true}
+		for id in Gear.ITEMS:
+			GS.gear[id] = true
 		GS.worn.hat = "helmet"
 		game.open_planner()
 		P.show_tab(2)
@@ -1609,6 +1616,27 @@ func _people() -> void:
 	await _tap(KEY_X)
 	await _ticks(2)
 	_expect(fares.request == null and first in fares._refused, "X turns it down")
+	# the bell: no more calls until it is on again
+	fares._refused.clear()
+	fares._next_call = 0.1
+	await _ticks(20)
+	_expect(fares.request != null, "it rings again")
+	await _mouse(game.hud.bell_tab().get_center(), true, true)
+	await _ticks(2)
+	_expect(not GS.alerts and fares.request == null and fares._refused.is_empty(), "the bell silences it")
+	fares._next_call = 0.1
+	await _ticks(60)
+	_expect(fares.request == null, "and nobody rings while it is off")
+	await _snap("alerts_off")
+	fares.ask(fares.people[0])
+	await _ticks(3)
+	_expect(fares.request == fares.people[0], "a face on the map can still be asked")
+	fares.request = null
+	game.hud.toasts.clear()
+	await _ticks(40) # the phone goes down again
+	await _mouse(game.hud.bell_tab().get_center(), true, true)
+	await _ticks(2)
+	_expect(GS.alerts, "the bell brings them back")
 	fares._next_call = 0.1
 	fares._refused.clear()
 	await _ticks(20)
@@ -1686,9 +1714,9 @@ func _people() -> void:
 	# or anywhere at all on it
 	var mini: Control = game.hud._mini
 	var free := Vector2.ZERO
-	for i in 200: # a patch with nothing on it
+	for i in 200: # a patch with nothing on it, close to a street
 		free = Vector2(12 + (i * 37) % int(mini.size.x - 24), 12 + (i * 23) % int(mini.size.y - 24))
-		if game.hud.face_at(mini.position + free) == null and free.distance_to(mini.size * 0.5) > 25.0 and GS.city.pois.all(func(q): return mini.spot(q.stop).distance_to(free) > 12.0):
+		if g.locate(pl.pos + (free - (mini.size * 0.5).floor()) / mini.k).dist < 25.0 and game.hud.face_at(mini.position + free) == null and free.distance_to(mini.size * 0.5) > 25.0 and GS.city.pois.all(func(q): return mini.spot(q.stop).distance_to(free) > 12.0):
 			break
 	await _mouse(mini.position + free, true, true)
 	await _ticks(30)
@@ -1995,6 +2023,40 @@ func _people() -> void:
 	await _snap("gym")
 	await _tap(KEY_F)
 	_expect(game.state == game.RIDE and not game.market.visible, "F leaves the gym")
+	# a bank takes your savings and lends you money
+	var till: Dictionary = GS.poi("bk_dongda")
+	var bank_time := GS.minute
+	game.hud.folded = true
+	for b in Bank.BRANCHES: # by day, with nothing in the way
+		var q: Dictionary = GS.poi(b.id)
+		GS.minute = 600.0
+		pl.place(q.stop + q.out * 6.0, -q.out)
+		game._cam_pos = Vector3.INF
+		await _ticks(30)
+		game.hud.toasts.clear()
+		await _snap("front_" + q.id)
+	game.hud.folded = false
+	GS.minute = bank_time
+	var had := GS.money
+	pl.place(till.stop, g.edges[till.edge].dir * till.side)
+	game._cam_pos = Vector3.INF
+	await _ticks(30)
+	_expect("savings and loans" in game.hud.prompt, "a bank: " + game.hud.prompt)
+	await _tap(KEY_F)
+	await _frames(3)
+	await _snap("bank_new")
+	await _mouse(game.market.labels["Borrow 0"].get_center(), true, true)
+	await _mouse(game.market.labels["Put in 0"].get_center(), true, true)
+	await _mouse(game.market.labels["Put in 0"].get_center(), true, true)
+	await _frames(3)
+	_expect(GS.bank.loan == 100 and GS.bank.savings == 200 and GS.money == had - 100, "borrowed and saved")
+	await _snap("bank")
+	await _mouse(game.market.labels["Take out 2"].get_center(), true, true)
+	await _mouse(game.market.labels["Pay back 2"].get_center(), true, true)
+	await _frames(3)
+	_expect(GS.bank.loan == 0 and GS.bank.savings == 0 and GS.money == had, "and all paid back")
+	await _tap(KEY_F)
+	_expect(game.state == game.RIDE and not game.market.visible, "F leaves the bank")
 	# a gear shop sells things to wear, and the You tab changes them
 	var stall: Dictionary = GS.poi("sh_caugiay")
 	pl.place(stall.stop, g.edges[stall.edge].dir * stall.side)
@@ -2009,7 +2071,37 @@ func _people() -> void:
 	_expect(GS.money == 10 and GS.worn.hat == "non_la" and GS.live_traffic() and not GS.knows_police(), "a hat and a phone")
 	await _snap("gear_shop")
 	await _tap(KEY_F)
-	GS.gear.helmet = true
+	for id in ["club_lb"] + Gear.SHOPS.map(func(s): return s.id):
+		game._show_only(game.market)
+		game.market.open(GS.poi(id))
+		await _within(game.market, "stock_" + id)
+		_expect(Gear.ITEMS.keys().all(func(i): return game.market.labels.has(i) == (i in game.market.place.data.get("sells", []))), "only its own stock: " + id)
+		await _snap("stock_" + id)
+		game.market.close()
+		await _frames(3)
+	for id in Gear.ITEMS: # try everything on
+		if Gear.ITEMS[id].slot != "phone":
+			GS.gear[id] = true
+	pl.place(av.at(av.length * 0.4, 3.0), av.dir)
+	game._cam_pos = Vector3.INF
+	var hour := GS.minute
+	var hats := ["cap", "mu_coi", "beanie", "non_la", "helmet", "fullface", "visor", "cat", "", "non_la", "cap"]
+	var tops := ["tee", "flag", "football", "denim", "poncho", "sun", "belt", "courier", "armour", "suit", "aodai"]
+	for i in tops.size():
+		GS.worn.hat = hats[i]
+		GS.worn.clothes = ""
+		GS.wear(tops[i])
+		await _ticks(12)
+		GS.minute = 660.0
+		await _ticks(3)
+		await _snap("look_" + tops[i])
+	pl.pushing = true
+	await _snap("look_walk")
+	pl.pushing = false
+	GS.minute = hour
+	GS.worn.hat = "non_la"
+	GS.wear("suit")
+	GS.wear("suit")
 	await _tap(KEY_TAB)
 	await _frames(3)
 	await _mouse(game.planner.labels["You"].get_center(), true, true)
@@ -2019,6 +2111,14 @@ func _people() -> void:
 	await _frames(4)
 	_expect(GS.worn.hat == "helmet", "and there you change what you wear")
 	await _snap("you")
+	await _mouse(game.planner.you.labels["more clothes"].get_center(), true, true)
+	await _frames(4)
+	_expect(game.planner.you.labels.has("wear aodai"), "the arrow turns to the rest of your clothes")
+	await _mouse(game.planner.you.labels["wear aodai"].get_center(), true, true)
+	await _frames(4)
+	_expect(GS.worn.clothes == "aodai", "and they go on too")
+	await _snap("you_more")
+	GS.worn.clothes = ""
 	await _mouse(game.planner.you.labels["Route"].get_center(), true, true)
 	await _frames(3)
 	_expect(not game.planner.you.visible and game.planner.visible, "back to the route")
@@ -2118,6 +2218,7 @@ func _ui() -> void:
 	var wipe := func(): for f in GS.slots: if FileAccess.file_exists(f): DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 	wipe.call()
 	GS.saving = true
+	var pl0: PlayerBike = game.player
 	for step in [["New game", "Career 1", 0], ["New game", "Career 2", 1], ["New game", "Career 1", 0]]:
 		game._title()
 		await _frames(3)
@@ -2127,6 +2228,8 @@ func _ui() -> void:
 		var fresh_one: bool = GS.peek(step[2]).is_empty()
 		await _mouse(game.menus.labels[step[1]].get_center(), true, true)
 		await _frames(4)
+		_expect(game.state == game.RIDE and pl0.is_visible_in_tree() and not game.menus.visible, "%s: first you see yourself on the street" % step[1])
+		await _frames(90)
 		_expect((game.menus.visible and game.menus.page == "guide" and game.state == game.PAUSE) == fresh_one, "%s: the guide opens for a new one only" % step[1])
 		if fresh_one:
 			var was: float = GS.minute
@@ -2135,7 +2238,7 @@ func _ui() -> void:
 			if step[1] == "Career 1":
 				for i in Menus.GUIDE.size():
 					await _snap("guide_%d" % (i + 1))
-					var go: String = "Next" if i < Menus.GUIDE.size() - 1 else "Start riding"
+					var go: String = "Next" if i < Menus.GUIDE.size() - 1 else "Ride!"
 					await _mouse(game.menus.labels[go].get_center(), true, true)
 					await _frames(3)
 			else: # by keys: on, back, and out
@@ -2171,6 +2274,7 @@ func _ui() -> void:
 	await _mouse(game.menus.labels["Start over"].get_center(), true, true)
 	await _frames(4)
 	_expect(GS.slot == 0 and GS.money == GS.START_MONEY and int(GS.peek(0).money) == GS.START_MONEY and GS.peek(2).is_empty(), "then only that one begins again")
+	await _frames(90)
 	await _mouse(game.menus.labels["Skip"].get_center(), true, true)
 	await _frames(3)
 	_expect(game.state == game.RIDE and not game.menus.visible, "Skip leaves the guide")
@@ -2904,3 +3008,61 @@ func _on_foot() -> void:
 ## How far the isometric camera is from looking along with the bike, in radians.
 func _iso_off() -> float:
 	return absf(Vector2(-sin(game._iso_yaw), -cos(game._iso_yaw)).angle_to(game.player.forward()))
+
+## Takes the pictures for the how-to-play pages anew and saves them in assets/guide: --pages
+func _pages() -> void:
+	game.bot = null
+	get_window().size = Vector2i(1280, 720)
+	GS.weather.force("sunny", 0.0)
+	game.pixels = 2
+	game.iso = false
+	game._fit_view()
+	game._apply_view()
+	DirAccess.make_dir_recursive_absolute("res://assets/guide")
+	await _ticks(60)
+	var street := Rect2i(400, 20, 880, 587)
+	for q in [["pick_up", "badinh"], ["fuel", "f3"], ["repair", "g2"], ["sleep", GS.home], ["train", "gym_langha"], ["shop", "sh_caugiay"], ["bank", "bk_hoankiem"], ["office", "of_haiba"]]:
+		var at: Dictionary = GS.poi(q[1])
+		await _pose(at.stop, GS.graph.edges[at.edge].dir * at.side, 4.0)
+		await _page(q[0], street)
+	for p in GS.offers.longbien.filter(func(o): return o.kind != "peach").slice(0, 4):
+		GS.load_parcel("longbien", p)
+	game.open_planner("longbien")
+	await _frames(20)
+	await _page("plan", Rect2i(958, 66, 288, 192))
+	game._ride()
+	var to: Dictionary = GS.stop_loc(GS.route[0])
+	await _pose(to.stop, GS.graph.edges[to.edge].dir, 9.0)
+	await _page("deliver", Rect2i(200, 60, 880, 587))
+	GS.money = 5000
+	game._show_only(game.shop)
+	game.shop.open(true)
+	await _frames(20)
+	await _page("bikes", Rect2i(480, 130, 288, 192))
+	game._ride()
+	await _frames(5)
+	await _tap(KEY_TAB)
+	await _desk("Company", game.planner)
+	for step in ["Register for 1.500k", "Rent  60k/day", "Bikes", "Buy  800k", "Team", "Hire " + GS.company.applicants[0].name if GS.company.applicants else ""]:
+		if step != "":
+			await _desk(step)
+	await _frames(5)
+	await _page("team", Rect2i(22, 146, 288, 192))
+	get_tree().quit()
+
+func _pose(p: Vector2, d: Vector2, back: float) -> void:
+	game.player.place(p - d * back, d)
+	GS.minute = 560.0
+	game._cam_pos = Vector3.INF
+	await _ticks(40)
+
+func _page(tag: String, part: Rect2i) -> void:
+	game.hud.visible = false
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image().get_region(part)
+	img.convert(Image.FORMAT_RGB8)
+	if part.size != Vector2i(288, 192):
+		img.resize(288, 192, Image.INTERPOLATE_LANCZOS)
+	img.save_png("res://assets/guide/%s.png" % tag)
+	game.hud.visible = game.state == game.RIDE

@@ -2,6 +2,7 @@ class_name Intrigue extends Node3D
 ## Some passengers are not what they seem. They ask for an ordinary ride, and once they sit
 ## behind you it turns out that you have to tail somebody, or shake off somebody who is after them.
 
+const ON := false                  ## switched off for now: set to true to bring these rides back
 const ODDS := 0.16                 ## how many of the ordinary rides are like this
 const AFTER := 3                   ## deliveries before the first one
 const TELL := 3.5                  ## seconds on the road before they come out with it
@@ -73,7 +74,7 @@ func new_date() -> void:
 
 ## What an ordinary ride turns into, or "" when it stays one.
 func twist() -> String:
-	if GS.delivered_total < AFTER or rng.randf() > ODDS:
+	if not ON or GS.delivered_total < AFTER or rng.randf() > ODDS:
 		return ""
 	return "tail" if rng.randf() < 0.5 else "flee"
 

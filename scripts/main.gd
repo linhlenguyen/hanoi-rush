@@ -380,7 +380,7 @@ func _make_markers() -> void:
 	_float_sign(_home_ring, "home", MapView.OWN_HOME)
 	world.add_child(_home_ring)
 	for p in city.pois:
-		var small: bool = p.kind in ["home", "office", "gym", "gear"]
+		var small: bool = p.kind in ["home", "office", "gym", "gear", "bank"]
 		var n := _marker(MapView.POI_COL[p.kind], 2.6 if small else 3.6, 4.0 if small else 9.0)
 		n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 		world.add_child(n)
@@ -593,6 +593,7 @@ func begin_day(evening := false) -> void:
 	var d: Vector2 = e.dir * home.side
 	player.place(home.stop, d)
 	_home_wait = 0.0
+	_greet = 0.0
 	player.visible = true
 	player.refresh_look()
 	traffic.player_pos = player.pos
@@ -638,6 +639,16 @@ static func forecast() -> String:
 	return out
 
 var _yawned := false
+
+var _greet := 0.0               ## a new career: seconds until the how-to-play pages come up
+
+## How it all works, over the street you are standing in. The clock waits.
+func _welcome() -> void:
+	_greet = 0.0
+	state = PAUSE
+	_show_only(menus)
+	hud.visible = true
+	menus.open("guide")
 
 func _ride() -> void:
 	state = RIDE
@@ -715,10 +726,8 @@ func _menu(what: String) -> void:
 			GS.reset()
 			GS.save_game() # the career exists from its first minute
 			begin_day()
-			if first: # how it all works, before the clock starts
-				state = PAUSE
-				_show_only(menus)
-				menus.open("guide")
+			if first:
+				_greet = 1.0
 		"title":
 			menus.open("title")
 		"resume":
@@ -826,8 +835,13 @@ func _unhandled_input(e: InputEvent) -> void:
 ## A click, or a finger, on the riding display.
 func tap(p: Vector2) -> void:
 	var near := 9.0 if Touch.on() else 0.0 # fingers are blunt
-	if hud.fold_tab().grow(3 + near).has_point(p):
+	if hud.fold_tab().grow_individual(3 + near, 3 + near, 3, 3 + near).has_point(p):
 		_fold_phone(hud.raised())
+	elif hud.bell_tab().grow_individual(1, 3 + near, 3 + near, 1).has_point(p):
+		fares.set_alerts(not GS.alerts)
+		GS.toast.emit("Job alerts on" if GS.alerts else "Job alerts off", GS.GOOD if GS.alerts else GS.INFO)
+		Sfx.play("click")
+		_save_settings()
 	elif fares.request != null and hud.raised() and hud.take_button.grow_individual(near, near, 2, near).has_point(p):
 		fares.accept()
 	elif fares.request != null and hud.raised() and hud.skip_button.grow_individual(2, near, near, near).has_point(p):
@@ -958,7 +972,7 @@ func use() -> void:
 			open_shop()
 		"home":
 			open_homes(p.id)
-		"gym", "gear":
+		"gym", "gear", "bank":
 			state = SCREEN
 			_show_only(market)
 			market.open(p)
@@ -1089,13 +1103,15 @@ func _handover(dt: float) -> void:
 			"garage":
 				hud.prompt = "[F] Repairs, parts and bikes"
 			"office":
-				hud.prompt = "[F] %s: %s in the till" % [GS.company.name, GS.cash(GS.company.till)]
+				hud.prompt = "[F] %s: %s today" % [GS.company.name, GS.cash(GS.company.today)]
 			"home":
 				hud.prompt = "[F] Home: sleep or move" if q.id == GS.home else ("[F] %s: move in" if GS.homes.has(q.id) or q.data.rent == 0 else "[F] %s: rent or buy") % q.name
 			"gym":
 				hud.prompt = "[F] %s: train" % q.name
+			"bank":
+				hud.prompt = "[F] %s: savings and loans" % q.name
 			"gear":
-				hud.prompt = "[F] %s: %s" % [q.name, ", ".join(q.data.sells.map(func(s): return {"hat": "hats", "watch": "watches", "phone": "phones", "clothes": "clothes"}[s]))]
+				hud.prompt = "[F] %s: %s" % [q.name, ", ".join(Gear.kinds(q.data).map(func(s): return {"hat": "hats", "watch": "watches", "phone": "phones", "clothes": "clothes"}[s]))]
 			"fuel":
 				hud.prompt = ("[F] Swap battery  %s" if GS.electric() else "[F] Fill up  %s") % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else ("Battery is full" if GS.electric() else "Tank is full")
 	elif speed < 3.0:
@@ -1140,6 +1156,10 @@ func _process(dt: float) -> void:
 	if get_window().content_scale_size != _sheet():
 		_fit_view()
 	_daylight(GS.minute)
+	if _greet > 0.0 and state == RIDE:
+		_greet -= minf(dt, 0.05) # a slow first moment does not count: the street has to be seen
+		if _greet <= 0.0:
+			_welcome()
 	traffic.draw_all()
 	if _zoom_dirty > 0.0:
 		_zoom_dirty -= dt
@@ -1370,6 +1390,7 @@ func _load_settings() -> void:
 			iso = bool(f.get_value("view", "isometric", iso))
 			still = iso and bool(f.get_value("view", "by_hand", false))
 		hud.folded = bool(f.get_value("view", "phone_down", false))
+		GS.alerts = bool(f.get_value("view", "job_alerts", true))
 		hud._mini.zoom = clampf(float(f.get_value("view", "zoom_phone", Hud.Minimap.ZOOM)), Hud.Minimap.FAR, Hud.Minimap.NEAR)
 		Sfx.radio.tune_to(int(f.get_value("radio", "station", 0)))
 		Sfx.radio.set_level(int(f.get_value("radio", "level", 1)))
@@ -1391,6 +1412,7 @@ func _save_settings() -> void:
 		f.set_value("view", "defaults", 3)
 		f.set_value("view", "sideways", Touch.sideways)
 		f.set_value("view", "phone_down", hud.folded)
+		f.set_value("view", "job_alerts", GS.alerts)
 		f.set_value("view", "zoom_chase", zoom[0])
 		f.set_value("view", "zoom_iso", zoom[1])
 		f.set_value("view", "zoom_phone", hud._mini.zoom)

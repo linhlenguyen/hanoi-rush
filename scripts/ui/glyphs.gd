@@ -10,6 +10,8 @@ const ART := {
 	"horn": [".......YY..", "......YYY.W", ".RR..YYYY..", "RRRRyYYYY..", "RRRRyYYYYWW", "RRRRyYYYY..", ".RR..YYYY..", "......YYY.W", ".......YY.."],
 	"camera": [".WW..WW....", "WggWWggW...", "WggWWggW...", ".WW..WW...W", "WWWWWWWW.WW", "WRWWWWWWWWW", "WWWWWWWWWWW", "WWWWWWWW.WW", "wwwwwwww..w"],
 	"map": ["WWW.....WWW", "WGGWWWRRRGW", "WGGwGWRWRGW", "WGYwGWRRRGW", "WGYwGWGRGGW", "WGGYYYYRGGW", "WGGwGGGwGGW", "WWWwGGGwWWW", "...WWWWW..."],
+	"bell": ["....Y....", "...YYY...", "..YYYYY..", "..YYYYY..", "..YYYYY..", "..YYYYY..", ".YYYYYYY.", "YYYYYYYYY", "....y...."],
+	"bell_off": ["R...w....", "RR.www...", ".RRwwww..", "..RRwww..", "..wRRww..", "..wwRRw..", ".wwwwRRw.", "wwwwwwRRw", "....g..RR"],
 	"pause": [".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".www.www."],
 	# food and drink
 	"bowl": ["..w..w...", "...w..w..", "..w..w...", ".........", "YnYRYGYnY", "RRRRRRRRR", ".RWRWRWR.", "..RRRRR..", "...RRR..."],
@@ -67,6 +69,7 @@ const ART := {
 	"silent": ["....w....", "...ww....", "wwwww.R.R", "wwwww.R.R", "wwwww..R.", "wwwww.R.R", "wwwww.R.R", "...ww....", "....w...."],
 	"house": ["....w....", "...www...", "..wwwww..", ".wwwwwww.", "wwwwwwwww", ".wwwwwww.", ".ww...ww.", ".ww...ww.", ".ww...ww."],
 	"dumbbell": [".........", ".K.....K.", "KK.....KK", "KK.....KK", "KKgggggKK", "KK.....KK", "KK.....KK", ".K.....K.", "........."],
+	"bank": ["....d....", "..ddYdd..", ".ddYYYdd.", "ddddddddd", ".G.G.G.G.", ".G.G.G.G.", ".G.G.G.G.", "ddddddddd", "ddddddddd"],
 	"office": [".........", "..KKKKK..", "..K...K..", "NNNNNNNNN", "NnnnnnnnN", "NnnnYnnnN", "NNNNYNNNN", "NnnnnnnnN", "NNNNNNNNN"],
 	"door": ["NNNNNN...", "NnnnnN...", "NnnnnN.Y.", "NnnnnN.YY", "NnnYnYYYY", "NnnnnN.YY", "NnnnnN.Y.", "NnnnnN...", "NNNNNN..."],
 	"radio": ["......g..", ".....g...", "....g....", "NNNNNNNNN", "NKKKNYYYN", "NKgKNNNNN", "NKKKNRNRN", "NNNNNNNNN", "........."],
@@ -98,10 +101,10 @@ const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "buncha"], ["BÚN", "bowl"], 
 	["CHẢ CÁ", "fish"], ["BÁNH TÔM", "shrimp"], ["ỐC", "snail"], ["LẨU", "grill"], ["NEM", "grill"], ["TẠP HÓA", "basket"], ["SỬA XE", "wrench"], ["VÁ XĂM", "wrench"], ["BƠM VÁ", "wrench"], ["CẮT TÓC", "scissors"],
 	["NHÀ THUỐC", "cross"], ["THUỐC NAM", "leaf"], ["NHA KHOA", "tooth"], ["KHÁCH SẠN", "bed"], ["QUẦN ÁO", "shirt"], ["GIẶT", "shirt"], ["GIÀY", "shoe"], ["VÀNG", "ring"],
 	["ĐIỆN THOẠI", "phone"], ["LAPTOP", "laptop"], ["NET", "laptop"], ["VĂN PHÒNG", "book"], ["SÁCH", "book"], ["HOA", "flower"], ["KARAOKE", "mic"], ["PHOTOCOPY", "printer"],
-	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["GA ", ""]]
+	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["NGÂN HÀNG", "bank"], ["GA ", ""]]
 ## Sellers you can order from, and the places that keep a rider going.
 const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "buncha", "tra_da": "glass", "sua_xe": "patch", "xang_le": "jerry"}
-const PLACE := {"warehouse": "depot", "garage": "wrench", "fuel": "pump", "fare": "face", "mark": "mark", "home": "house", "office": "office", "gym": "dumbbell", "gear": "shirt"}
+const PLACE := {"warehouse": "depot", "garage": "wrench", "fuel": "pump", "fare": "face", "mark": "mark", "home": "house", "office": "office", "gym": "dumbbell", "gear": "shirt", "bank": "bank"}
 
 static var _made := {}
 

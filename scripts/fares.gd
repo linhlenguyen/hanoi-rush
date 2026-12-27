@@ -186,7 +186,7 @@ func _phone_calls(dt: float) -> void:
 		if ringing <= 0.0 or not request in people or not idle and not asked or GS.passenger().size() > 0 or game.trouble.hunted() != null:
 			decline()
 		return
-	if not idle:
+	if not idle or not GS.alerts:
 		return
 	_next_call -= dt
 	if _next_call > 0.0:
@@ -213,6 +213,13 @@ func ask(w: Waiting) -> void:
 	asked = true
 	ringing = CALL_TIME
 	Sfx.play("click")
+
+## Job alerts on or off, with the bell on the phone. Whoever is ringing just now stops, but is not turned down.
+func set_alerts(on: bool) -> void:
+	GS.alerts = on
+	_next_call = 4.0
+	if not on and request != null and not asked:
+		request = null
 
 func _stop_of(w: Waiting) -> Dictionary:
 	return {"poi": "ride_%d" % w.get_instance_id()}
@@ -529,6 +536,8 @@ func _seat(p: Dictionary, v: float, braking: bool, dt: float) -> void:
 				p.fun = minf(1.0, p.fun + dt / 45.0)
 				if p.fun > 0.5 and rng.randf() < dt * 0.08:
 					_speak("happy")
+	if p.cond < _cond: # you have learned to ride smoothly
+		p.cond = lerpf(p.cond, _cond, 0.2 * GS.up.calm)
 	p.cond = maxf(0.0, p.cond)
 	_cond = p.cond
 	if p.cond < QUITS and player.down <= 0.0:

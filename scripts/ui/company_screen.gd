@@ -104,8 +104,8 @@ func _draw() -> void:
 func _form(r: Rect2) -> void:
 	var x := r.position.x + 10
 	var y := r.position.y + 8
-	text(Vector2(x, y), "Start your own delivery company", GOLD)
-	for l in ["Your riders deliver from 08:00 to 20:00 while", "you ride, eat or sleep. After the bills are", "paid, the rest of the money is yours."]:
+	text_mid(Vector2(r.get_center().x, y), "Start your own delivery company", GOLD)
+	for l in ["Your riders deliver from 08:00 to 20:00 while", "you ride, eat or sleep. You get the money at", "once. Bills are paid at the end of the day."]:
 		y += 16
 		text(Vector2(x, y + 4), l, TEXT)
 	y += 30
@@ -338,8 +338,8 @@ func _books(r: Rect2, c: Company) -> void:
 	var x := r.position.x + 8
 	var y := r.position.y + 3
 	var mid := r.position.x + floorf(r.size.x * 0.5)
-	text(Vector2(x, y), "In the till", TEXT)
-	text_right(Vector2(mid - 10, y), GS.cash(c.till), LIME if c.till > 0 else DIM)
+	text(Vector2(x, y), "Today", TEXT)
+	text_right(Vector2(mid - 10, y), GS.cash(c.today), LIME if c.today > 0 else (RED if c.today < 0 else DIM))
 	text(Vector2(x, y + 15), "%d parcels, %d out now" % [c.drops, c.riders().filter(func(p): return not p.trip.is_empty()).size()], DIM)
 	text(Vector2(x, y + 32), "Yesterday", DIM)
 	text_right(Vector2(mid - 10, y + 32), GS.cash(c.last), LIME if c.last > 0 else (RED if c.last < 0 else DIM))

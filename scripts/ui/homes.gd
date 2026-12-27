@@ -56,21 +56,20 @@ func _sleep() -> void:
 func _draw() -> void:
 	fresh()
 	var own := at == GS.home
-	app_bar("Home" if own else "Homes", 19.0, "You start every day at home" if not tall() else "")
-	text_right(Vector2(size.x - 10, 3), "You have " + GS.cash(GS.money), GOLD)
-	var y := 24.0
+	var top := title_bar("Your home" if own else "Homes") + 4.0
+	var y := top
 	var up := tall()
 	var wide := 232.0 if not up else size.x - 16
 	for h in CityData.HOMES:
-		_row(Rect2(8, y, wide, 34), h)
-		y += 36
+		_row(Rect2(8, y, wide, 33 if not up else 31), h)
+		y += 35 if not up else 32
 	if up:
 		text(Vector2(10, y), "Rent is paid when you go to bed.", DIM)
 	else:
 		text(Vector2(10, y + 2), "Rent is paid when you go to bed.", DIM)
 		text(Vector2(10, y + 16), "If you can't pay, you go back to", DIM)
 		text(Vector2(10, y + 30), "your free first room.", DIM)
-	var r := Rect2(248, 24, size.x - 256, size.y - 56)
+	var r := Rect2(248, top, size.x - 256, size.y - top - 32)
 	if up:
 		r = Rect2(8, y + 16, size.x - 16, size.y - y - 66)
 	_card(r)
@@ -105,9 +104,9 @@ func _stamina(h: Dictionary) -> String:
 func _card(r: Rect2) -> void:
 	var h := CityData.home(pick)
 	box(r)
-	text(r.position + Vector2(8, 3), h.name, GOLD)
-	text(r.position + Vector2(8, 18), h.text, TEXT)
-	var m := Rect2(r.position + Vector2(6, 38), Vector2(r.size.x - 12, r.size.y - 108))
+	heading(Vector2(r.get_center().x, r.position.y - 1), h.name, r.size.x - 12)
+	text_mid(Vector2(r.get_center().x, r.position.y + 27), h.text, TEXT)
+	var m := Rect2(r.position + Vector2(6, 46), Vector2(r.size.x - 12, r.size.y - 116))
 	box(m, INK)
 	map.layout(m.grow(-3))
 	map.base(self)
@@ -138,7 +137,7 @@ func _card(r: Rect2) -> void:
 		text(a.position + Vector2(0, 3), "You live here", LIME)
 	elif pick != at:
 		button(a, "Show me the way", _go_there)
-		text_right(Vector2(r.end.x - 8, a.position.y + 3), "Ride there to move in" if mine or h.rent == 0 else "Ride there to rent or buy", DIM)
+		text_right(Vector2(r.end.x - 8, a.position.y + 3), "Ride there first" if tall() else ("Ride there to move in" if mine or h.rent == 0 else "Ride there to rent or buy"), DIM)
 	elif mine or h.rent == 0:
 		button(a, "Move in", _move if mine else _rent)
 	else:

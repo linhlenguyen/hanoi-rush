@@ -36,7 +36,7 @@ func _ready() -> void:
 	for t in Fares.TEMPERS.values():
 		ok(Chatter.TALK.has(t.tag), "lines for " + t.tag)
 	print("nodes %d edges %d signals %d addresses %d solids %d" % [g.nodes.size(), g.edges.size(), g.signals.size(), city.addresses.size(), city.solid.c.size()])
-	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size() + Company.OFFICES.size() + Gear.SHOPS.size() + Gear.GYMS.size(), "all lots placed: %d" % city.pois.size())
+	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size() + Company.OFFICES.size() + Gear.SHOPS.size() + Gear.GYMS.size() + Bank.BRANCHES.size(), "all lots placed: %d" % city.pois.size())
 	_junctions(city.graph)
 	var flats := CityData.BUILDINGS.filter(func(b): return b.kind == "tap_the")
 	ok(flats.size() == TapThe.ESTATES.size() and city.left_out.buildings.is_empty(), "%d housing blocks stand" % flats.size())
@@ -401,8 +401,10 @@ func _ready() -> void:
 	GS.money = 10
 	ok(not GS.buy("hands"), "cannot overspend")
 	_gear()
+	_bank()
 	_bikes()
 	GS.fuel = 0.5
+	GS.money = 5
 	ok(GS.refuel() and GS.money == 0 and GS.fuel < 1.0, "partial refuel when short of cash")
 	# pavement mechanics: a little back, never a full repair, and never far away
 	GS.money = 100
@@ -475,13 +477,52 @@ func _ready() -> void:
 	get_tree().quit(1 if fails else 0)
 
 ## Everything sold does something, can be bought somewhere, and is saved.
+func _bank() -> void:
+	GS.reset()
+	var b := GS.bank
+	GS.money = 1000
+	ok(b.put_in(400) == 400 and GS.money == 600 and b.savings == 400 and b.put_in(5000) == 600 and GS.money == 0, "you can save what you have, and no more")
+	ok(b.take_out(300) == 300 and GS.money == 300 and b.savings == 700, "and take it out")
+	ok(b.settle() == 7 and b.savings == 707 and GS.money == 300, "savings earn interest")
+	GS.money = 0
+	GS.start_day()
+	GS.fine(50, "test")
+	ok(GS.money == 0 and b.savings == 657 and GS.day_log.fines == 50, "bills reach into the savings when your pocket is empty")
+	b.savings = 0
+	ok(b.borrow(9999) == Bank.limit() and GS.money == 500 and b.loan == 500 and b.borrow(1) == 0, "a beginner can borrow %d" % Bank.limit())
+	ok(b.settle() == -15 and GS.money == 485 and b.loan == 500, "a loan costs interest")
+	GS.money = 5
+	b.settle()
+	ok(GS.money == 0 and b.loan == 510, "what you cannot pay is added to it")
+	for i in 30:
+		b.settle()
+	ok(GS.money == 0 and b.loan > Bank.limit() * 2 and b.room() == 0, "and so a debt grows: %d after a month" % b.loan)
+	GS.save_game()
+	var owed := b.loan
+	ok(GS.load_game() and GS.bank.loan == owed and GS.bank.savings == 0, "the bank does not forget")
+	GS.money = 100000
+	ok(GS.bank.pay_back(1000000) == owed and GS.bank.loan == 0 and GS.money == 100000 - owed, "paid off")
+	GS.delivered_total = GS.LEVELS[2][0]
+	ok(Bank.limit() == 1500, "a better rank can borrow more")
+	GS.reset()
+	GS.bank.borrow(200)
+	GS.start_day()
+	GS.close_day()
+	ok(GS.day_log.bank == -6 and GS.money == GS.START_MONEY + 194 - GS.day_log.rent, "interest is paid when the day is over")
+	GS.reset()
+	ok(GS.bank.loan == 0, "a new career owes nothing")
+
 func _gear() -> void:
 	for id in Gear.ITEMS:
 		var it: Dictionary = Gear.ITEMS[id]
-		ok(it.gives.size() > 0 and Gear.SHOPS.filter(func(s): return it.slot in s.sells).size() > 1 and ResourceLoader.exists("res://assets/icons/gear_%s.png" % id), "%s is for sale" % id)
+		ok(it.gives.is_empty() == (it.desc == Gear.PLAIN) and Gear.SHOPS.any(func(s): return id in s.sells) and ResourceLoader.exists("res://assets/icons/gear_%s.png" % id), "%s is for sale" % id)
+	for s in Gear.SHOPS:
+		ok(s.sells.size() > 4 and s.sells.all(func(id): return Gear.ITEMS.has(id)) and Gear.SHOPS.all(func(o): return o == s or o.sells != s.sells), "%s has its own stock" % s.name)
+	for slot in ["hat", "watch", "clothes"]:
+		ok(Gear.ITEMS.values().filter(func(it): return it.slot == slot and it.gives.is_empty()).size() > 1, "plain things to wear: " + slot)
 	for u in GS.UPGRADES:
 		ok(Gear.GYMS.filter(func(s): return u in s.trains).size() > 1 and ResourceLoader.exists("res://assets/icons/%s.png" % u), "%s can be trained" % u)
-	for s in Gear.SHOPS + Gear.GYMS:
+	for s in Gear.SHOPS + Gear.GYMS + Bank.BRANCHES:
 		var p := GS.poi(s.id)
 		print("%s: %s, %s" % [s.name, p.stop.round(), GS.graph.edges[p.edge].name])
 		ok(not p.is_empty() and p.stop.distance_to(Vector2(s.at[0], s.at[1])) < 130.0, "%s has a place (%s)" % [s.name, p.get("stop")])
@@ -510,7 +551,36 @@ func _gear() -> void:
 	var strong := GS.load_drag()
 	GS.up.strength = 0
 	ok(strong < GS.load_drag() * 0.75, "strength makes a load feel lighter")
+	GS.gear = {"belt": true, "tee": true}
+	var plain := GS.felt_kg()
+	GS.wear("tee")
+	ok(GS.worn.clothes == "tee" and GS.felt_kg() == plain, "a plain shirt changes nothing")
+	GS.wear("belt")
+	ok(is_equal_approx(GS.felt_kg(), plain * 0.85), "a lifting belt takes some of the weight")
+	GS.wear("belt")
+	GS.gear = {}
+	var tips := GS.top_heavy()
+	GS.up.core = 3
+	ok(tips > 0.0 and is_equal_approx(GS.top_heavy(), tips * 0.4), "balance training keeps a heavy bike up")
+	GS.up.core = 0
 	GS.cargo.clear()
+	var state := [GS.condition, GS.energy, GS.perks.duplicate()]
+	GS.condition = 1.0
+	GS.fall(8.0)
+	var broke := 1.0 - GS.condition
+	GS.condition = 1.0
+	GS.up.tumble = 3
+	GS.fall(8.0)
+	ok(is_equal_approx(1.0 - GS.condition, broke * 0.55), "someone who falls well breaks less")
+	GS.up.tumble = 0
+	GS.energy = 0.0
+	var sleepy := GS.tired()
+	GS.up.rest = 3
+	ok(sleepy > 0.0 and is_equal_approx(GS.tired(), sleepy * 0.4), "yoga steadies you when tired")
+	GS.up.rest = 0
+	GS.condition = state[0]
+	GS.energy = state[1]
+	GS.perks = state[2]
 	GS.money = 10
 
 ## Six bikes, each with its own strengths and parts, none better than the rest at everything.
@@ -656,11 +726,11 @@ func _company() -> void:
 	ok(c.at_work() == 3 and c.bike_of(c.staff[0]) == "trau150", "the best bike goes to whoever came first")
 	var purse := GS.money
 	GS.advance(400.0)
-	ok(c.till > 0 and GS.money == purse and c.riders().any(func(r): return not r.trip.is_empty()), "money in the till: %d" % c.till)
+	ok(c.today > 0 and GS.money == purse + c.today and c.riders().any(func(r): return not r.trip.is_empty()), "what they earn is yours at once: %d" % c.today)
 	GS.go_home()
 	GS.close_day()
 	ok(c.drops > 0 or c.last != 0, "the day is played to its end while you sleep")
-	ok(GS.day_log.company == c.last and GS.money == purse + c.last - GS.day_log.rent and c.till == 0, "and you get the rest: %d" % c.last)
+	ok(GS.day_log.company == c.last and GS.money == purse + c.last - GS.day_log.rent and c.today == 0, "less the bills: %d" % c.last)
 	var want := [c.name, c.hq, c.staff.size(), c.fleet.size(), c.depots.size(), c.last, c.staff[1].name, c.staff[1].wage]
 	GS.save_game()
 	GS.reset()
@@ -682,12 +752,26 @@ func _company() -> void:
 	for r in c.riders():
 		r.off = true
 		r.trip = {}
-	c.till = 0
-	c.spent = 0
+	c.today = 0
+	c.worked = Company.CLOSE
+	var team := c.staff.size()
+	var firm: Dictionary = c.pack().duplicate(true)
+	GS.money = 10
+	GS.bank.savings = 50000
+	c.settle(GS.day + 1)
+	ok(team > 0 and c.staff.size() == team and c.hq != "" and c.last < -10 and GS.money == 0 and GS.bank.savings == 50010 + c.last, "company bills reach into the savings too: %d" % c.last)
+	GS.company = Company.new()
+	c = GS.company
+	firm.merge({"till": 300, "spent": 120})
+	GS.money = 5
+	c.unpack(firm)
+	ok(GS.money == 185 and c.today == 180, "an old save's till is paid out to you")
+	c.today = 0
+	GS.bank.savings = 0
 	GS.money = 0
 	c.worked = Company.CLOSE
 	c.settle(GS.day + 1)
-	ok(GS.money == 0 and c.staff.is_empty() and c.hq == "" and c.count("song110", true) == 1, "broke: only what you own is left")
+	ok(GS.money == 0 and GS.bank.savings == 0 and c.staff.is_empty() and c.hq == "" and c.count("song110", true) == 1, "broke: only what you own is left")
 	# what a company earns, small and large
 	for plan in [["of_giangvo", ["giangvo"], 3], ["of_longbien", ["battrang", "longbien"], 6], ["of_haiba", ["giangvo", "langha", "badinh", "chohom"], 12]]:
 		GS.reset()

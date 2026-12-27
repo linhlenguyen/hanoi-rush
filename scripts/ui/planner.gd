@@ -10,6 +10,7 @@ var closeness := 3.8         ## how far in the map opens: where the wheel last l
 var desk := CompanyScreen.new()     ## the Company tab
 var you := YouScreen.new()           ## the You tab
 var plan := []                ## GS.simulate result
+const HIGHLIGHT := Color("ffe11f")
 var hover = null              ## parcel under the mouse
 var spot = null               ## the one whose dot on the map is under the mouse
 var caller: Fares.Waiting = null   ## or the person waiting for a ride
@@ -44,7 +45,7 @@ static func bar_height(ui: PixelUI) -> float:
 
 ## The three tabs, the title in the middle and your purse, on whichever of them is showing.
 func header(ui: PixelUI, tab: int, title: String) -> void:
-	ui.app_bar("", bar_height(ui))
+	ui.app_bar(bar_height(ui))
 	var up := ui.tall()
 	var x := 5.0
 	for i in 3:
@@ -410,13 +411,6 @@ func _draw_map(r: Rect2) -> void:
 	for i in range(plan.size() - 1, -1, -1):
 		var c := Color("35e07c") if i == 0 else Color("35e07c").lerp(Color("3a7bd5"), minf(1.0, i / 4.0))
 		map.path(self, plan[i].path.points, c)
-	if wid != "":
-		for p in GS.offers[wid]:
-			if not map.shows(p.stop):
-				continue
-			var c := map.to_map(p.stop).floor()
-			draw_rect(Rect2(c - Vector2(7, 7), Vector2(15, 15)), INK)
-			icon_pkg(c - Vector2(6, 6), Color(GS.KINDS[p.kind].col), 13)
 	if chosen != null:
 		hit(r, _choose.bind(null))
 	if who != null:
@@ -430,12 +424,21 @@ func _draw_map(r: Rect2) -> void:
 		var a := Rect2(c - Vector2(7, 7), Vector2(14, 14))
 		var over := hit(a, func(): GS.toggle_poi(p.id); replan())
 		map.poi(self, p, over)
+	if wid != "": # where everything on offer here has to go, framed in yellow over all else
+		for p in GS.offers[wid]:
+			if map.shows(p.stop):
+				var c := map.to_map(p.stop).floor()
+				_highlight(c, 7.0)
+				draw_rect(Rect2(c - Vector2(7, 7), Vector2(15, 15)), INK)
+				icon_pkg(c - Vector2(6, 6), Color(GS.KINDS[p.kind].col), 13)
 	for i in GS.route.size():
 		var s: Dictionary = GS.route[i]
 		if not map.shows(GS.stop_pos(s)):
 			continue
 		var c := map.to_map(GS.stop_pos(s)).floor()
 		if s.has("pkg"):
+			if wid != "":
+				_highlight(c, 6.0)
 			badge(c, str(i + 1), CityData.DISTRICT_COLORS[GS.parcel(s.pkg).district])
 			hit(Rect2(c - Vector2(7, 7), Vector2(14, 14)), func(): GS.move_stop(GS.route.find(s), 0); replan())
 	if GS.route.has(GS.MARK):
@@ -449,11 +452,11 @@ func _draw_map(r: Rect2) -> void:
 		hit(Rect2(c - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _choose.bind(caller))
 	if who == null and hover != null and map.shows(hover.stop):
 		var c := map.to_map(hover.stop).floor()
-		draw_rect(Rect2(c - Vector2(9, 9), Vector2(19, 19)), GOLD if spot != null else Color.WHITE, false, 2.0 if spot != null else 1.0)
+		draw_rect(Rect2(c - Vector2(11, 11), Vector2(23, 23)), Color.WHITE, false, 2.0)
 	elif who == null:
 		for p in GS.city.pois:
 			if MapView.listed(p) and Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
-				var tip: String = ("Home: " if p.id == GS.home else {"home": "To let: ", "gym": "Training: ", "gear": "Gear: "}.get(p.kind, "")) + p.name + (", %s a day" % GS.cash(p.data.rent) if p.kind == "home" and p.data.rent > 0 and not GS.homes.has(p.id) else "") + (", closed until 06:00" if p.kind == "warehouse" and not GS.depot_open(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
+				var tip: String = ("Home: " if p.id == GS.home else {"home": "To let: ", "gym": "Training: ", "gear": "Gear: ", "bank": "Bank: "}.get(p.kind, "")) + p.name + (", %s a day" % GS.cash(p.data.rent) if p.kind == "home" and p.data.rent > 0 and not GS.homes.has(p.id) else "") + (", closed until 06:00" if p.kind == "warehouse" and not GS.depot_open(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
 				tip = fit(Touch.words(tip), r.size.x - 14)
 				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
 				text(r.position + Vector2(6, 3), tip, TEXT)
@@ -461,6 +464,12 @@ func _draw_map(r: Rect2) -> void:
 	if asking and map.shows(chosen.spot.stop):
 		_ask(chosen)
 	_draw_notes(Rect2(r.position.x, r.end.y + 2, r.size.x, _notes.size() * 14.0 + 35.0))
+
+## A yellow frame with a soft glow round a parcel's address, `half` the size of what is in it.
+func _highlight(c: Vector2, half: float) -> void:
+	for g in [[5.0, 0.22], [3.5, 0.4], [2.0, 1.0]]:
+		var o: Vector2 = Vector2.ONE * (half + g[0])
+		draw_rect(Rect2(c - o, o * 2.0 + Vector2.ONE), Color(HIGHLIGHT, g[1]))
 
 ## Take the job, or not: two buttons beside the face, on the side that covers least of the ways.
 func _ask(w: Fares.Waiting) -> void:

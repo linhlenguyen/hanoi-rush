@@ -61,7 +61,10 @@ func _draw() -> void:
 	if mode == "summary":
 		_summary(cx)
 		return
-	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.03, 0.04, 0.08, 0.38 if mode == "title" else 0.66))
+	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.03, 0.04, 0.08, 0.38 if mode in ["title", "guide"] else 0.66))
+	if page == "guide":
+		_guide()
+		return
 	var y := floorf(size.y * 0.5) - 62
 	var left := cx - 268
 	var r := Rect2(cx + 34, floorf(size.y * 0.5) - 166, 240, 332)
@@ -74,10 +77,6 @@ func _draw() -> void:
 		shadow_text(Vector2(left, y), "PAUSED", Color.WHITE, 64)
 		shadow_text(Vector2(left + 2, y + 58), "This is a test ride:" if testing else "The game saves at the", TEXT)
 		shadow_text(Vector2(left + 2, y + 73), "nothing is saved." if testing else "end of each day.", TEXT)
-	elif mode == "guide":
-		shadow_text(Vector2(left, y), "WELCOME", Color.WHITE, 64)
-		shadow_text(Vector2(left + 2, y + 58), "A few things to know", TEXT)
-		shadow_text(Vector2(left + 2, y + 73), "before your first day.", TEXT)
 	else:
 		shadow_text(Vector2(left, y), "HANOI", Color.WHITE, 80)
 		shadow_text(Vector2(left, y + 54), "RUSH", Color("3ddc84"), 80)
@@ -92,7 +91,6 @@ func _draw() -> void:
 	match page:
 		"settings": _settings(s)
 		"controls": _controls(s)
-		"guide": _guide(s)
 		"home": _go_home(s)
 		"careers": _pick_career(s)
 		"wipe": _confirm(s)
@@ -164,10 +162,10 @@ func _app(p: Vector2, a: Array) -> void:
 
 ## Three saved games side by side: carry one on, or begin in an empty one.
 func _pick_career(s: Rect2) -> void:
-	text(s.position + Vector2(1, 0), "Choose a career", Color.WHITE)
+	_head(s, "Choose a career")
 	for i in _careers.size():
 		var d: Dictionary = _careers[i]
-		var r := Rect2(s.position + Vector2(0, 20 + i * 78), Vector2(s.size.x, 72))
+		var r := Rect2(s.position + Vector2(0, 26 + i * 77), Vector2(s.size.x, 72))
 		var x := r.position.x + 9
 		var tap := Rect2(r.position, Vector2(r.size.x, 48)) if not d.is_empty() else r
 		var over := hit(tap, _pick.bind("career_%d" % i))
@@ -194,7 +192,7 @@ func _ask_wipe(i: int) -> void:
 	turn_to("wipe")
 
 func _confirm(s: Rect2) -> void:
-	text(s.position + Vector2(2, 4), "Start over?", GOLD, 32)
+	_head(s, "Start over?", 4.0)
 	text(s.position + Vector2(2, 44), "Career %d, day %d, will be" % [_wipe + 1, int(_careers[_wipe].get("day", 1))], TEXT)
 	text(s.position + Vector2(2, 59), "replaced by a new game.", TEXT)
 	button(Rect2(s.position + Vector2(0, 92), Vector2(s.size.x, 26)), "Start over", _pick.bind("over_%d" % _wipe), true, Color("d85545"))
@@ -202,7 +200,7 @@ func _confirm(s: Rect2) -> void:
 
 ## The way home, or giving up right here.
 func _go_home(s: Rect2) -> void:
-	text(s.position + Vector2(2, 4), "Go home", GOLD, 32)
+	_head(s, "Go home", 4.0)
 	var lost := 0
 	for p in GS.cargo:
 		lost += int(p.fee * 0.4)
@@ -218,9 +216,13 @@ func _go_home(s: Rect2) -> void:
 	text(s.position + Vector2(2, 202), "tomorrow" + (", %d undelivered -%s" % [GS.cargo.size(), GS.cash(lost)] if GS.cargo.size() > 0 else ""), DIM)
 	button(Rect2(s.position + Vector2(0, 221), Vector2(s.size.x, 24)), "Sleep in the street", _pick.bind("street"), true, Color("a83a30"))
 
+## The name of a page, big and in the middle.
+func _head(s: Rect2, title: String, y := -7.0) -> void:
+	text_mid(Vector2(s.get_center().x, s.position.y + y), title, GOLD, 32)
+
 func _settings(s: Rect2) -> void:
-	text(s.position + Vector2(1, 0), "Settings", Color.WHITE)
-	var y := s.position.y + 20
+	_head(s, "Settings")
+	var y := s.position.y + 27
 	var rows := [["Pixels", ["chunky", "fine", "sharp"][pixels], "pixels", true],
 			["Camera", ("isometric" if still else "aerial") if iso else "chase", "view", true],
 			["Radio", Sfx.radio.station_name() if Sfx.radio.station >= 0 else "off", "radio", true],
@@ -245,72 +247,99 @@ const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"],
 	["C", "look back"], ["V", "next camera (3)"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
 
 const THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["horn", "horn"], ["map", "route planner"], ["camera", "next camera (3)"],
-	["Drag", "turn the camera"], ["Pinch", "zoom view or map"], ["Green", "button: enter, buy"], ["Phone", "tap the tab to fold"], ["pause", "pause, radio, sound"]]
+	["Drag", "turn the camera"], ["Pinch", "zoom view or map"], ["Green", "button: enter, buy"], ["Phone", "tap the tab to fold"], ["bell", "job alerts on, off"], ["pause", "pause, radio, sound"]]
 
 func _controls(s: Rect2) -> void:
-	text(s.position + Vector2(1, 0), "Controls", Color.WHITE)
-	var y := s.position.y + 17
+	_head(s, "Controls")
+	var y := s.position.y + 25
 	for k in THUMBS if Touch.on() else KEYS:
 		if Glyphs.ART.has(k[0]):
 			Glyphs.put(self, k[0], Vector2(s.position.x + 1, y + 3))
 		else:
 			text(Vector2(s.position.x + 1, y), k[0], GOLD)
 		text(Vector2(s.position.x + (64 if Touch.on() else 48), y), k[1], TEXT)
-		y += 14
+		y += 14 if Touch.on() else 13
 	text(Vector2(s.position.x + 1, y + 1), "Green ring: deliver here", Color("6fe3a0"))
 	button(Rect2(s.position.x, s.end.y - 22, 100, 22), "How to play", turn_to.bind("guide"))
 	button(Rect2(s.position.x + 108, s.end.y - 22, 100, 22), "Back", back, true, Color("56627a"))
 
-const RIDE_KEYS := [["W S", "go, brake"], ["A D", "steer"], ["Space", "slide round a bend"], ["F", "enter, buy, pick up"], ["Tab", "map and route"], ["Q E", "turn the camera"], ["V", "next camera"], ["H", "horn"], ["Esc", "pause"]]
-const RIDE_THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["horn", "horn"], ["map", "map and route"], ["camera", "next camera"], ["pause", "pause"], ["Green", "button: enter, buy,"], ["", "pick up"]]
-
-## What a new rider needs to know: [title, icons over it, what it says by keys, the same by touch where it differs].
+## What a new rider needs to know: [title, three of [picture in assets/guide, name, words], the line below].
+## A pair of words is by keys and by touch.
 const GUIDE := [
-	["How to ride", [], []],
-	["Parcels", ["depot", ">", "box", ">", "coin"], ["Ride to a warehouse, press F and load some parcels.", "Drag the stops into the order you want to ride them.", "Stop in the green ring to hand a parcel over. Late ones pay less."],
-		["Ride to a warehouse, tap the green button and load some parcels.", "Drag the stops into the order you want to ride them.", "Stop in the green ring to hand a parcel over. Late ones pay less."]],
-	["Passengers", ["face", ">", "star", ">", "coin"], ["A face over the street is someone who wants a ride. Stop beside them and press F.", "Some ring your phone: G takes the job, X turns it down.", "Ride the way they like and they tip more."],
-		["A face over the street is someone who wants a ride. Stop beside them and tap the green button.", "Some ring your phone: tap Take or No.", "Ride the way they like and they tip more."]],
-	["Three bars", ["pump", "wrench", "bed"], ["F, fuel: fill up at a petrol station.", "B, bike: a garage repairs it.", "S, stamina: only sleep refills it. The red mark is the ride home. At zero you pass out.", "Food: fewer falls, better tips. Coffee: more speed."]],
-	["Get rich", ["police", ">", "wrench", ">", "office"], ["Police fine you for red lights, the wrong side and pavements. Trains never stop.", "Garages sell bikes and parts, gyms train you, gear shops sell hats, watches, phones and clothes.", "Save %s to start your own company, then hire %d riders to be the biggest in Hanoi."]],
+	["Deliver parcels", [
+		["pick_up", "1. Pick up", ["Stop in the blue ring at a warehouse and press F.", "Stop in the blue ring at a warehouse and tap the button."]],
+		["plan", "2. Plan", "Load some parcels and put the stops in the best order."],
+		["deliver", "3. Deliver", "Stop in the green ring to hand it over. Late ones pay less."]],
+		["W S: go and brake.  A D: steer.  Esc, Controls: all keys.", "Ride with the joystick. More under pause, Controls."]],
+	["Keep going", [
+		["fuel", "F  Fuel", "Fill up at a petrol station. If you run dry, you push."],
+		["repair", "B  Bike", "Falls and knocks wear it out. A garage repairs it."],
+		["sleep", "S  Stamina", "Only sleep at home refills it. At zero you pass out."]],
+		"The three bars are next to your speed."],
+	["Get better", [
+		["bikes", "Garage", "Buy a better bike, or parts for speed, cargo and grip."],
+		["train", "Gym", "Train your stamina, strength and reflexes."],
+		["shop", "Shops", "Helmets, clothes, watches and phones. Many have a perk."]],
+		"Look for their signs in the street and on the map."],
+	["Money and company", [
+		["bank", "Bank", "Savings earn {save}% a day. A loan grows by {loan}% a day."],
+		["office", "Company", "Register for {fee} in the map's Company tab. Rent an office."],
+		["team", "Team", "Hire riders to earn for you. With {big} you are the biggest."]],
+		"Keep some money for petrol, repairs and rent."],
 ]
 
-func _guide(s: Rect2) -> void:
+func _said(q: Variant) -> String:
+	var s: String = (q[1] if Touch.on() else q[0]) if q is Array else q
+	return s.format({"fee": GS.cash(Company.FEE), "big": Company.BIG, "save": roundi(Bank.SAVE_RATE * 100), "loan": roundi(Bank.LOAN_RATE * 100)})
+
+## A card over the street, with three pictures side by side, or below each other upright.
+func _guide() -> void:
 	var g: Array = GUIDE[leaf]
 	var end := leaf == GUIDE.size() - 1
-	text(s.position + Vector2(1, 0), "%d of %d" % [leaf + 1, GUIDE.size()], DIM)
+	var up := tall()
+	var pic := Vector2(144, 96)
+	var foot := _wrap(_said(g[2]), 268.0 if up else 456.0)
+	var card := Vector2(284, 416) if up else Vector2(480, 252)
+	var r := Rect2(((size - card) * 0.5).floor(), card)
+	rbox(r.grow(3), INK, 9)
+	rbox(r, PANEL, 7, LINE)
+	rbox(Rect2(r.position, Vector2(r.size.x, 34)), APP.darkened(0.25), 7, Color.TRANSPARENT, 1, 1)
+	text_mid(Vector2(r.get_center().x, r.position.y + 2), g[0], Color.WHITE, 32)
+	var x := r.position.x + (8 if up else 12)
+	var y := r.position.y + 42
+	for q in g[1]:
+		var at := Rect2(Vector2(x, y), pic)
+		draw_rect(at.grow(1), INK)
+		draw_texture_rect(_photo(q[0]), at, false)
+		var p := Vector2(at.end.x + 8, y) if up else Vector2(x, at.end.y + 4)
+		text(p, q[1], GOLD)
+		for l in _wrap(_said(q[2]), r.end.x - 6 - p.x if up else pic.x + 4):
+			p.y += 14
+			text(p, l, TEXT)
+		if up:
+			y += pic.y + 8
+		else:
+			x += pic.x + 12
+	y = r.end.y - 36 - foot.size() * (14 if foot.size() > 1 or not up else 21)
+	for l in foot:
+		text_mid(Vector2(r.get_center().x, y), l, Color("6fe3a0"))
+		y += 14
+	var by := r.end.y - 30
 	if not end:
-		button(Rect2(s.end.x - 52, s.position.y - 3, 52, 20), "Skip" if mode == "guide" else "Close", _close_guide, true, Color("56627a"))
-	text(s.position + Vector2(1, 17), g[0], GOLD, 32)
-	var y := s.position.y + 54
-	if g[1].is_empty():
-		for k in RIDE_THUMBS if Touch.on() else RIDE_KEYS:
-			if Glyphs.ART.has(k[0]):
-				Glyphs.put(self, k[0], Vector2(s.position.x + 1, y + 3))
-			else:
-				text(Vector2(s.position.x + 1, y), k[0], Color("6fe3a0"))
-			text(Vector2(s.position.x + 64, y), k[1], TEXT)
-			y += 20
-	else:
-		var band := Rect2(s.position.x, y, s.size.x, 44)
-		rbox(band, PANEL2, 6)
-		for i in g[1].size():
-			var c := Vector2(floorf(band.position.x + band.size.x * (i + 0.5) / g[1].size()), band.position.y + 22)
-			if g[1][i] == ">":
-				draw_colored_polygon(PackedVector2Array([c + Vector2(-4, -6), c + Vector2(5, 0), c + Vector2(-4, 6)]), DIM)
-			else:
-				Glyphs.put(self, g[1][i], (c - Glyphs.tex(g[1][i]).get_size() * 1.5).floor(), 3)
-		y += 52
-		for part in g[3] if g.size() > 3 and Touch.on() else g[2]:
-			for l in _wrap(part % [GS.cash(Company.FEE), Company.BIG] if "%s" in part else part, s.size.x - 2):
-				text(Vector2(s.position.x + 1, y), l, TEXT)
-				y += 15
-			y += 5
-	var foot := s.end.y - 24
+		button(Rect2(r.position.x + 8, by, 56, 24), "Skip" if mode == "guide" else "Close", _close_guide, true, Color("56627a"))
+	for i in GUIDE.size(): # where you are
+		draw_rect(Rect2(r.get_center().x - GUIDE.size() * 6 + i * 12 + (0 if not up else -35), by + 9, 6, 6), GOLD if i == leaf else LINE)
 	if leaf > 0:
-		button(Rect2(s.position.x, foot, 64, 24), "Back", turn_leaf.bind(-1), true, Color("56627a"))
-	var x := s.position.x + (72 if leaf > 0 else 0)
-	button(Rect2(x, foot, s.end.x - x, 24), "Next" if not end else ("Start riding" if mode == "guide" else "Done"), turn_leaf.bind(1))
+		button(Rect2(r.end.x - 164 if not up else r.end.x - 142, by, 56, 24), "Back", turn_leaf.bind(-1), true, Color("56627a"))
+	var wide := 92.0 if not up else 74.0
+	button(Rect2(r.end.x - 8 - wide, by, wide, 24), "Next" if not end else ("Ride!" if mode == "guide" else "Done"), turn_leaf.bind(1))
+
+static var _photos := {}
+
+func _photo(id: String) -> Texture2D:
+	if not _photos.has(id):
+		_photos[id] = load("res://assets/guide/%s.png" % id)
+	return _photos[id]
 
 func _summary(cx: float) -> void:
 	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.05, 0.06, 0.1, 0.8))
@@ -322,15 +351,18 @@ func _summary(cx: float) -> void:
 	rbox(r, PANEL, 5)
 	rbox(Rect2(r.position, Vector2(r.size.x, 38)), APP.darkened(0.15), 5, Color.TRANSPARENT, 1, 1)
 	text_mid(Vector2(cx, r.position.y + 4), "Day %d done" % log.day, Color.WHITE, 32)
-	var net: int = log.fees + log.tips - log.fuel - log.repair - log.food - log.fines - log.rent + log.company
+	var net: int = log.fees + log.tips - log.fuel - log.repair - log.food - log.fines - log.rent + log.company + log.bank
 	var rows := [["Delivery fees", log.fees, 1], ["Tips and streaks", log.tips, 1], ["Fuel", log.fuel, -1], ["Repairs", log.repair, -1], ["Food and coffee", log.food, -1], ["Fines and failed parcels", log.fines, -1], ["Rent", log.rent, -1]]
 	if GS.company.registered:
 		rows.insert(2, ["Your company", absi(log.company), 1 if log.company >= 0 else -1])
+	if log.bank != 0 or GS.bank.loan > 0:
+		rows.append(["Bank, you owe %s" % GS.cash(GS.bank.loan) if GS.bank.loan > 0 else "Bank interest", absi(log.bank), 1 if log.bank >= 0 else -1])
 	var y := r.position.y + 46
+	var step := 16.0 if rows.size() < 9 else 14.0
 	for w in rows:
 		text(Vector2(r.position.x + 20, y), w[0], TEXT)
 		text_right(Vector2(edge, y), GS.cash(w[1] * w[2]), DIM if w[1] == 0 else (LIME if w[2] > 0 else RED))
-		y += 16
+		y += step
 	draw_line(Vector2(r.position.x + 20, y + 1), Vector2(edge, y + 1), LINE)
 	text(Vector2(r.position.x + 20, y + 4), "Today", GOLD)
 	text_right(Vector2(edge, y + 4), GS.cash(net), LIME if net >= 0 else RED)
@@ -366,12 +398,12 @@ func _summary(cx: float) -> void:
 		text_right(Vector2(r.end.x - 18, yy + 6), grade, GOLD, 32)
 	var l := GS.level()
 	var goal: Array = GS.LEVELS[mini(l + 1, GS.LEVELS.size() - 1)]
-	y += 26 if GS.company.registered else 34
+	y += 26 if rows.size() > 7 else 34
 	text(Vector2(r.position.x + 20, y), "Rank: %s" % GS.LEVELS[l][1], TEXT)
 	if l + 1 < GS.LEVELS.size():
 		bar(Rect2(r.position.x + 20, y + 17, edge - r.position.x - 20, 6), float(GS.delivered_total) / goal[0], Color("4a8fd8"))
 		text(Vector2(r.position.x + 20, y + 24), "%d/%d drops to %s" % [GS.delivered_total, goal[0], goal[1]], DIM)
-	y += 40 if GS.company.registered else 48
+	y += 40 if rows.size() > 7 else 48
 	var firm: String = "Own company: %s / %s to start one" % [GS.cash(GS.money), GS.cash(Company.FEE)] if not GS.company.registered else fit("%s: %d riders%s" % [GS.company.name, GS.company.riders().size(), ", the biggest in Hanoi" if GS.won else " of %d" % Company.BIG], wide)
 	for part in _wrap(firm, wide):
 		text(Vector2(r.position.x + 20, y), part, GOLD)

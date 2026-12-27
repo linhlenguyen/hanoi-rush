@@ -47,6 +47,8 @@ var blown := Vector2.ZERO           ## the gust hitting the bike
 var near_side := 1.0                ## the side of the bike the camera can see, set by the isometric view
 var pushing := false             ## out of fuel: off the bike and walking it along
 var _walker := Node3D.new()
+var _foot: MeshInstance3D            ## you, on foot
+var _wearing := {"none": true}
 var _legs: Array[MeshInstance3D] = []
 var _stride := 0.0
 var _spin := 0.0
@@ -68,10 +70,12 @@ func _ready() -> void:
 	_rear.mesh = Models.get_mesh("wheel")
 	_front.position = Vector3(0, 0.3, -0.62)
 	_rear.position = Vector3(0, 0.3, 0.58)
-	_rider.mesh = Models.hero_rider()
 	for part in ["hero_walker", "hero_leg", "hero_leg"]:
 		var m := MeshInstance3D.new()
-		m.mesh = Models.get_mesh(part)
+		if part == "hero_walker":
+			_foot = m
+		else:
+			m.mesh = Models.get_mesh(part)
 		m.material_override = Models.prop_material()
 		_walker.add_child(m)
 		if part == "hero_leg":
@@ -132,6 +136,10 @@ func _ready() -> void:
 	refresh_look()
 
 func refresh_look() -> void:
+	if _wearing != GS.worn:
+		_wearing = GS.worn.duplicate()
+		_rider.mesh = Models.hero_rider(_wearing)
+		_foot.mesh = Models.hero_walker(_wearing)
 	_body.mesh = Models.hero_body(GS.bike)
 	var guest := GS.passenger()
 	_pillion.mesh = null if guest.is_empty() else Models.get_mesh("pillion_%d" % guest.look)

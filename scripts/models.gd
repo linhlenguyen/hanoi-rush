@@ -180,7 +180,6 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"police": _police(k)
 			"guard": _guard(k)
 			"attendant": _attendant(k)
-			"hero_walker": _hero_walker(k)
 			"hero_leg":
 				k.box(Vector3(0, -0.24, 0), Vector3(0.16, 0.5, 0.18), Color("31343f"))
 				k.box(Vector3(0, -0.62, 0.02), Vector3(0.14, 0.36, 0.15), Color("31343f"))
@@ -245,7 +244,7 @@ static func _scooter(k: MeshKit, paint: Color, tag: Vector2, wheels := true) -> 
 	k.box(Vector3(0, 0.66, 0.8), Vector3(0.2, 0.1, 0.05), Color("e02b20"), Vector2(0, 1.4))
 	k.box(Vector3(0.17, 0.34, 0.5), Vector3(0.1, 0.12, 0.5), Color("a7a9ad"))
 
-static func _rider(k: MeshKit, shirt: Color, st: Vector2, helmet: Color, ht: Vector2) -> void:
+static func _rider(k: MeshKit, shirt: Color, st: Vector2, helmet: Color, ht: Vector2, crown := Vector3(0.32, 0.2, 0.36)) -> void:
 	var skin := Color("dba47c")
 	k.box(Vector3(0, 1.18, 0.2), Vector3(0.42, 0.58, 0.28), shirt, st, Basis(Vector3.RIGHT, -0.1))
 	for s in [-1.0, 1.0]:
@@ -254,7 +253,7 @@ static func _rider(k: MeshKit, shirt: Color, st: Vector2, helmet: Color, ht: Vec
 		k.box(Vector3(0.26 * s, 1.22, -0.06), Vector3(0.12, 0.13, 0.56), shirt, st, Basis(Vector3.RIGHT, -0.25))
 		k.box(Vector3(0.28 * s, 1.12, -0.36), Vector3(0.09, 0.09, 0.12), skin)
 	k.box(Vector3(0, 1.58, 0.14), Vector3(0.22, 0.22, 0.24), skin)
-	k.box(Vector3(0, 1.69, 0.16), Vector3(0.32, 0.2, 0.36), helmet, ht)
+	k.box(Vector3(0, 1.69, 0.16), crown, helmet, ht)
 	k.box(Vector3(0, 1.53, 0.03), Vector3(0.2, 0.1, 0.05), Color("a9c7d6"))
 
 static func _bike(k: MeshKit, load_up: bool) -> void:
@@ -1298,28 +1297,147 @@ static func rack_size(slots: int) -> int:
 		n += int(slots > most)
 	return n
 
-static func hero_rider() -> ArrayMesh:
+## You on the bike, in what you are wearing (GS.worn).
+static func hero_rider(worn: Dictionary) -> ArrayMesh:
 	var k := MeshKit.new()
-	var green := Color("17a04a")
-	_rider(k, green, MeshKit.PLAIN, green, MeshKit.PLAIN)
-	k.box(Vector3(0, 1.22, 0.35), Vector3(0.36, 0.1, 0.03), Color("eef7ee"), Vector2(0, 0.5))
-	k.box(Vector3(0, 1.72, 0.35), Vector3(0.2, 0.07, 0.02), Color("eef7ee"), Vector2(0, 0.5))
+	var cloth := _cloth(worn.clothes)
+	_rider(k, cloth, MeshKit.PLAIN, HAIR, MeshKit.PLAIN, HAIR_SIZE)
+	if worn.clothes in SHORT_SLEEVES:
+		for s in [-1.0, 1.0]:
+			k.box(Vector3(0.265 * s, 1.165, -0.21), Vector3(0.125, 0.14, 0.28), SKIN, MeshKit.PLAIN, Basis(Vector3.RIGHT, -0.25))
+	if worn.watch != "":
+		k.box(Vector3(-0.28, 1.125, -0.29), Vector3(0.14, 0.15, 0.06), WATCHES[worn.watch])
+	k.xf = Transform3D(Basis(Vector3.RIGHT, -0.1), Vector3(0, 1.18, 0.2))
+	_clothes(k, worn.clothes)
+	k.xf = Transform3D(Basis.IDENTITY, Vector3(0, 1.69, 0.16))
+	_hat(k, worn.hat)
 	return k.build()
 
 ## The rider on foot beside the bike, one hand on the bar and one on the seat.
-static func _hero_walker(k: MeshKit) -> void:
-	var green := Color("17a04a")
+static func hero_walker(worn: Dictionary) -> ArrayMesh:
+	var k := MeshKit.new()
+	var cloth := _cloth(worn.clothes)
 	var lean := Basis(Vector3.RIGHT, -0.22)
-	k.box(Vector3(0, 1.17, 0.05), Vector3(0.42, 0.6, 0.27), green, MeshKit.PLAIN, lean)
-	k.box(Vector3(0, 1.22, 0.2), Vector3(0.36, 0.1, 0.03), Color("eef7ee"), Vector2(0, 0.5), lean)
+	k.box(Vector3(0, 1.17, 0.05), Vector3(0.42, 0.6, 0.27), cloth, MeshKit.PLAIN, lean)
 	k.box(Vector3(0, 1.58, -0.06), Vector3(0.22, 0.22, 0.24), SKIN)
-	k.box(Vector3(0, 1.7, -0.04), Vector3(0.32, 0.2, 0.36), green)
-	k.box(Vector3(0, 1.72, 0.15), Vector3(0.2, 0.07, 0.02), Color("eef7ee"), Vector2(0, 0.5))
+	k.box(Vector3(0, 1.7, -0.04), HAIR_SIZE, HAIR)
 	k.box(Vector3(0, 1.53, -0.18), Vector3(0.2, 0.1, 0.05), Color("a9c7d6"))
-	_bar(k, Vector3(-0.24, 1.38, -0.02), Vector3(0.2, 1.12, -0.46), 0.12, green) # to the left grip
+	for arm in [[Vector3(-0.24, 1.38, -0.02), Vector3(0.2, 1.12, -0.46)], [Vector3(0.24, 1.38, 0.0), Vector3(0.5, 0.95, 0.1)]]: # to the left grip, and to the seat
+		_bar(k, arm[0], arm[1], 0.12, cloth)
+		if worn.clothes in SHORT_SLEEVES:
+			_bar(k, arm[0].lerp(arm[1], 0.45), arm[1], 0.13, SKIN)
 	k.box(Vector3(0.27, 1.11, -0.5), Vector3(0.11, 0.1, 0.12), SKIN)
-	_bar(k, Vector3(0.24, 1.38, 0.0), Vector3(0.5, 0.95, 0.1), 0.12, green) # to the seat
 	k.box(Vector3(0.53, 0.9, 0.12), Vector3(0.11, 0.1, 0.12), SKIN)
+	if worn.watch != "":
+		k.box(Vector3(0.15, 1.15, -0.41), Vector3(0.15, 0.15, 0.07), WATCHES[worn.watch])
+	k.xf = Transform3D(lean, Vector3(0, 1.17, 0.05))
+	_clothes(k, worn.clothes)
+	k.xf = Transform3D(Basis.IDENTITY, Vector3(0, 1.7, -0.04))
+	_hat(k, worn.hat)
+	return k.build()
+
+const HAIR := Color("201c1c")
+const HAIR_SIZE := Vector3(0.26, 0.1, 0.3) ## low enough to stay under a pointed hat
+const SHORT_SLEEVES := ["tee", "flag", "football"]
+const CLOTHS := {"tee": Color("eeebe2"), "flag": Color("d4291f"), "football": Color("2f62c8"), "denim": Color("4a6a94"), "poncho": Color("4fa6dc"),
+	"sun": Color("d98fb4"), "courier": Color("0f7f39"), "armour": Color("26282f"), "suit": Color("2b3654"), "aodai": Color("b8243c")}
+const WATCHES := {"plastic": Color("e8518a"), "leather": Color("8a5230"), "digital": Color("8d929e"), "pocket": Color("d8b13f"), "sport": Color("f08a3c"), "clever": Color("16181f"), "gold": Color("ffd35c")}
+
+static func _cloth(id: String) -> Color:
+	return CLOTHS.get(id, Color("17a04a"))
+
+## What goes on over a shirt of that colour. The origin is the middle of the chest, +z the back.
+static func _clothes(k: MeshKit, id: String) -> void:
+	var white := Color("eef7ee")
+	match id:
+		"tee":
+			k.box(Vector3(0, 0.05, 0.145), Vector3(0.18, 0.16, 0.02), Color("4a8fd8"))
+		"flag": # a star, as near as boxes get
+			var gold := Color("ffd22e")
+			k.box(Vector3(0, 0.05, 0.145), Vector3(0.09, 0.24, 0.02), gold)
+			k.box(Vector3(0, 0.08, 0.146), Vector3(0.26, 0.07, 0.02), gold)
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0.06 * s, -0.04, 0.147), Vector3(0.06, 0.14, 0.02), gold, MeshKit.PLAIN, Basis(Vector3.BACK, 0.5 * s))
+		"football": # stripes and a number
+			for x in [-0.14, 0.14]:
+				k.box(Vector3(x, 0, 0), Vector3(0.07, 0.585, 0.29), Color("f4f0e4"))
+			k.box(Vector3(0, 0.04, 0.145), Vector3(0.05, 0.24, 0.02), Color("ffd35c"))
+		"denim":
+			k.box(Vector3(0, 0.27, 0.02), Vector3(0.36, 0.08, 0.3), Color("d9d2c0"))
+			k.box(Vector3(0, 0.1, 0.145), Vector3(0.4, 0.025, 0.02), Color("c9a25a"))
+			k.box(Vector3(0, -0.26, 0), Vector3(0.44, 0.06, 0.3), Color("36506f"))
+		"poncho": # a cape over everything down to the seat
+			k.box(Vector3(0, -0.02, 0.02), Vector3(0.56, 0.62, 0.36), Color("4fa6dc"))
+			k.box(Vector3(0, -0.3, 0.08), Vector3(0.68, 0.24, 0.5), Color("5fb4e8"))
+			k.box(Vector3(0, 0.31, 0.06), Vector3(0.3, 0.08, 0.26), Color("3f8fc4"))
+		"sun": # with a hood, down the back
+			k.box(Vector3(0, 0.29, 0.1), Vector3(0.34, 0.14, 0.18), Color("e8adc8"))
+			for y in [-0.12, 0.08]:
+				k.box(Vector3(0, y, 0), Vector3(0.43, 0.04, 0.29), Color("f4d3e2"))
+		"belt":
+			k.box(Vector3(0, 0.12, 0.145), Vector3(0.36, 0.1, 0.02), white, Vector2(0, 0.5))
+			k.box(Vector3(0, -0.2, 0), Vector3(0.45, 0.16, 0.31), Color("7a4a2a"))
+			k.box(Vector3(0, -0.2, 0.15), Vector3(0.2, 0.2, 0.03), Color("5a3520"))
+		"courier":
+			for y in [-0.12, 0.1]:
+				k.box(Vector3(0, y, 0), Vector3(0.435, 0.07, 0.295), Color("f2f6c8"), Vector2(0, 0.8))
+			k.box(Vector3(0, 0.27, 0), Vector3(0.44, 0.08, 0.3), Color("26282f"))
+		"armour":
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0.23 * s, 0.2, -0.04), Vector3(0.16, 0.16, 0.26), Color("e2483a"))
+			for i in 4: # a spine guard
+				k.box(Vector3(0, 0.18 - i * 0.12, 0.15), Vector3(0.16 - i * 0.015, 0.09, 0.05), Color("5b606c"))
+		"suit":
+			k.box(Vector3(0, 0.29, 0), Vector3(0.24, 0.06, 0.26), Color("f4f0e4"))
+			k.box(Vector3(0, 0.12, -0.145), Vector3(0.14, 0.32, 0.02), Color("f4f0e4"))
+			k.box(Vector3(0, 0.1, -0.158), Vector3(0.05, 0.3, 0.02), Color("c8322d"))
+			k.box(Vector3(0, -0.2, 0.146), Vector3(0.02, 0.2, 0.02), Color("1c2439"))
+		"aodai": # the long tail lies over the seat
+			k.box(Vector3(0, -0.3, 0.16), Vector3(0.4, 0.16, 0.12), Color("b8243c"))
+			k.box(Vector3(0, -0.4, 0.2), Vector3(0.36, 0.18, 0.06), Color("9a1c31"))
+			k.box(Vector3(0, 0.3, 0), Vector3(0.24, 0.08, 0.26), Color("d9a93c"))
+			for y in [-0.08, 0.06]:
+				k.box(Vector3(0.08 * signf(y), y, 0.145), Vector3(0.1, 0.1, 0.02), Color("e8c25a"))
+		_:
+			k.box(Vector3(0, 0.04, 0.145), Vector3(0.36, 0.1, 0.03), white, Vector2(0, 0.5))
+
+## On a head whose crown is the origin, facing -z.
+static func _hat(k: MeshKit, id: String) -> void:
+	var shell := Vector3(0.34, 0.2, 0.37)
+	match id:
+		"cap":
+			k.box(Vector3(0, 0.02, 0.01), Vector3(0.31, 0.17, 0.35), Color("2f5fb0"))
+			k.box(Vector3(0, -0.04, -0.24), Vector3(0.27, 0.035, 0.2), Color("24498a"))
+		"mu_coi": # a sun helmet with a small red badge
+			var olive := Color("6d7a45")
+			k.cyl(Vector3(0, -0.04, 0), 0.34, 0.05, olive.darkened(0.12), 10, 0.3)
+			k.cyl(Vector3(0, 0.05, 0), 0.25, 0.18, olive, 10, 0.16)
+			k.box(Vector3(0, 0.05, -0.21), Vector3(0.07, 0.07, 0.04), Color("e02b20"))
+		"beanie":
+			k.box(Vector3(0, 0.03, 0.01), Vector3(0.31, 0.22, 0.34), Color("9a3448"))
+			k.box(Vector3(0, -0.06, 0.01), Vector3(0.34, 0.08, 0.37), Color("e0d6c0"))
+			k.box(Vector3(0, 0.18, 0.01), Vector3(0.11, 0.1, 0.11), Color("e0d6c0"))
+		"non_la":
+			k.cyl(Vector3(0, 0.07, 0), 0.4, 0.27, Color("ecd49a"), 12, 0.0)
+			k.cyl(Vector3(0, -0.055, 0), 0.41, 0.025, Color("c9a55e"), 12)
+		"helmet":
+			k.box(Vector3(0, 0.01, 0), shell, Color("3f7fe8"))
+			k.box(Vector3(0, -0.05, -0.23), Vector3(0.28, 0.035, 0.12), Color("2f62bd"))
+		"fullface":
+			k.box(Vector3(0, -0.06, -0.01), Vector3(0.36, 0.38, 0.42), Color("d8382c"))
+			k.box(Vector3(0, -0.06, -0.22), Vector3(0.31, 0.13, 0.03), Color("1d3a4c"))
+			k.box(Vector3(0, 0.135, 0.0), Vector3(0.1, 0.02, 0.4), Color("f4f0e4"))
+		"visor":
+			k.box(Vector3(0, 0.01, 0), shell, Color("f0b429"))
+			k.box(Vector3(0, -0.1, -0.21), Vector3(0.32, 0.22, 0.03), Color("a9dcec"))
+		"cat":
+			k.box(Vector3(0, 0.01, 0), shell, Color("f08fb0"))
+			for s in [-1.0, 1.0]:
+				k.cyl(Vector3(0.11 * s, 0.17, -0.02), 0.075, 0.14, Color("f08fb0"), 4, 0.0)
+			k.box(Vector3(0, 0.0, 0.19), Vector3(0.12, 0.05, 0.02), Color("f4f0e4"))
+		_:
+			k.box(Vector3.ZERO, Vector3(0.32, 0.2, 0.36), Color("17a04a"))
+			k.box(Vector3(0, 0.03, 0.19), Vector3(0.2, 0.07, 0.02), Color("eef7ee"), Vector2(0, 0.5))
 
 ## Rear rack that grows with the cargo upgrade; fill 0..1 stacks loose parcels.
 ## `bulky`: slots of each big item, which lie across the top as wide as GameState.girth says.

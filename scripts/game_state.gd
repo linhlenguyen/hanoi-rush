@@ -3,6 +3,7 @@ extends Node
 
 signal toast(text: String, color: Color)
 signal cargo_changed
+var alerts := true                 ## the phone tells you about jobs: rides close by and special parcels
 signal route_changed
 signal shift_over
 signal dawn                          ## 06:00 while still out: a new date begins
@@ -53,6 +54,10 @@ const UPGRADES := {
 	"strength": {"name": "Strength", "desc": "Heavy loads slow you less", "cost": [110, 280, 600]},
 	"reflex":   {"name": "Street reflexes", "desc": "Fall less, up sooner", "cost": [120, 300, 650]},
 	"hands":    {"name": "Quick hands", "desc": "Hand over faster", "cost": [90, 220, 480]},
+	"core":     {"name": "Balance", "desc": "Heavy loads tip you less", "cost": [100, 260, 560]},
+	"tumble":   {"name": "Falling well", "desc": "Falls break less", "cost": [120, 300, 620]},
+	"calm":     {"name": "Smooth riding", "desc": "Passengers stay calmer", "cost": [130, 320, 680]},
+	"rest":     {"name": "Yoga", "desc": "Steadier when tired", "cost": [90, 230, 500]},
 }
 
 ## The bikes. speed: m/s, pull: acceleration, grip: tyres and brakes, slots: cargo,
@@ -158,6 +163,7 @@ var offers := {}                   ## warehouse id -> parcels
 var route: Array = []              ## stops: {"pkg": id} or {"poi": id}
 var streak := 0
 var day_log := {}
+var bank := Bank.new()
 var graph: RoadGraph
 var city: CityBuilder
 var rng := RandomNumberGenerator.new()
@@ -177,6 +183,7 @@ func reset() -> void:
 	delivered_total = 0
 	won = false
 	company = Company.new()
+	bank = Bank.new()
 	wake = MORNING
 	energy = 1.0
 	groggy = false
@@ -248,14 +255,14 @@ func load_kg() -> float:
 
 ## What the load feels like once you have trained for it.
 func felt_kg() -> float:
-	return load_kg() * (1.0 - 0.1 * up.strength)
+	return load_kg() * (1.0 - 0.1 * up.strength - boon("lift"))
 
 func load_drag() -> float: ## 0 = empty, 0.5 = badly overloaded
 	return clampf(felt_kg() / stat("carry"), 0.0, 0.5)
 
 ## 0 while the load is easy to handle, 1 when it is so heavy that a sharp turn tips the bike.
 func top_heavy() -> float:
-	return smoothstep(0.1, 0.5, felt_kg() / stat("carry"))
+	return smoothstep(0.1, 0.5, felt_kg() / stat("carry")) * (1.0 - 0.2 * up.core)
 
 const PLAIN_WIDTH := [0.25, 0.31, 0.55, 0.55, 0.55, 0.55]   ## half width of each empty rack, panniers and all
 
@@ -398,7 +405,7 @@ func _pay_rent() -> void:
 
 ## 0 fine, 1 dropping off: once stamina runs low. Coffee holds it back.
 func tired() -> float:
-	return (1.0 - smoothstep(0.0, 0.2, energy)) * (0.3 if has_perk("awake") else 1.0)
+	return (1.0 - smoothstep(0.0, 0.2, energy)) * (0.3 if has_perk("awake") else 1.0) * (1.0 - 0.2 * up.rest)
 
 ## What the hour, the weather and the calendar add to every fee.
 func fee_factor() -> float:
@@ -429,6 +436,7 @@ func buy_gear(id: String) -> bool:
 	money -= Gear.ITEMS[id].price
 	gear[id] = true
 	worn[Gear.ITEMS[id].slot] = id
+	cargo_changed.emit() # you look different now
 	return true
 
 ## Puts on something you own, or takes it off again.
@@ -436,6 +444,7 @@ func wear(id: String) -> void:
 	if gear.has(id):
 		var slot: String = Gear.ITEMS[id].slot
 		worn[slot] = "" if worn[slot] == id else id
+		cargo_changed.emit()
 
 ## 0 while the bike is sound, up to 1 for a wreck: how much it smokes and rattles.
 func wreck() -> float:
@@ -490,7 +499,7 @@ func start_day(evening := false) -> void:
 	weather.roll(day)
 	graph.roll_day(rng)
 	graph.set_events(events)
-	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "company": 0, "passed_out": false}
+	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "company": 0, "bank": 0, "passed_out": false}
 	for w in CityData.WAREHOUSES:
 		offers[w.id] = []
 		for i in _stock_size():
@@ -555,6 +564,7 @@ func _new_date() -> void:
 		for p in offers[w]:
 			p.due -= DAY
 	_pay_rent()
+	day_log.bank += bank.settle()
 	events = Calendar.on(day)
 	var was := weather.kind(minute + DAY)
 	var standing := weather.water(minute + DAY)
@@ -601,7 +611,8 @@ func special_job(kind := "") -> Dictionary:
 	var w: Dictionary = depots[rng.randi() % depots.size()]
 	var p := make_parcel(kind, w)
 	offers[w.id].append(p)
-	toast.emit("Special job at %s: %s, %s" % [w.name, p.name.to_lower(), cash(p.fee)], INFO)
+	if alerts:
+		toast.emit("Special job at %s: %s, %s" % [w.name, p.name.to_lower(), cash(p.fee)], INFO)
 	return p
 
 const LATE := 1260.0                ## 21:00: most warehouses close
@@ -943,29 +954,35 @@ func deliver(p: Dictionary) -> Dictionary:
 		toast.emit("Rank up: %s! New goods at the warehouses" % LEVELS[level()][1], INFO)
 	return {"gain": gain, "late": late}
 
+const KNOCK_BIKE := 0.01           ## share of the bike a knock costs, per unit of force
+
 ## Knock the bike and shake the cargo. force is impact speed in m/s.
 func hurt(force: float) -> void:
-	condition = maxf(0.0, condition - force * 0.006 * stat("tough"))
+	condition = maxf(0.0, condition - force * KNOCK_BIKE * stat("tough"))
 	for p in cargo:
 		if p.frag > 0.0:
 			p.cond = maxf(0.0, p.cond - force * 0.028 * p.frag * stat("soft"))
 
-const FALL_BIKE := [0.12, 0.018]   ## share of the bike a fall costs: fixed, plus per unit of force
+const FALL_BIKE := [0.17, 0.026]   ## share of the bike a fall costs: fixed, plus per unit of force
 const FALL_CARGO := 0.07           ## damage to a fully fragile parcel per unit of force
 const FALL_STURDY := 0.2           ## how fragile ordinary parcels count as in a fall
 
 ## Coming off the bike. Far worse than a knock: it wrecks the bike and every
 ## parcel takes some of it.
 func fall(force: float) -> void:
-	condition = maxf(0.0, condition - (FALL_BIKE[0] + force * FALL_BIKE[1]) * stat("tough"))
+	var eased: float = 1.0 - 0.15 * up.tumble
+	condition = maxf(0.0, condition - (FALL_BIKE[0] + force * FALL_BIKE[1]) * stat("tough") * eased)
 	for p in cargo:
-		p.cond = maxf(0.0, p.cond - force * FALL_CARGO * maxf(p.frag, FALL_STURDY) * stat("soft"))
+		p.cond = maxf(0.0, p.cond - force * FALL_CARGO * maxf(p.frag, FALL_STURDY) * stat("soft") * eased)
 
-## Takes as much of an amount as you have, never more: nobody ends up in debt. Returns what was paid.
+## Takes as much of an amount as you have, first in your pocket and then in the bank, never more:
+## money does not go below zero. Returns what was paid.
 func _charge(amount: int) -> int:
 	var paid := clampi(amount, 0, maxi(0, money))
 	money -= paid
-	return paid
+	var saved := clampi(amount - paid, 0, bank.savings)
+	bank.savings -= saved
+	return paid + saved
 
 func fine(amount: int, why: String) -> void:
 	var paid := _charge(amount)
@@ -1062,6 +1079,7 @@ func close_day() -> Dictionary:
 	else:
 		day_log.company += company.settle(day + 1)
 		_pay_rent()
+		day_log.bank += bank.settle()
 		day += 1
 		wake = snappedf(clampf(minute + SLEEP - DAY, MORNING, 780.0), 5.0)
 	energy = GROGGY if groggy else 1.0
@@ -1078,7 +1096,7 @@ func save_game() -> void:
 	if f:
 		f.store_string(JSON.stringify({"v": 2, "played": Time.get_unix_time_from_system(), "money": money, "day": day, "rating": rating, "total": delivered_total,
 			"up": up, "gear": gear.keys(), "worn": worn, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
-			"friends": friends, "wake": wake, "home": home, "homes": homes.keys(), "groggy": groggy, "company": company.pack()}))
+			"friends": friends, "wake": wake, "home": home, "homes": homes.keys(), "groggy": groggy, "company": company.pack(), "bank": bank.pack()}))
 
 func use_slot(i: int) -> void:
 	slot = clampi(i, 0, slots.size() - 1)
@@ -1124,6 +1142,8 @@ func load_game() -> bool:
 	condition = float(d.condition)
 	won = bool(d.won)
 	groggy = bool(d.get("groggy", false))
+	if d.get("bank") is Dictionary:
+		bank.unpack(d.bank)
 	if d.get("company") is Dictionary:
 		company.unpack(d.company)
 	elif won: # bought for 6,000k when that was the end of the game: it starts with what is left of that

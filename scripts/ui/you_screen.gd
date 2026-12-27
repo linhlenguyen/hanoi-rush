@@ -3,13 +3,15 @@ class_name YouScreen extends PixelUI
 
 var planner: Planner
 var _stage := BikeStage.new()
+var _leaf := {}                 ## slot -> which lot of its things you are looking at
 
 func _ready() -> void:
 	add_child(_stage)
 	visibility_changed.connect(func(): _stage.run(is_visible_in_tree()))
 
 func open() -> void:
-	_stage.put(GS.bike)
+	_leaf.clear()
+	_stage.put(GS.bike, true)
 	show()
 	queue_redraw()
 
@@ -21,6 +23,7 @@ func _process(dt: float) -> void:
 func _wear(id: String) -> void:
 	GS.wear(id)
 	GS.save_game()
+	_stage.put(GS.bike, true)
 
 func _draw() -> void:
 	fresh()
@@ -30,7 +33,7 @@ func _draw() -> void:
 		var w := size.x - 12
 		_bike_panel(Rect2(6, top, w, 164))
 		_gear_panel(Rect2(6, top + 168, w, 20 + 4 * 36))
-		_skills_panel(Rect2(6, top + 336, w, 20 + 4 * 27))
+		_skills_panel(Rect2(6, top + 336, w, 20 + GS.UPGRADES.size() * 26))
 	else:
 		var h := size.y - top - 6
 		var w := floorf((size.x - 24) / 3.0)
@@ -82,9 +85,16 @@ func _gear_panel(r: Rect2) -> void:
 		box(q, PANEL2)
 		text(q.position + Vector2(6, 2), Gear.ITEMS[on].name if on != "" else Gear.BARE[slot], TEXT if on != "" else DIM)
 		var say: String = Gear.ITEMS[on].desc if on != "" else ("Sold in gear shops" if mine.is_empty() else "Pick one")
-		var x := q.end.x - 3 - mine.size() * 28
 		var low := step > 60.0 # room for the tiles underneath
-		text(q.position + Vector2(6, 16), fit(say, q.size.x - 12 if low else x - q.position.x - 10), LIME if on != "" else DIM)
+		var fits := int((q.size.x - 6) / 28.0) if low else 5
+		var pages := 1
+		var leaf := 0
+		if mine.size() > fits: # the last place turns to the others
+			pages = ceili(mine.size() / float(fits - 1))
+			leaf = _leaf.get(slot, maxi(0, mine.find(on)) / (fits - 1)) % pages
+			mine = mine.slice(leaf * (fits - 1), (leaf + 1) * (fits - 1))
+		var x := q.end.x - 3 - (mine.size() + int(pages > 1)) * 28
+		text(q.position + Vector2(6, 16), fit(say, q.size.x - 12 if low else x - q.position.x - 10), LIME if on != "" and not Gear.ITEMS[on].gives.is_empty() else DIM)
 		var ty := q.end.y - 28 if low else q.position.y + floorf((q.size.y - 26) * 0.5)
 		if low:
 			x = q.position.x + 5
@@ -95,6 +105,12 @@ func _gear_panel(r: Rect2) -> void:
 			box(t, PANEL if not over else APP, GOLD if id == on else LINE)
 			draw_texture(gear_icon(id), t.position + Vector2(1, 1))
 			x += 28
+		if pages > 1:
+			var t := Rect2(x, ty, 26, 26)
+			var over := hit(t, func(): _leaf[slot] = leaf + 1)
+			labels["more " + slot] = t
+			box(t, PANEL if not over else APP, LINE)
+			text_mid(t.get_center() - Vector2(0, 8), ">", TEXT)
 		y += step
 
 func _skills_panel(r: Rect2) -> void:
@@ -102,7 +118,7 @@ func _skills_panel(r: Rect2) -> void:
 	text(r.position + Vector2(8, 3), "Training", GOLD)
 	text_right(Vector2(r.end.x - 8, r.position.y + 3), "at gyms and clubs", DIM)
 	var y := r.position.y + 21
-	var step := 27.0 if tall() else 42.0
+	var step := 26.0 if tall() else minf(42.0, floorf((r.size.y - 74) / GS.UPGRADES.size()))
 	for id in GS.UPGRADES:
 		var u: Dictionary = GS.UPGRADES[id]
 		draw_texture(skill_icon(id), Vector2(r.position.x + 7, y))

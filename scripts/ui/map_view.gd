@@ -2,7 +2,7 @@ class_name MapView
 ## Draws the city map into any PixelUI screen.
 
 const ROAD := [Color("4b5163"), Color("6d748a"), Color("969db3")]
-const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "mark": Color("e8463a"), "home": Color("7a7f92"), "office": Color("3a8fe0"), "gym": Color("9a6fe0"), "gear": Color("e86fa8")}
+const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "mark": Color("e8463a"), "home": Color("7a7f92"), "office": Color("3a8fe0"), "gym": Color("9a6fe0"), "gear": Color("e86fa8"), "bank": Color("2fa89c")}
 const OWN_HOME := Color("35c96f")   ## the one you live in; the others are grey
 
 ## Offices only matter on the Company tab, except the one you work from.

@@ -104,12 +104,27 @@ func phone(r: Rect2) -> void:
 	rbox(r, BODY, 11, RIM, 2)
 
 ## The green bar across the top of a full-screen app.
-func app_bar(title: String, high := 19.0, sub := "") -> void:
+func app_bar(high: float) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BODY)
 	draw_rect(Rect2(0, 0, size.x, high), APP.darkened(0.25))
-	text(Vector2(8, 3), title, Color.WHITE)
-	if sub != "":
-		text(Vector2(16 + width(title), 3), sub, Color("bfeccf"))
+
+## The same with a big title in the middle and your purse on the right; upright the purse
+## has a line of its own. Returns how high it is.
+func title_bar(title: String) -> float:
+	var high := 31.0 if not tall() else 50.0
+	app_bar(high)
+	var purse := GS.cash(GS.money)
+	var y := 9.0 if not tall() else 33.0
+	var x := size.x - 8 if not tall() else floorf((size.x + width(purse) + 13.0) * 0.5)
+	text_right(Vector2(x, y), purse, GOLD)
+	Glyphs.put(self, "coin", Vector2(x - 13 - width(purse), y + 3))
+	heading(Vector2(size.x * 0.5, 0), title, size.x - (12.0 if tall() else (width(purse) + 32.0) * 2.0), Color.WHITE)
+	return high
+
+## Big and centred, or in small letters when there is no room for that.
+func heading(p: Vector2, s: String, room: float, col := GOLD) -> void:
+	var big := width(s, 32) <= room
+	text_mid(p if big else p + Vector2(0, 9), s if big else fit(s, room), col, 32 if big else 16)
 
 func bar(r: Rect2, f: float, col: Color, back := INK) -> void:
 	draw_rect(r, back)
@@ -164,7 +179,7 @@ func wares(r: Rect2, id: String, cb: Callable) -> void:
 	draw_texture(gear_icon(id), r.position + Vector2(4, floorf((r.size.y - 24) * 0.5)), Color.WHITE if mine or GS.money >= g.price else Color(0.75, 0.75, 0.8))
 	var by := r.position.y + floorf(r.size.y * 0.5) - 15
 	text(Vector2(r.position.x + 33, by), g.name, LIME if on else TEXT)
-	text(Vector2(r.position.x + 33, by + 14), fit(g.desc, r.size.x - 100), DIM)
+	text(Vector2(r.position.x + 33, by + 14), fit(g.desc, r.size.x - 100), DIM if not g.gives.is_empty() else DIM.darkened(0.15))
 	var b := Rect2(r.end.x - 63, r.position.y + floorf((r.size.y - 20) * 0.5), 59, 20)
 	button(b, ("Take off" if on else "Wear") if mine and g.slot != "phone" else (("Put away" if on else "Use") if mine else GS.cash(g.price)), cb, mine or GS.money >= g.price, Color("56627a") if mine else GREEN)
 	labels[id] = b

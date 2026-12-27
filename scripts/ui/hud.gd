@@ -161,6 +161,18 @@ func fold_tab() -> Rect2:
 	var ph := phone_rect()
 	return Rect2(ph.get_center().x - 23, ph.position.y - 15, 46, 17)
 
+## The bell beside it: job alerts on or off.
+func bell_tab() -> Rect2:
+	var ph := phone_rect()
+	return Rect2(ph.end.x - 37, ph.position.y - 15, 27, 17)
+
+func _draw_bell() -> void:
+	var r := bell_tab()
+	var over := r.has_point(get_local_mouse_position())
+	var col := APP if GS.alerts else Color("4a5264")
+	rbox(r, col.lightened(0.12) if over else col, 6, Color.WHITE if over else RIM, 1, 1)
+	Glyphs.put(self, "bell" if GS.alerts else "bell_off", r.position + Vector2(9, 4))
+
 func _draw_tab() -> void:
 	var r := fold_tab()
 	var over := r.has_point(get_local_mouse_position())
@@ -439,6 +451,7 @@ func _idle() -> bool:
 func _phone() -> void:
 	var ph := phone_rect()
 	_draw_tab()
+	_draw_bell()
 	phone(ph)
 	var x := ph.position.x + 6
 	var y := ph.position.y
