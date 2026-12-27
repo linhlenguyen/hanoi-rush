@@ -129,7 +129,7 @@ static func _yard(b: CityBuilder) -> void:
 		b.landmark(at(p), 4.0, Vector3(0.12, 8, 0.12), SOUTH, Color("d8d8d4"))
 		b.landmark(at(p + Vector2(0.75, 0)), 7.2, Vector3(1.4, 0.95, 0.05), SOUTH, Color("da251d") if i % 2 == 0 else Color("2c6bb0"), 0.2)
 	for i in 30: # across the road, where nobody has built
-		var p := at(Vector2(530 + i * 8.2, b.rng.randf_range(-463, -461)))
+		var p := at(Vector2(530 + i * 8.2, b.rng.randf_range(-454, -452)))
 		if not b._reserved.overlaps(p, EAST, Vector2(1.2, 1.2)) and b._off_road(p, 2.5):
 			FarBank.tree(b, "areca" if i % 2 else "longan", p, 0.9)
 	var w := Vector2(514, -486)

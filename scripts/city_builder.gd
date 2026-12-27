@@ -230,6 +230,7 @@ func build(g: RoadGraph) -> void:
 	Outskirts.barriers(self)
 	_reseed("airport")
 	Airport.build(self)
+	Outskirts.border(self)
 	_make_way(before, walls)
 	for i in CityData.LANDS.size():
 		_lay_land(i, self)
@@ -1781,6 +1782,10 @@ func _lots() -> void:
 		_lot(h, "home", 9.0, 9.0)
 	for o in Company.OFFICES:
 		_lot(o, "office", 9.0, 9.0)
+	for s in Gear.SHOPS:
+		_lot(s, "gear", 9.0, 8.0)
+	for s in Gear.GYMS:
+		_lot(s, "gym", 11.0, 9.0)
 	for h in range(first, _houses.size()): # whose they are: a poi, by its nearest lot
 		var best := INF
 		for p in pois:
@@ -1835,6 +1840,8 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 				solid.add(p, e.dir, Vector2(0.5, 0.5), 1.0)
 		"home", "office":
 			_home(d, c, e.dir, out)
+		"gear", "gym":
+			_parlour(d, kind, c, e.dir, out, w, depth)
 		"garage":
 			solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), 6.0)
 			_claim(c, out, w, depth, 6.0)
@@ -1858,6 +1865,56 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 			vistas.add(front + out * 1.0, e.dir, Vector2(8.0, 2.2)) # a clear way in and out
 			_sign("@" + d.name, c + out * (1.1 + depth * 0.5), 5.7, 8.0, 1.4, out)
 	Batch.level = NAN
+
+## A gym or a gear shop: a wide glass front under a bright sign, with what it is about standing outside.
+func _parlour(d: Dictionary, kind: String, c: Vector2, along: Vector2, out: Vector2, w: float, depth: float) -> void:
+	var col := Color(d.col)
+	var tall := 6.6
+	var deep := depth - 2.0
+	var p := c - out * 1.0
+	solid.add(p, along, Vector2(w, deep) * 0.5, tall)
+	_claim(p, out, w, deep, tall)
+	block(p, tall * 0.5, Vector3(w, tall, deep), out, col.lerp(Color("efe7d6"), 0.72))
+	block(p, tall + 0.15, Vector3(w + 0.4, 0.3, deep + 0.4), out, col.darkened(0.2))
+	var f := p + out * (deep * 0.5 + 0.03)
+	for x: float in [-0.29, 0.29]: # shop windows, lit
+		block(f + along * w * x, 1.5, Vector3(w * 0.36, 2.5, 0.08), out, col.darkened(0.3))
+		block(f + along * w * x + out * 0.03, 1.5, Vector3(w * 0.36 - 0.3, 2.2, 0.08), out, Color("ffe9b8"), 0.4)
+	block(f, 1.2, Vector3(1.5, 2.4, 0.1), out, Color("31434f"))
+	for x: float in [-0.34, 0.0, 0.34]:
+		block(f + along * w * x, 5.3, Vector3(1.7, 1.3, 0.08), out, Color("9cc4d4"), 0.15)
+	block(f + out * 0.6, 2.95, Vector3(w, 0.14, 1.3), out, col) # awning
+	_sign("@" + d.name, f + out * 0.25, 3.85, w * 0.94, 1.35, out)
+	Batch.owner = -1
+	var yard := f + out * 1.0
+	if kind == "gym":
+		for s: float in [-1.0, 1.0]: # punch bags on their frames
+			var q := yard + along * w * 0.36 * s
+			block(q, 2.3, Vector3(1.3, 0.1, 0.1), out, Color("4a4f57"))
+			for t: float in [-0.6, 0.6]:
+				block(q + along * t, 1.15, Vector3(0.1, 2.3, 0.1), out, Color("4a4f57"))
+			block(q, 1.4, Vector3(0.45, 1.2, 0.45), out, Color("c23b2e"))
+			block(q, 2.1, Vector3(0.05, 0.4, 0.05), out, Color("2b2d33"))
+			solid.add(q, along, Vector2(0.7, 0.3), 2.0)
+		for i in 3: # a rack of weights
+			var q := yard + along * (w * 0.17 + i * 0.05)
+			block(q, 0.3 + i * 0.4, Vector3(1.1, 0.07, 0.07), out, Color("b9bec6"))
+			for t: float in [-0.45, 0.45]:
+				block(q + along * t, 0.3 + i * 0.4, Vector3(0.12, 0.34, 0.34), out, Color("23262e"))
+	else:
+		for i in 3: # dummies dressed for the season
+			var q: Vector2 = yard + along * w * [-0.4, -0.27, 0.36][i]
+			var cloth: Color = _pick(["d8432e", "4a8fd8", "3fb062", "e8b23a", "9a6fc0"])
+			block(q, 0.45, Vector3(0.12, 0.9, 0.12), out, Color("6b6f78"))
+			block(q, 1.2, Vector3(0.55, 0.75, 0.3), out, cloth)
+			block(q, 1.78, Vector3(0.24, 0.3, 0.24), out, Color("e8cfa8"))
+			block(q, 1.98, Vector3(0.62, 0.08, 0.62), out, Color("e2c78a"))
+			block(q, 2.06, Vector3(0.34, 0.1, 0.34), out, Color("d8b970"))
+			solid.add(q, along, Vector2(0.3, 0.2), 1.8)
+		block(yard + along * w * 0.2, 0.45, Vector3(1.0, 0.9, 0.6), out, Color("8a5a34"))
+		for i in 3:
+			block(yard + along * (w * 0.2 - 0.32 + i * 0.32), 0.98, Vector3(0.26, 0.16, 0.4), out, _pick(["f6f3ea", "c23b2e", "2f6fb0"]))
+		solid.add(yard + along * w * 0.2, along, Vector2(0.5, 0.3), 0.9)
 
 ## A place you can live in: its own front yard and gate, so that it stands out from the row.
 func _home(d: Dictionary, c: Vector2, along: Vector2, out: Vector2) -> void:

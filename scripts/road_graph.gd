@@ -82,6 +82,7 @@ var quiet := 1.0
 var kick_off := -1.0      ## when a match starts, or -1
 var ordinary := false     ## leaves the events out of the sums
 var _grid := {}
+var _far := {}
 var islands: Array = []   ## roads left out because nothing joins them to the rest: [index in ROADS, where]
 
 func build() -> void:
@@ -371,6 +372,7 @@ func _finish() -> void:
 			signals[n] = axis
 			if avenues >= 3:
 				big[n] = true
+	_thin_lights()
 	for n in nodes.size():
 		_part_ways(n)
 	for n in big.keys(): # no room on any of its arms
@@ -384,6 +386,31 @@ func _finish() -> void:
 				if not _grid.has(k):
 					_grid[k] = PackedInt32Array()
 				_grid[k].append(e.id)
+
+const TEE_GAP := 120.0             ## a T junction has lights only if no others stand this close
+
+## Crossroads keep their lights. Of the T junctions near one another only the busiest does, and none near a crossroads.
+func _thin_lights() -> void:
+	var tees := []
+	var kept := []
+	for n: int in signals:
+		var arms := 0
+		var weight := 0
+		for ei in node_edges[n]:
+			if edges[ei].type > 0 and not edges[ei].deck:
+				arms += 1
+				weight += edges[ei].type
+		if arms > 3 or feet.has(n) or Array(node_edges[n]).any(func(i): return edges[i].deck):
+			kept.append(n)
+		else:
+			tees.append([weight, n])
+	tees.sort_custom(func(a, b): return a[0] > b[0] or a[0] == b[0] and a[1] < b[1])
+	for t in tees:
+		if t[0] < 5 or kept.any(func(k): return nodes[k].distance_to(nodes[t[1]]) < TEE_GAP):
+			signals.erase(t[1])
+			big.erase(t[1])
+		else:
+			kept.append(t[1])
 
 ## How far before the edge of junction `n` traffic on `e` waits: behind the zebra crossing, if there is one.
 const ZEBRA := 3.3
@@ -506,8 +533,16 @@ func deck_at(p: Vector2, was: int) -> int:
 func locate(p: Vector2) -> Dictionary:
 	var pool = _grid.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)))
 	var best := {"edge": 0, "s": 0.0, "dist": INF, "lat": 0.0}
-	if pool == null:
-		pool = range(edges.size())
+	if pool == null: # far from any road: look once which ones can be nearest from here
+		var k := Vector2i(floori(p.x / CELL), floori(p.y / CELL))
+		if not _far.has(k):
+			var mid := (Vector2(k) + Vector2(0.5, 0.5)) * CELL
+			var gap := PackedFloat32Array()
+			for e in edges:
+				gap.append(Geometry2D.get_closest_point_to_segment(mid, e.pa, e.pb).distance_to(mid))
+			var least: float = Array(gap).min() + CELL * 1.5 + 3.0
+			_far[k] = range(edges.size()).filter(func(i): return gap[i] <= least)
+		pool = _far[k]
 	for ei in pool:
 		var e := edges[ei]
 		var s := clampf((p - e.pa).dot(e.dir), 0.0, e.length)

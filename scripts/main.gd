@@ -16,6 +16,7 @@ var forecourt := Forecourt.new() ## bikes and cars filling up at the petrol stat
 var leisure := Leisure.new()   ## joggers, sport and exercise by the lakes
 var trouble := Trouble.new()   ## police, and people with a grudge
 var fares := Fares.new()       ## passengers
+var intrigue := Intrigue.new() ## passengers with a secret
 var mates := Mates.new()       ## riders to help, who help back, and racers
 var festive := Festive.new()   ## what the streets wear on special days
 var player: PlayerBike
@@ -29,6 +30,7 @@ var hud := Hud.new()
 var planner := Planner.new()
 var shop := Shop.new()
 var homes := HomesScreen.new()
+var market := Market.new()
 var menus := Menus.new()
 var pad := TouchPad.new()
 var editor := MapEditor.new()
@@ -138,6 +140,8 @@ func _ready() -> void:
 	fares.setup(self)
 	world.add_child(mates)
 	mates.setup(self)
+	world.add_child(intrigue)
+	intrigue.setup(self)
 	world.add_child(festive)
 	festive.setup(self)
 	_lights()
@@ -150,12 +154,13 @@ func _ready() -> void:
 	_built = hash(CityData.current())
 	if Touch.phone():
 		RenderingServer.directional_shadow_atlas_set_size(1024, true)
-	for s in [hud, pad, planner, shop, homes, menus, editor]:
+	for s in [hud, pad, planner, shop, homes, market, menus, editor]:
 		add_child(s)
 		s.hide()
 	planner.closed.connect(_planner_closed)
 	shop.closed.connect(_shop_closed)
 	homes.closed.connect(_homes_closed)
+	market.closed.connect(_ride)
 	homes.sleep.connect(func(): GS.go_home())
 	menus.chosen.connect(_menu)
 	editor.leave.connect(_leave_editor)
@@ -375,14 +380,16 @@ func _make_markers() -> void:
 	_float_sign(_home_ring, "home", MapView.OWN_HOME)
 	world.add_child(_home_ring)
 	for p in city.pois:
-		var small: bool = p.kind in ["home", "office"]
+		var small: bool = p.kind in ["home", "office", "gym", "gear"]
 		var n := _marker(MapView.POI_COL[p.kind], 2.6 if small else 3.6, 4.0 if small else 9.0)
 		n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 		world.add_child(n)
 		_poi_rings.append(n)
 		if p.kind != "office": # that one has the company's name on it
 			_float_sign(n, p.kind, MapView.POI_COL[p.kind])
-		if p.kind == "home":
+		if p.kind == "warehouse":
+			n.set_meta("depot", p.id)
+		elif p.kind == "home":
 			n.set_meta("home", p.id)
 		elif p.kind == "office":
 			n.set_meta("office", p.id)
@@ -483,7 +490,7 @@ func _marker(col: Color, r: float, tall: float) -> Node3D:
 
 # ------------------------------------------------------------- state changes
 func _show_only(s: Control) -> void:
-	for x in [planner, shop, homes, menus, editor]:
+	for x in [planner, shop, homes, market, menus, editor]:
 		x.visible = x == s
 	view.visible = s != editor or not MapEditor.flat
 	hud.visible = state == RIDE
@@ -504,6 +511,7 @@ func _title() -> void:
 	trouble.clear()
 	fares.clear()
 	mates.clear()
+	intrigue.clear()
 	festive.clear()
 	traffic.fans = 0.0
 	traffic.player_pos = player.pos
@@ -596,6 +604,7 @@ func begin_day(evening := false) -> void:
 	trouble.new_day()
 	fares.new_day()
 	mates.new_day()
+	intrigue.new_day()
 	festive.dress(GS.events)
 	_fuel_warned = false
 	_ride()
@@ -611,6 +620,7 @@ func _announce() -> void:
 func _new_date() -> void:
 	fares.new_date()
 	mates.new_date()
+	intrigue.new_date()
 	festive.dress(GS.events)
 	train.reset()
 	_announce()
@@ -793,6 +803,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			shop.close()
 		elif homes.visible:
 			homes.close()
+		elif market.visible:
+			market.close()
 	elif e.is_action_pressed("plan"):
 		get_viewport().set_input_as_handled()
 		if state == RIDE:
@@ -808,6 +820,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			shop.close()
 		elif homes.visible:
 			homes.close()
+		elif market.visible:
+			market.close()
 
 ## A click, or a finger, on the riding display.
 func tap(p: Vector2) -> void:
@@ -936,11 +950,18 @@ func use() -> void:
 		GS.toggle_poi(p.id)
 	match p.kind:
 		"warehouse":
-			open_planner(p.id)
+			if GS.depot_open(p.id):
+				open_planner(p.id)
+			else:
+				Sfx.play("deny")
 		"garage":
 			open_shop()
 		"home":
 			open_homes(p.id)
+		"gym", "gear":
+			state = SCREEN
+			_show_only(market)
+			market.open(p)
 		"office":
 			open_planner()
 			planner.show_tab(1)
@@ -958,6 +979,8 @@ func _cargo_changed() -> void:
 	player.refresh_look()
 	var alive := {}
 	for p in GS.cargo:
+		if p.kind == "fare" and intrigue.on():
+			continue
 		alive[p.id] = true
 		if not _markers.has(p.id):
 			var col := FARE_COL if p.get("kind", "") == "fare" else Color("35e07c")
@@ -996,6 +1019,7 @@ func _physics_process(dt: float) -> void:
 		trouble.step(dt)
 		fares.step(dt)
 		mates.step(dt)
+		intrigue.step(dt)
 		traffic_us = lerpf(traffic_us, Time.get_ticks_usec() - t0, 0.01)
 		train.step(dt, GS.minute, player.pos)
 		_handover(dt)
@@ -1025,19 +1049,28 @@ func _handover(dt: float) -> void:
 	if player.down > 0.0:
 		return
 	for p in GS.cargo:
+		if p.kind == "fare" and intrigue.on(): # nobody gets off now
+			continue
 		var reach := 3.4 if graph.edges[p.edge].type > 0 else 2.6
 		if p.stop.distance_to(player.pos) < reach:
+			var touring: bool = p.kind == "fare" and not p.legs.is_empty()
 			if speed > 1.6:
-				hud.prompt = ("Drop %s off here" if p.kind == "fare" else "Stop here for %s") % p.name
+				hud.prompt = ("Stop here: %s wants photos" if touring else "Drop %s off here" if p.kind == "fare" else "Stop here for %s") % p.name
 				return
 			if _hand_id != p.id:
 				_hand_id = p.id
 				_hand = 0.0
 			_hand += dt
 			hud.progress = _hand / GS.handover_time()
-			hud.progress_text = ("%s is getting off" if p.kind == "fare" else "Handing over %s") % p.name
+			hud.progress_text = "Photos at %s" % p.label if touring else ("%s is getting off" if p.kind == "fare" else "Handing over %s") % p.name
 			if _hand >= GS.handover_time():
 				_hand_id = -1
+				if touring:
+					fares.photo(p)
+					_markers[p.id].queue_free() # its ring moves on
+					_markers.erase(p.id)
+					GS.next_leg(p)
+					return
 				if p.kind == "fare":
 					fares.bye(p)
 				var res := GS.deliver(p)
@@ -1052,13 +1085,17 @@ func _handover(dt: float) -> void:
 		hud.prompt_icon = Glyphs.PLACE[q.kind]
 		match q.kind:
 			"warehouse":
-				hud.prompt = "[F] Load parcels at %s" % q.name
+				hud.prompt = "[F] Load parcels at %s" % q.name if GS.depot_open(q.id) else "%s: closed until 06:00" % q.name
 			"garage":
 				hud.prompt = "[F] Repairs, parts and bikes"
 			"office":
 				hud.prompt = "[F] %s: %s in the till" % [GS.company.name, GS.cash(GS.company.till)]
 			"home":
-				hud.prompt = "[F] Home: sleep, upgrade or move" if q.id == GS.home else ("[F] %s: move in" if GS.homes.has(q.id) or q.data.rent == 0 else "[F] %s: rent or buy") % q.name
+				hud.prompt = "[F] Home: sleep or move" if q.id == GS.home else ("[F] %s: move in" if GS.homes.has(q.id) or q.data.rent == 0 else "[F] %s: rent or buy") % q.name
+			"gym":
+				hud.prompt = "[F] %s: train" % q.name
+			"gear":
+				hud.prompt = "[F] %s: %s" % [q.name, ", ".join(q.data.sells.map(func(s): return {"hat": "hats", "watch": "watches", "phone": "phones", "clothes": "clothes"}[s]))]
 			"fuel":
 				hud.prompt = ("[F] Swap battery  %s" if GS.electric() else "[F] Fill up  %s") % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else ("Battery is full" if GS.electric() else "Tank is full")
 	elif speed < 3.0:
@@ -1488,6 +1525,8 @@ func _measure_home() -> void:
 			n.visible = n.get_meta("home") != GS.home
 		elif n.has_meta("office"):
 			n.visible = n.get_meta("office") == GS.company.hq
+		elif n.has_meta("depot"): # dark once it has closed
+			n.visible = GS.depot_open(n.get_meta("depot"))
 	_show_company()
 	GS.home_dist = graph.path_to(graph.explore(player_loc(), GS.minute, GS.pace(), false), home).dist
 	if not GS.should_head_home():
@@ -1530,6 +1569,9 @@ func _navigate() -> void:
 	var path := graph.path_to(x, to)
 	path_points = path.points
 	path_edges = Array(path.edges)
+	if player.loc.dist > graph.edges[player.loc.edge].half + 3.0: # out in a field: the way to the road first
+		path_points.insert(0, player.pos)
+		path_edges.push_front(path_edges[0])
 	_hint(path)
 	_draw_ribbon(to.stop)
 

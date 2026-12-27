@@ -63,6 +63,10 @@ class Agent:
 	var dodge := 0.0
 	var lift := 0.0              ## metres above the ground, on a flyover
 	var held := false            ## waiting behind the rider
+	var loose := false           ## off its line across a junction, picking its own way round what is there
+	var want_dir := Vector2.ZERO
+	var veer := 1.0              ## the side it went round last
+	var over := 0.0              ## seconds it may still ride over the middle line, to pass something standing
 	var hunted := false          ## off after the rider: Trouble steers it
 	var fuming := false          ## about to be, and standing still
 	var visiting := false        ## at a petrol station: Forecourt steers it
@@ -196,7 +200,7 @@ func step(dt: float, minute: float) -> void:
 
 ## Nobody walks at the airport or on the road past it.
 static func _nobody(e: RoadGraph.Edge) -> bool:
-	return Airport.holds((e.pa + e.pb) * 0.5, 13.0)
+	return Airport.holds((e.pa + e.pb) * 0.5, 15.0)
 
 func _scan_edges(minute: float) -> void:
 	_near_edges.clear()
@@ -343,6 +347,10 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 	var look := 3.5 + a.speed * 1.1
 	var blocked := false
 	var dodge := 0.0
+	var bar: Agent = null        # the nearest thing in the way, and how much room it needs
+	var bar_gap := INF
+	var bar_across := 0.0
+	var bar_wide := 0.0
 	var close: Array = []
 	_close[a] = close
 	if a.back <= 0.0 or close.is_empty():
@@ -377,7 +385,13 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 					if a.ghost <= 0.0:
 						want = minf(want, maxf(0.0, flow + gap * 0.9))
 						blocked = true
-					dodge = -signf(across) if across != 0.0 else (1.0 if a.bold > 0.5 else -1.0)
+					if gap < bar_gap:
+						bar_gap = gap
+						bar = b
+						bar_across = across
+						bar_wide = hw + bw + 0.25
+	if bar != null:
+		dodge = _way_past(a, bar, bar_across, bar_wide)
 	# the player
 	a.held = false
 	var pr := player_pos - a.pos
@@ -416,6 +430,126 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 	a.want = want
 	a.blocked = blocked
 	a.dodge = dodge
+	if a.turning and LIGHT[a.kind] and not a.next.deck and not a.edge.deck:
+		if not a.loose and blocked and a.speed < 1.2 and a.u > 0.02:
+			a.loose = true
+		if a.loose:
+			_steer(a)
+
+## How far left and right in its own lane a vehicle may go, metres from the middle of the road.
+func _span(a: Agent) -> Vector2:
+	var e := a.edge
+	var hw: float = HALF_WID[a.kind]
+	var lo := 0.55 if e.type == CityData.ALLEY else 0.7
+	var hi := (minf(ALLEY_LANE, e.half - 0.1) if e.type == CityData.ALLEY else e.half - 0.1) - hw
+	if e.inner > 0.0:
+		lo = e.inner + hw * 0.5
+	elif e.type > 0 and not e.deck and LIGHT[a.kind] and a.over > 0.0:
+		lo = -1.8 # past something that stands in the way
+	elif a.kind <= BIKE_LOAD and e.type > 0 and a.bold > 0.8 and not e.deck:
+		lo = -1.0 # the brave spill over the centre line
+	return Vector2(minf(lo + hw * 0.5, hi), hi)
+
+## Which way to edge past something ahead: -1 left, 1 right, to the nearer side with room; 0 when there is none.
+func _way_past(a: Agent, b: Agent, across: float, need: float) -> float:
+	if not LIGHT[a.kind] or a.turning:
+		return -signf(across) if across != 0.0 else (1.0 if a.bold > 0.5 else -1.0)
+	if b.speed < 0.6 and a.stuck > 0.6 and a.over <= 0.0:
+		var node := a.edge.b if a.fwd else a.edge.a
+		var left := a.edge.length - a.s if a.fwd else a.s
+		if left > 34.0 or not graph.signals.has(node): # not round the queue at a light
+			a.over = 5.0
+	var at := a.lat * (1.0 if a.fwd else -1.0)
+	var span := _span(a)
+	var best := 0.0
+	var least := INF
+	for s: float in [-1.0, 1.0]:
+		var to := at + across + need * s
+		if to < span.x - 0.02 or to > span.y + 0.02:
+			continue
+		var cost := absf(to - at) - (0.6 if s == a.veer else 0.0) # do not dither
+		if cost < least:
+			least = cost
+			best = s
+	if best != 0.0:
+		a.veer = best
+	return best
+
+const TRIES := [0.0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6]
+
+## Whether there is tarmac at a spot in or beside the junction a vehicle is crossing.
+func _tarmac(a: Agent, p: Vector2) -> bool:
+	if p.distance_to(graph.nodes[a.node]) < graph.node_trim[a.node]:
+		return true
+	for e: RoadGraph.Edge in [a.edge, a.next]:
+		var r := p - e.pa
+		if absf(r.dot(e.right)) < e.half - HALF_WID[a.kind] * 0.6 and r.dot(e.dir) > 0.0 and r.dot(e.dir) < e.length:
+			return true
+	return false
+
+## Picks a heading for someone crossing on their own line: straight for the far side, or the nearest way round that is free.
+func _steer(a: Agent) -> void:
+	var out := a.next.dir if a.fwd else -a.next.dir
+	var aim := a.c3 + out * 1.5 - a.pos
+	if aim.length_squared() < 0.01:
+		return
+	aim = aim.normalized()
+	var best := Vector2.ZERO
+	var room := 0
+	for turn: float in TRIES:
+		var d := aim.rotated(turn * a.veer)
+		var free := 0
+		for far: float in [0.7, 1.5, 2.4]:
+			var p := a.pos + d * far
+			if not _tarmac(a, p) or not _room(a, p, d) or absf(player_lift - a.lift) < LEVEL and p.distance_to(player_pos) < 0.7 + HALF_WID[a.kind]:
+				break
+			free += 1
+		if free > room:
+			room = free
+			best = d
+			if free == 3:
+				if turn != 0.0:
+					a.veer *= signf(turn)
+				break
+	a.want_dir = best
+	a.want = minf(a.want if a.want > 0.0 else 0.0, 4.0) if best == Vector2.ZERO else [0.0, 0.9, 1.8, 3.6][room]
+
+## Moves someone who picks their own way across, until they are on the next road.
+func _thread(a: Agent, dt: float) -> void:
+	_lean(a, 0.0, dt)
+	var sgn := 1.0 if a.fwd else -1.0
+	if a.back > 0.0:
+		var p := a.pos + a.dir * a.speed * dt
+		if _tarmac(a, p) and _room(a, p, a.dir):
+			a.pos = p
+		else:
+			a.back = 0.0
+			a.speed = 0.0
+		return
+	if a.want_dir == Vector2.ZERO:
+		a.speed = 0.0
+		return
+	var by := clampf(a.dir.angle_to(a.want_dir), -3.6 * dt, 3.6 * dt)
+	var d := a.dir.rotated(by)
+	if _room(a, a.pos, d):
+		a.dir = d
+	var off := absf(a.dir.angle_to(a.want_dir))
+	var p := a.pos + a.dir.slerp(a.want_dir, 0.5).normalized() * a.speed * dt * clampf(1.4 - off, 0.15, 1.0) if off < 3.0 else a.pos
+	if _room(a, p, a.dir):
+		a.pos = p
+	else:
+		a.speed = 0.0
+	var r := a.pos - a.next.pa
+	var lat := r.dot(a.next.right)
+	if (a.pos - a.c3).dot(a.next.dir * sgn) > -0.2 and a.dir.dot(a.next.dir * sgn) > 0.8 and lat * sgn > 0.2 and absf(lat) < a.next.half - HALF_WID[a.kind] * 0.5 and _room(a, a.pos, a.next.dir * sgn):
+		a.turning = false
+		a.loose = false
+		a.edge = a.next
+		a.s = clampf(r.dot(a.next.dir), 0.0, a.next.length)
+		a.lat = lat
+		a.want_lat = a.next_lat
+		a.dir = a.next.dir * sgn
+		a.lift = a.next.lift(a.s)
 
 ## How deep two vehicles overlap with `a` standing at `p`, facing `d`; 0 when they do not.
 static func _touching(a: Agent, p: Vector2, d: Vector2, b: Agent) -> float:
@@ -501,7 +635,10 @@ func _drive(a: Agent, dt: float) -> void:
 		if a.stuck > patience + a.bold * 1.2 and a.ghost <= 0.0:
 			a.ghost = 1.8
 			a.stuck += 1.0
-			if a.turning and rng.randf() < 0.75:
+			if a.turning and LIGHT[a.kind] and not a.next.deck and not a.edge.deck:
+				a.loose = true
+				a.veer = -a.veer
+			elif a.turning and rng.randf() < 0.75:
 				_swerve(a)
 			if a.stuck > 4.0 and not a.held and rng.randf() < 0.4: # a knot: back out a little and let someone else go
 				a.back = rng.randf_range(0.7, 1.6)
@@ -509,6 +646,10 @@ func _drive(a: Agent, dt: float) -> void:
 	else:
 		a.stuck = maxf(0.0, a.stuck - dt * 2.0)
 
+	a.over = maxf(0.0, a.over - dt)
+	if a.turning and a.loose:
+		_thread(a, dt)
+		return
 	if a.turning:
 		_lean(a, 0.0, dt)
 		var to := clampf(a.u + a.speed * dt / a.ulen, 0.0, 1.0)
@@ -544,15 +685,10 @@ func _drive(a: Agent, dt: float) -> void:
 		a.want_lat += a.dodge * sgn * dt * 2.6
 	elif a.kind >= BICYCLE:
 		a.want_lat = move_toward(a.want_lat, (e.half - hw - 0.2) * sgn, dt * 0.5)
-	var lo := 0.55 if e.type == CityData.ALLEY else 0.7
-	var hi := (minf(ALLEY_LANE, e.half - 0.1) if e.type == CityData.ALLEY else e.half - 0.1) - hw
-	if e.inner > 0.0:
-		lo = e.inner + hw * 0.5
-	elif a.kind <= BIKE_LOAD and e.type > 0 and a.bold > 0.8 and not e.deck:
-		lo = -1.0 # the brave spill over the centre line
-	a.want_lat = clampf(a.want_lat * sgn, minf(lo + hw * 0.5, hi), hi) * sgn
+	var span := _span(a)
+	a.want_lat = clampf(a.want_lat * sgn, span.x, span.y) * sgn
 	var before := a.lat
-	a.lat = move_toward(a.lat, a.want_lat, clampf(a.speed * 0.4, 0.45 if LIGHT[a.kind] and a.dodge != 0.0 else 0.0, 1.5) * dt)
+	a.lat = move_toward(a.lat, a.want_lat, clampf(a.speed * 0.4, 0.8 if LIGHT[a.kind] and a.dodge != 0.0 else 0.0, 1.5) * dt)
 	var on := a.s + a.speed * dt * sgn
 	if a.back > 0.0:
 		on = clampf(on, 1.0, e.length - 1.0)
@@ -649,6 +785,7 @@ func _begin_turn(a: Agent, node: int) -> void:
 	a.ulen = maxf(1.0, a.c0.distance_to(a.c3) * 1.08)
 	a.u = 0.0
 	a.turning = true
+	a.loose = false
 	a.node = node
 
 ## The horn: riders ahead shuffle aside, people hurry.

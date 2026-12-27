@@ -358,7 +358,7 @@ func _choose_goal() -> Dictionary:
 	var best := {}
 	var most := -INF
 	for p in GS.city.pois:
-		if p.kind == "warehouse":
+		if p.kind == "warehouse" and GS.depot_open(p.id):
 			var fees: Array = GS.offers[p.id].filter(func(q): return q.slots <= GS.capacity() and q.due - GS.minute > q.direct * 1.5).map(func(q): return q.fee / float(maxi(1, q.slots)))
 			fees.sort()
 			fees.reverse()
@@ -369,6 +369,10 @@ func _choose_goal() -> Dictionary:
 			if score > most:
 				most = score
 				best = p
+	if best.is_empty(): # after midnight
+		why = "The warehouses are closed: home to bed"
+		bedtime = true
+		return GS.poi(GS.home)
 	why = "Empty box: to %s for more parcels" % best.name
 	return best
 
@@ -515,11 +519,9 @@ func _wish() -> Array:
 		if GS.money > 4000 and GS.bike == "co50":
 			return ["bike", "song110", 900]
 		return []
-	for w in [["part", 1, 0], ["part", 0, 0], ["up", "hands", 0]]:
+	for w in [["part", 1, 0], ["part", 0, 0]]:
 		if w[0] == "part" and GS.owned[GS.bike].lv[w[1]] <= w[2]:
 			return ["part", w[1], GS.part_cost(GS.bike, w[1])]
-		if w[0] == "up" and GS.up[w[1]] <= w[2]:
-			return ["up", w[1], GS.upgrade_cost(w[1])]
 	return []
 
 func _evening() -> void:
@@ -534,15 +536,12 @@ func _evening() -> void:
 	await _say("Day %d: %d deliveries, %d late" % [l.day, l.drops, l.late], 4.0)
 	var w := _wish()
 	if not w.is_empty() and GS.money - w[2] > 60:
-		await _label(game.menus, "Upgrades")
+		await _label(game.menus, "Garage")
 		while not w.is_empty() and w[2] > 0 and GS.money - w[2] > 60:
 			match w[0]:
 				"part":
 					await _say("%s: %s" % [GS.BIKES[GS.bike].parts[w[1]].name, GS.BIKES[GS.bike].parts[w[1]].desc.to_lower()], 1.2)
 					await _call_of(game.shop, "_buy_part", [w[1]])
-				"up":
-					await _say("%s: %s" % [GS.UPGRADES[w[1]].name, GS.UPGRADES[w[1]].desc.to_lower()], 1.2)
-					await _call_of(game.shop, "_buy", [w[1]])
 				"bike":
 					await _say("The company can pay for a better bike now", 1.6)
 					await _call_of(game.shop, "_look_at", [w[1]])

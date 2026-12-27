@@ -381,7 +381,7 @@ func pointed() -> Array:
 			for i in _list(l[0]).size():
 				if _list(l[0])[i].id == lot.id:
 					return [l[0], i]
-		return [] # homes and offices are not on the map file
+		return [] # homes, offices, gyms and gear shops are not on the map file
 	var pool := _pool(p, best)
 	return pool if not pool.is_empty() else best if not best.is_empty() else under(p)
 

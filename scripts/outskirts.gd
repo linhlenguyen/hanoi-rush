@@ -1,7 +1,8 @@
 class_name Outskirts
 ## What lies round the playable map, so that it never ends in nothing: roads out of town that
 ## are closed, suburbs to the west and south, and countryside across the river.
-## All scenery: nobody can ride there and nothing is delivered there.
+## All scenery: nothing is delivered there, and only the part inside CityData.WORLD can be
+## ridden, up to the bamboo fence along its edge.
 
 ## Ways out: [x, y of a junction, x, y of the direction, road type, where it leads].
 const EXITS := [
@@ -246,17 +247,55 @@ static func country(b: CityBuilder) -> void:
 					k.tri(b.v3(f[t[m]], 0.03), b.v3(f[t[m + 1]], 0.03), b.v3(f[t[m + 2]], 0.03), Vector3.UP, col.darkened(0.12))
 			if b.rng.randf() < 0.3:
 				for m in 5:
-					b.put("tree", p[0].lerp(p[1], (m + 0.5) / 5.0), 0.0, Vector3.ONE * b.rng.randf_range(0.8, 1.3), Vector2.DOWN, b._pick(CityBuilder.LEAF))
+					_tree(b, p[0].lerp(p[1], (m + 0.5) / 5.0), b.rng.randf_range(0.8, 1.3))
 	FarBank._ground_mesh(b, k)
+
+static func _tree(b: CityBuilder, p: Vector2, size: float) -> void:
+	b.put("tree", p, 0.0, Vector3.ONE * size, Vector2.DOWN, b._pick(CityBuilder.LEAF))
+	if CityData.WORLD.has_point(p):
+		b.solid.add(p, Vector2.RIGHT, Vector2(0.25, 0.25), 2.0)
+
+const RAIL := 6.0                  ## metres between the posts of the border fence
+## A bamboo fence where the open country ends, so that you see what stops you.
+static func border(b: CityBuilder) -> void:
+	var bank := CityBuilder.points(CityData.RIVER)
+	for i in bank.size() - 1: # and a kerb along the river north of the city
+		var on := (bank[i + 1] - bank[i]).normalized()
+		var n := ceili(bank[i].distance_to(bank[i + 1]) / 5.0)
+		var long := bank[i].distance_to(bank[i + 1]) / n
+		for j in n:
+			var p := bank[i] + on * (j + 0.5) * long + Vector2(0, 1.2)
+			if b.graph.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) < e.half + 0.6 + long * 0.5) or Train.near_any(p) < 5.0:
+				continue
+			b.solid.add(p, on, Vector2(long * 0.5 + 0.1, 0.3), 0.6)
+			b.block(p, 0.25, Vector3(long + 0.1, 0.5, 0.5), on.orthogonal(), Color("b5ad9d"))
+	var w := CityData.WORLD
+	var c := [w.position, Vector2(w.end.x, w.position.y), w.end, Vector2(w.position.x, w.end.y)]
+	for i in 4:
+		var a: Vector2 = c[i]
+		var z: Vector2 = c[(i + 1) % 4]
+		var dir := (z - a).normalized()
+		for j in int(a.distance_to(z) / RAIL):
+			var p := a + dir * (j + 0.5) * RAIL
+			if not CityData.across(p) or not FarBank.dry(p, 1.0) or Airport.holds(p, 3.0) or Train.near_any(p) < 6.0:
+				continue
+			if not b._off_road(p, 4.0) or b.exits.any(func(e): return Geometry2D.get_closest_point_to_segment(p, e.from, e.from + e.dir * REACH).distance_to(p) < e.half + 3.5):
+				continue
+			b.solid.add(p, dir, Vector2(RAIL * 0.5, 0.15), 1.1)
+			b.block(p, 0.55, Vector3(0.14, 1.1, 0.14), dir.orthogonal(), Color("a68f58"))
+			for y: float in [0.45, 0.9]:
+				b.block(p, y, Vector3(RAIL, 0.08, 0.08), dir.orthogonal(), Color("b89f63"))
 
 static func _hamlet(b: CityBuilder, c: Vector2) -> void:
 	for i in 9:
 		var p := c + Vector2(i % 3 - 1, i / 3 - 1) * 17.0 + Vector2(b.rng.randf_range(-3, 3), b.rng.randf_range(-3, 3))
 		if i % 2 or b.rng.randf() < 0.5:
-			b.put("tree", p, 0.0, Vector3.ONE * b.rng.randf_range(0.9, 1.5), Vector2.DOWN, b._pick(CityBuilder.LEAF))
+			_tree(b, p, b.rng.randf_range(0.9, 1.5))
 			continue
 		var out := Vector2.DOWN.rotated(b.rng.randf_range(-0.3, 0.3))
 		var lime := b._pick(FarBank.LIME)
 		var t := b._pick(FarBank.TILE)
+		if CityData.WORLD.grow(8.0).has_point(p):
+			b.solid.add(p, out.orthogonal(), Vector2(3.0, 5.0), 4.5)
 		b.landmark(p, 1.7, Vector3(6.0, 3.4, 10.0), out, lime)
 		b._b.gable.add(Transform3D(CityBuilder.facing(out).scaled_local(Vector3(6.8, 2.2, 10.8)), b.v3(p, 3.4)), Color(t.r, t.g, t.b, 0))

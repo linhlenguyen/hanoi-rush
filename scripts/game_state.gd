@@ -47,14 +47,12 @@ const JOBS := ["cake", "fish", "peach", "fridge"]   ## turn up at a depot now an
 
 const LEVELS := [[0, "Rookie"], [15, "Regular"], [45, "Pro"], [90, "Street Ace"], [160, "Hanoi Legend"]]
 
-## What you learn and carry, whatever you ride. Costs in thousand dong, one per level.
+## What you can train, at a gym or a sports club (Gear.GYMS), whatever you ride. Costs in thousand dong, one per level.
 const UPGRADES := {
-	"hands":   {"name": "Quick hands", "desc": "Hand over faster", "cost": [90, 220, 480]},
-	"reflex":  {"name": "Street reflexes", "desc": "Fall less, up sooner", "cost": [120, 300, 650]},
-	"service": {"name": "Customer charm", "desc": "+8% on-time tips", "cost": [150, 380, 800]},
-	"stamina": {"name": "Stamina", "desc": "Ride 20% further a day", "cost": [200, 500, 1000]},
-	"phone":   {"name": "Smart phone", "desc": "Shows jams and police", "next": ["Map shows jams", "Map shows police"], "cost": [130, 260]},
-	"eyes":    {"name": "Riders' chat", "desc": "Spot police sooner", "cost": [90, 210, 450]},
+	"stamina":  {"name": "Stamina", "desc": "Ride 20% further a day", "cost": [200, 500, 1000]},
+	"strength": {"name": "Strength", "desc": "Heavy loads slow you less", "cost": [110, 280, 600]},
+	"reflex":   {"name": "Street reflexes", "desc": "Fall less, up sooner", "cost": [120, 300, 650]},
+	"hands":    {"name": "Quick hands", "desc": "Hand over faster", "cost": [90, 220, 480]},
 }
 
 ## The bikes. speed: m/s, pull: acceleration, grip: tyres and brakes, slots: cargo,
@@ -102,17 +100,17 @@ const BIKES := {
 const FIRST_BIKE := "co50"
 ## What the old bike upgrades cost, to pay back anyone whose save still has them.
 const RETIRED := {"engine": [150, 340, 700, 1300, 2200], "tires": [100, 240, 520, 1000], "tank": [80, 200, 440], "susp": [110, 280, 600],
-	"box": [160, 380, 760, 1400, 2300], "frame": [120, 320, 700]}
+	"box": [160, 380, 760, 1400, 2300], "frame": [120, 320, 700], "service": [150, 380, 800], "eyes": [90, 210, 450]}
 ## Pavement food: price, game minutes it takes, what it does and for how many minutes.
 const MENU := {
-	"pho":           {"name": "Phở", "price": 30, "takes": 12.0, "gives": "full", "lasts": 300.0},
-	"banh_mi_stand": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
-	"banh_mi":       {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
-	"cafe":          {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0},
-	"alley_cafe":    {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 150.0},
-	"alley_food":    {"name": "Bún chả", "price": 25, "takes": 10.0, "gives": "full", "lasts": 240.0},
-	"alley_banh_mi": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 100.0},
-	"tra_da":        {"name": "Trà đá", "price": 4, "takes": 2.0, "gives": "awake", "lasts": 40.0},
+	"pho":           {"name": "Phở", "price": 30, "takes": 12.0, "gives": "full", "lasts": 480.0},
+	"banh_mi_stand": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 240.0},
+	"banh_mi":       {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 240.0},
+	"cafe":          {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 300.0},
+	"alley_cafe":    {"name": "Cà phê", "price": 15, "takes": 5.0, "gives": "awake", "lasts": 300.0},
+	"alley_food":    {"name": "Bún chả", "price": 25, "takes": 10.0, "gives": "full", "lasts": 400.0},
+	"alley_banh_mi": {"name": "Bánh mì", "price": 12, "takes": 4.0, "gives": "full", "lasts": 240.0},
+	"tra_da":        {"name": "Trà đá", "price": 4, "takes": 2.0, "gives": "awake", "lasts": 180.0},
 	"sua_xe":        {"name": "Sửa xe", "price": 25, "takes": 10.0, "gives": "fix", "lasts": 0.0}, # not food: patches the bike
 	"xang_le":       {"name": "Xăng lẻ", "price": 0, "takes": 3.0, "gives": "gas", "lasts": 0.0}, # petrol by the bottle, see price_of
 }
@@ -129,6 +127,8 @@ var minute := MORNING
 var energy := 1.0                  ## stamina: 1 rested, 0 and you pass out
 var groggy := false                ## passed out last time: today starts short of stamina
 var home := CityData.FIRST_HOME    ## where you live, see CityData.HOMES
+var gear := {}                     ## what you own of Gear.ITEMS: id -> true
+var worn := {"hat": "", "watch": "", "phone": "", "clothes": ""}   ## and which of it you use
 var homes := {}                    ## the ones you have bought: id -> true
 var home_dist := 0.0               ## metres to your own door from here, kept up to date by main
 var dawns := 0                     ## nights worked through without going home
@@ -182,6 +182,9 @@ func reset() -> void:
 	groggy = false
 	home = CityData.FIRST_HOME
 	homes = {}
+	gear = {}
+	for s in Gear.SLOTS:
+		worn[s] = ""
 	events = []
 	friends = {}
 	fuel = 1.0
@@ -243,12 +246,16 @@ func load_kg() -> float:
 		n += p.kg
 	return n
 
+## What the load feels like once you have trained for it.
+func felt_kg() -> float:
+	return load_kg() * (1.0 - 0.1 * up.strength)
+
 func load_drag() -> float: ## 0 = empty, 0.5 = badly overloaded
-	return clampf(load_kg() / stat("carry"), 0.0, 0.5)
+	return clampf(felt_kg() / stat("carry"), 0.0, 0.5)
 
 ## 0 while the load is easy to handle, 1 when it is so heavy that a sharp turn tips the bike.
 func top_heavy() -> float:
-	return smoothstep(0.1, 0.5, load_kg() / stat("carry"))
+	return smoothstep(0.1, 0.5, felt_kg() / stat("carry"))
 
 const PLAIN_WIDTH := [0.25, 0.31, 0.55, 0.55, 0.55, 0.55]   ## half width of each empty rack, panniers and all
 
@@ -274,7 +281,7 @@ func has_perk(id: String) -> bool:
 
 ## The hardest knock you can take without coming off.
 func balance() -> float:
-	return 7.2 + 1.7 * up.reflex + (2.0 if has_perk("full") else 0.0)
+	return 7.2 + 1.7 * up.reflex + boon("balance") + (2.0 if has_perk("full") else 0.0)
 
 ## Why a stall will not serve you, or "" when it will.
 const BOTTLE := 0.3                ## share of the tank a street seller pours in
@@ -325,13 +332,9 @@ func finish_meal(kind: String) -> void:
 		bites[m.gives] = [kind, m.lasts]
 	toast.emit("%s: %s until %s" % [m.name, PERKS[m.gives], clock_text(perks[m.gives])], GOOD)
 
-## Share of a perk's time that is still to come.
-func perk_left(id: String) -> float:
-	return clampf((perks[id] - minute) / maxf(1.0, bites[id][1] if bites.has(id) else 1.0), 0.0, 1.0)
-
 ## Share of a day's stamina it takes to ride this far with what is on the bike.
 func effort(metres: float) -> float:
-	return metres / (STAMINA_RANGE * CityData.home(home).rest * (1.0 + 0.2 * up.stamina)) * (1.0 + 0.5 * load_drag())
+	return metres / (STAMINA_RANGE * CityData.home(home).rest * (1.0 + 0.2 * up.stamina + boon("stamina"))) * (1.0 + 0.5 * load_drag())
 
 func tire(metres: float) -> void:
 	var was := energy
@@ -388,10 +391,9 @@ func move_home(id: String) -> bool:
 ## Whoever cannot pay the landlord ends up in the free first room, or in a place of their own.
 func _pay_rent() -> void:
 	var due := rent()
-	var short := due > 0 and money < due
-	day_log.rent += mini(due, maxi(0, money))
-	_charge(due)
-	if short:
+	var paid := _charge(due)
+	day_log.rent += paid
+	if paid < due:
 		home = homes.keys()[0] if homes.size() else CityData.FIRST_HOME
 
 ## 0 fine, 1 dropping off: once stamina runs low. Coffee holds it back.
@@ -403,11 +405,37 @@ func fee_factor() -> float:
 	return (1.0 + 0.4 * weather.rain(minute) if raining else 1.0) * (NIGHT_PAY if night else 1.0) * (1.3 if "rush" in events else 1.0)
 
 func live_traffic() -> bool:
-	return up.phone >= 1
+	return boon("jams") > 0.0
 
 ## How far off you know about a police officer, in metres.
 func spot_range() -> float:
-	return [32.0, 70.0, 120.0, 180.0][up.eyes]
+	return 32.0 + boon("spot")
+
+## The map shows today's police junctions.
+func knows_police() -> bool:
+	return boon("police") > 0.0
+
+## What everything you wear adds up to for one of the effects in Gear.ITEMS.
+func boon(what: String) -> float:
+	var sum := 0.0
+	for id: String in worn.values():
+		if id != "":
+			sum += Gear.ITEMS[id].gives.get(what, 0.0)
+	return sum
+
+func buy_gear(id: String) -> bool:
+	if gear.has(id) or money < Gear.ITEMS[id].price:
+		return false
+	money -= Gear.ITEMS[id].price
+	gear[id] = true
+	worn[Gear.ITEMS[id].slot] = id
+	return true
+
+## Puts on something you own, or takes it off again.
+func wear(id: String) -> void:
+	if gear.has(id):
+		var slot: String = Gear.ITEMS[id].slot
+		worn[slot] = "" if worn[slot] == id else id
 
 ## 0 while the bike is sound, up to 1 for a wreck: how much it smokes and rattles.
 func wreck() -> float:
@@ -567,14 +595,31 @@ func special_job(kind := "") -> Dictionary:
 		kind = pool[rng.randi() % pool.size()] if pool.size() else ""
 	if kind == "":
 		return {}
-	var w: Dictionary = CityData.WAREHOUSES[rng.randi() % CityData.WAREHOUSES.size()]
+	var depots := CityData.WAREHOUSES.filter(func(d): return depot_open(d.id) and depot_open(d.id, minute + 60.0)) # time to get there
+	if depots.is_empty():
+		return {}
+	var w: Dictionary = depots[rng.randi() % depots.size()]
 	var p := make_parcel(kind, w)
 	offers[w.id].append(p)
 	toast.emit("Special job at %s: %s, %s" % [w.name, p.name.to_lower(), cash(p.fee)], INFO)
 	return p
 
+const LATE := 1260.0                ## 21:00: most warehouses close
+const LAST := 1440.0                ## midnight: so do the rest, until 06:00
+const LATE_DEPOTS := ["longbien", "quangan", "ga"] ## the ones that work until then
+
+func depot_open(wid: String, at := minute) -> bool:
+	if at < LATE or at >= DAWN:
+		return true
+	if at >= LAST:
+		return false
+	var late := CityData.WAREHOUSES.filter(func(w): return w.id in LATE_DEPOTS)
+	if late.is_empty(): # a map of your own without any of them
+		late = CityData.WAREHOUSES.slice(0, LATE_DEPOTS.size())
+	return late.any(func(w): return w.id == wid)
+
 func has_job(wid: String) -> bool:
-	return offers.get(wid, []).any(func(p): return p.kind in JOBS)
+	return depot_open(wid) and offers.get(wid, []).any(func(p): return p.kind in JOBS)
 
 ## Whoever is on the back seat, or {}.
 func passenger() -> Dictionary:
@@ -583,16 +628,31 @@ func passenger() -> Dictionary:
 			return p
 	return {}
 
-func take_passenger(who: String, temper: String, look: int, to: Dictionary, fee: int, direct: float, rush: float) -> void:
+func take_passenger(who: String, temper: String, look: int, to: Dictionary, fee: int, direct: float, rush: float, trip := "", legs := []) -> void:
 	_next_id += 1
 	var spare := direct * (rush - 1.0) + 9.0
 	var p := {"id": _next_id, "kind": "fare", "name": who, "slots": 0, "kg": rng.randf_range(KINDS.fare.kg[0], KINDS.fare.kg[1]), # they lean with you, so they count for less than they weigh
 		"fee": fee, "due": minute + direct + spare, "spare": spare, "direct": direct, "frag": KINDS.fare.frag, "cond": 1.0, "from": "", "edge": to.edge, "s": to.s, "stop": to.stop,
-		"door": to.door, "out": to.out, "label": to.label, "district": to.district, "temper": temper, "look": look, "fun": 0.0}
+		"door": to.door, "out": to.out, "label": to.label, "district": to.district, "temper": temper, "look": look, "fun": 0.0, "trip": trip, "legs": legs.duplicate(), "twist": ""}
 	cargo.append(p)
 	route.push_front({"pkg": p.id}) # nobody likes a detour, but you may still move them down
 	cargo_changed.emit()
 	route_changed.emit()
+
+## A tour goes on: the next sight becomes the address.
+func next_leg(p: Dictionary) -> void:
+	var to: Dictionary = p.legs.pop_front()
+	for k in ["edge", "s", "stop", "door", "out", "label", "district"]:
+		p[k] = to[k]
+	cargo_changed.emit()
+	route_changed.emit()
+
+## The ride ends early, and it is nobody's fault.
+func drop_passenger(p: Dictionary, why: String) -> void:
+	cargo.erase(p)
+	_drop_stop({"pkg": p.id})
+	cargo_changed.emit()
+	toast.emit(why, INFO)
 
 ## They have had enough and walk.
 func lose_passenger(p: Dictionary) -> void:
@@ -845,9 +905,9 @@ func optimise(from: Dictionary) -> void: ## only the test rider uses this: plann
 
 # ------------------------------------------------------------- outcomes
 func deliver(p: Dictionary) -> Dictionary:
-	var late: float = maxf(0.0, minute - p.due)
+	var late: float = maxf(0.0, minute - p.due - boon("grace"))
 	streak = streak + 1 if late <= 0.0 else 0
-	var fee: float = p.fee * lerpf(0.35, 1.0, p.cond)
+	var fee: float = p.fee * lerpf(0.35, 1.0, p.cond) * (1.0 + boon("fares") if p.kind == "fare" else 1.0)
 	var tip := 0.0
 	var stars := 5.0
 	if late > 0.0:
@@ -855,7 +915,7 @@ func deliver(p: Dictionary) -> Dictionary:
 		stars = clampf(3.6 - late / 25.0, 1.0, 3.6)
 		day_log.late += 1
 	else:
-		tip = fee * (0.08 * up.service + (0.1 if has_perk("full") else 0.0) + minf(0.05 * (streak - 1), 0.4) + maxf(0.0, rating - 4.0) * 0.12)
+		tip = fee * (boon("tips") + (0.1 if has_perk("full") else 0.0) + minf(0.05 * (streak - 1), 0.4) + maxf(0.0, rating - 4.0) * 0.12)
 	if p.kind == "fare":
 		tip += p.fee * 0.45 * p.fun * p.cond
 	if "tet" in events: # lì xì
@@ -901,33 +961,26 @@ func fall(force: float) -> void:
 	for p in cargo:
 		p.cond = maxf(0.0, p.cond - force * FALL_CARGO * maxf(p.frag, FALL_STURDY) * stat("soft"))
 
-## Takes money but never leaves you owing for it, nor wipes out what you owe already.
-func _charge(amount: int) -> void:
-	money = maxi(mini(money, 0), money - amount)
+## Takes as much of an amount as you have, never more: nobody ends up in debt. Returns what was paid.
+func _charge(amount: int) -> int:
+	var paid := clampi(amount, 0, maxi(0, money))
+	money -= paid
+	return paid
 
-## Police fines are owed even when you cannot pay: they can take your money below zero.
-func fine(amount: int, why: String, owed := false) -> void:
-	if owed:
-		money -= amount
-	else:
-		_charge(amount)
-	day_log.fines += amount
-	toast.emit("-%s  %s" % [cash(amount), why], BAD)
-	if money < 0:
-		toast.emit("You owe %s: deliveries pay it off" % cash(-money), BAD)
+func fine(amount: int, why: String) -> void:
+	var paid := _charge(amount)
+	day_log.fines += paid
+	toast.emit("-%s  %s" % [cash(paid), why], BAD)
 
 func refuel() -> bool:
 	var price := fuel_price()
 	if price <= 0:
 		return false
-	if money <= 0: # broke: enough on credit to keep earning
+	if money <= 0: # broke: enough for nothing to keep earning
 		if fuel >= 0.2:
 			return false
-		var owed := ceili(price * (0.3 - fuel) / (1.0 - fuel))
 		fuel = 0.3
-		money -= owed
-		day_log.fuel += owed
-		toast.emit("A little fuel on credit  -%s" % cash(owed), INFO)
+		toast.emit("A little fuel for free", INFO)
 		return true
 	var paid := mini(price, money)
 	fuel += (1.0 - fuel) * float(paid) / price
@@ -1024,7 +1077,7 @@ func save_game() -> void:
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"v": 2, "played": Time.get_unix_time_from_system(), "money": money, "day": day, "rating": rating, "total": delivered_total,
-			"up": up, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
+			"up": up, "gear": gear.keys(), "worn": worn, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
 			"friends": friends, "wake": wake, "home": home, "homes": homes.keys(), "groggy": groggy, "company": company.pack()}))
 
 func use_slot(i: int) -> void:
@@ -1063,7 +1116,7 @@ func load_game() -> bool:
 	if not d is Dictionary or not d.has("money"):
 		return false
 	reset()
-	money = int(d.money)
+	money = maxi(0, int(d.money)) # older saves could be in debt
 	day = int(d.day)
 	rating = float(d.rating)
 	delivered_total = int(d.total)
@@ -1084,12 +1137,22 @@ func load_game() -> bool:
 	wake = clampf(float(d.get("wake", MORNING)), MORNING, 1260.0)
 	for who in d.get("friends", {}):
 		friends[who] = bool(d.friends[who])
+	for id in d.get("gear", []):
+		if Gear.ITEMS.has(id):
+			gear[id] = true
+	if d.get("worn") is Dictionary:
+		for s in worn:
+			var id := str(d.worn.get(s, ""))
+			worn[s] = id if gear.has(id) and Gear.ITEMS[id].slot == s else ""
 	for k in d.up:
-		if up.has(k):
-			if k == "phone" and int(d.up[k]) > 2: # its third level planned the stop order, which is gone
+		if k == "phone" and int(d.up[k]) > 0: # used to be trained like a skill; now it is a thing you carry
+			worn.phone = "pro" if int(d.up[k]) > 1 else "smart"
+			gear[worn.phone] = true
+			if int(d.up[k]) > 2: # its third level planned the stop order, which is gone
 				refund += 600
+		elif up.has(k):
 			up[k] = clampi(int(d.up[k]), 0, UPGRADES[k].cost.size())
-		elif RETIRED.has(k): # a save from before there were bikes to choose from
+		elif RETIRED.has(k): # paid back: these are bike parts or gear now
 			for i in mini(int(d.up[k]), RETIRED[k].size()):
 				refund += RETIRED[k][i]
 	money += refund

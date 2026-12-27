@@ -36,7 +36,7 @@ func _ready() -> void:
 	for t in Fares.TEMPERS.values():
 		ok(Chatter.TALK.has(t.tag), "lines for " + t.tag)
 	print("nodes %d edges %d signals %d addresses %d solids %d" % [g.nodes.size(), g.edges.size(), g.signals.size(), city.addresses.size(), city.solid.c.size()])
-	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size() + Company.OFFICES.size(), "all lots placed: %d" % city.pois.size())
+	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size() + Company.OFFICES.size() + Gear.SHOPS.size() + Gear.GYMS.size(), "all lots placed: %d" % city.pois.size())
 	_junctions(city.graph)
 	var flats := CityData.BUILDINGS.filter(func(b): return b.kind == "tap_the")
 	ok(flats.size() == TapThe.ESTATES.size() and city.left_out.buildings.is_empty(), "%d housing blocks stand" % flats.size())
@@ -45,7 +45,7 @@ func _ready() -> void:
 		ok(doors.size() == 3, "parcels go to %s (%d doors)" % [TapThe.estate(Vector2(b.at[0], b.at[1])), doors.size()])
 	for p in city.pois:
 		var want := Vector2(p.data.at[0], p.data.at[1])
-		ok(p.stop.distance_to(want) < 60.0, "%s is near its authored spot (%d m)" % [p.name, p.stop.distance_to(want)])
+		ok(p.stop.distance_to(want) < 60.0, "%s is near its authored spot (%d m, at %s)" % [p.name, p.stop.distance_to(want), p.stop])
 		ok(city.solid.push_out(p.stop, 1.0)[1] == Vector2.ZERO, "%s stop is clear" % p.name)
 	var blocked := 0
 	for a in city.addresses:
@@ -229,10 +229,10 @@ func _ready() -> void:
 	ok(GS.pace(GS.perks.awake + 1.0) == slow[1], "the planner knows when coffee wears off")
 	ok(GS.no_sale("pho") != "" and GS.no_sale("tra_da") != "", "no second helping while still full or awake")
 	GS.finish_meal("banh_mi")
-	ok(GS.bites.full == ["pho", 300.0] and GS.perk_left("full") == 1.0, "a snack does not cut a long meal short")
+	ok(GS.bites.full == ["pho", 480.0], "a snack does not cut a long meal short")
 	GS.minute += 75.0
-	ok(is_equal_approx(GS.perk_left("full"), 0.75) and is_equal_approx(GS.perk_left("awake"), 0.5), "the timers run down")
-	GS.minute += 224.0
+	ok(GS.has_perk("full") and GS.has_perk("awake"), "both last a good while")
+	GS.minute = GS.perks.full - 1.0
 	ok(GS.no_sale("pho") == "" and not GS.has_perk("awake"), "perks wear off")
 	GS.money = 3
 	ok(GS.no_sale("cafe") != "", "no credit")
@@ -400,6 +400,7 @@ func _ready() -> void:
 	ok(GS.buy("hands") and GS.money == 910 and GS.up.hands == 1, "buy upgrade")
 	GS.money = 10
 	ok(not GS.buy("hands"), "cannot overspend")
+	_gear()
 	_bikes()
 	GS.fuel = 0.5
 	ok(GS.refuel() and GS.money == 0 and GS.fuel < 1.0, "partial refuel when short of cash")
@@ -416,19 +417,20 @@ func _ready() -> void:
 	GS.finish_meal("sua_xe")
 	ok(GS.condition == 0.9, "and a sound bike is never made worse")
 	GS.condition = 1.0
-	# debt: only the police can put you there, and rent does not wipe it out
+	# nothing ever takes more than you have
 	GS.money = 30
+	var fined: int = GS.day_log.fines
 	GS.fine(80, "test")
-	ok(GS.money == 0, "other penalties stop at nothing")
-	GS.fine(150, "test", true)
-	ok(GS.money == -150, "a police fine is owed: %d" % GS.money)
+	ok(GS.money == 0 and GS.day_log.fines == fined + 30, "a fine takes what you have and no more: %d" % GS.money)
+	GS.fine(150, "test")
+	ok(GS.money == 0 and GS.day_log.fines == fined + 30, "and nothing from an empty purse")
 	GS.fuel = 0.05
-	ok(GS.refuel() and is_equal_approx(GS.fuel, 0.3) and GS.money < -150, "a little fuel on credit when broke and empty")
-	GS.money = -150
-	GS.fine(80, "test")
-	ok(GS.money == -150 and not GS.repair() and not GS.refuel() and not GS.buy("hands") and not GS.buy_bike("gio155") and not GS.buy_part("co50", 0), "in debt nothing else is taken or sold")
+	ok(GS.refuel() and is_equal_approx(GS.fuel, 0.3) and GS.money == 0, "a little fuel for free when broke and empty")
+	ok(not GS.repair() and not GS.refuel() and not GS.buy("hands") and not GS.buy_bike("gio155") and not GS.buy_part("co50", 0), "without money nothing else is sold")
 	for t in CityData.SHOP_SIGNS:
 		ok(Glyphs.trade(t) != "", "an icon for " + t)
+	var parts := Menus.version().split(".")
+	ok(parts.size() == 3 and Array(parts).all(func(n): return n.is_valid_int()), "a version number: " + Menus.version())
 	_calendar()
 	_bottles_and_wind()
 	for k in GS.MENU:
@@ -467,10 +469,49 @@ func _ready() -> void:
 	var old := FileAccess.open(GS.save_path, FileAccess.WRITE) # a save from before the bikes
 	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{"hands":2,"engine":2,"box":1,"phone":3},"fuel":0.7,"condition":0.8,"won":false}')
 	old.close()
-	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 + 600 and GS.up.hands == 2 and GS.up.phone == 2 and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
+	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 + 600 and GS.up.hands == 2 and GS.worn.phone == "pro" and GS.knows_police() and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(GS.save_path))
 	print("%d checks, %d failed" % [checks, fails])
 	get_tree().quit(1 if fails else 0)
+
+## Everything sold does something, can be bought somewhere, and is saved.
+func _gear() -> void:
+	for id in Gear.ITEMS:
+		var it: Dictionary = Gear.ITEMS[id]
+		ok(it.gives.size() > 0 and Gear.SHOPS.filter(func(s): return it.slot in s.sells).size() > 1 and ResourceLoader.exists("res://assets/icons/gear_%s.png" % id), "%s is for sale" % id)
+	for u in GS.UPGRADES:
+		ok(Gear.GYMS.filter(func(s): return u in s.trains).size() > 1 and ResourceLoader.exists("res://assets/icons/%s.png" % u), "%s can be trained" % u)
+	for s in Gear.SHOPS + Gear.GYMS:
+		var p := GS.poi(s.id)
+		print("%s: %s, %s" % [s.name, p.stop.round(), GS.graph.edges[p.edge].name])
+		ok(not p.is_empty() and p.stop.distance_to(Vector2(s.at[0], s.at[1])) < 130.0, "%s has a place (%s)" % [s.name, p.get("stop")])
+	GS.money = 59
+	ok(not GS.buy_gear("non_la") and GS.money == 59 and GS.gear.is_empty(), "no hat without the money")
+	GS.money = 1000
+	var far := GS.effort(1000.0)
+	var knock := GS.balance()
+	ok(GS.buy_gear("non_la") and GS.effort(1000.0) < far and not GS.buy_gear("non_la"), "a hat in the sun tires you less")
+	ok(GS.buy_gear("helmet") and GS.balance() > knock and is_equal_approx(GS.effort(1000.0), far), "a helmet instead: one hat at a time")
+	GS.wear("non_la")
+	ok(GS.worn.hat == "non_la" and is_equal_approx(GS.balance(), knock), "swapped back")
+	GS.wear("suit")
+	ok(GS.worn.clothes == "", "you cannot wear what is not yours")
+	ok(GS.spot_range() == 32.0 and not GS.live_traffic(), "an old phone shows nothing special")
+	GS.save_game()
+	GS.gear = {}
+	GS.worn.hat = ""
+	ok(GS.load_game() and GS.gear.size() == 2 and GS.worn.hat == "non_la", "gear is saved")
+	GS.wear("non_la")
+	ok(GS.worn.hat == "", "and comes off")
+	GS.gear = {}
+	GS.up.strength = 3
+	GS.cargo = [GS.make_parcel("parcel", CityData.WAREHOUSES[0])]
+	GS.cargo[0].kg = 60.0
+	var strong := GS.load_drag()
+	GS.up.strength = 0
+	ok(strong < GS.load_drag() * 0.75, "strength makes a load feel lighter")
+	GS.cargo.clear()
+	GS.money = 10
 
 ## Six bikes, each with its own strengths and parts, none better than the rest at everything.
 func _bikes() -> void:
@@ -559,10 +600,10 @@ func _homes() -> void:
 	ok(GS.home == CityData.FIRST_HOME, "or to the free first room")
 	GS.home = "lang"
 	GS.homes = {"lang": true}
-	GS.money = -50
+	GS.money = 0
 	GS._pay_rent()
-	ok(GS.home == "lang", "debts never cost you a home of your own")
-	ok(not GS.can_buy(CityData.FIRST_HOME) and not GS.rent_home("tro") and GS.rent_home(CityData.FIRST_HOME) and GS.money == -50, "in debt you can still move back to the free room")
+	ok(GS.home == "lang", "an empty purse never cost you a home of your own")
+	ok(not GS.can_buy(CityData.FIRST_HOME) and not GS.rent_home("tro") and GS.rent_home(CityData.FIRST_HOME) and GS.money == 0, "without money you can still move back to the free room")
 	GS.homes = {}
 	GS.money = 0
 	GS.start_day()
@@ -797,7 +838,21 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 	f.store_string(JSON.stringify(third))
 	f.close()
 	ok(CityData.read((own + "old_map.json")).roads.size() == m.roads.size(), "and a map with the first airport gets the new roads in place of its own")
+	var narrow := CityData.built_in() # a map from before the airport road was widened
+	narrow.version = 5
+	narrow.roads = narrow.roads.filter(func(r): return not CityData.NARROW_ROADS.any(func(q): return q[0] == r[0])) + CityData.NARROW_ROADS.duplicate(true)
+	f = FileAccess.open((own + "old_map.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(narrow))
+	f.close()
+	var wide: Array = CityData.read((own + "old_map.json")).roads
+	ok(wide.size() == m.roads.size() and wide.any(func(r): return r[0] == "Võ Nguyên Giáp" and r[1] == 2) and wide.all(func(r): return not CityData.NARROW_ROADS.any(func(q): return CityData._same(q[2], r[2]))), "a saved map gets the wide airport road")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path((own + "old_map.json")))
+	var big := g.edges.filter(func(e): return e.name == "Võ Nguyên Giáp" and e.type == CityData.AVENUE)
+	ok(big.size() > 8, "%d stretches of avenue to the airport" % big.size())
+	for e in big:
+		for i in 9: # room to ride from kerb to kerb, all the way along
+			var s: float = lerpf(9.0, e.length - 9.0, i / 8.0) if e.length > 18.0 else e.length * 0.5
+			ok(city.solid.push_out(e.at(s, e.half - 0.6), 0.4)[1] == Vector2.ZERO and city.solid.push_out(e.at(s, 0.6 - e.half), 0.4)[1] == Vector2.ZERO, "%s is clear at %s" % [e.name, e.at(s)])
 
 ## Everything beyond the river can be reached, over either bridge.
 func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
@@ -1055,6 +1110,16 @@ func _calendar() -> void:
 	GS.start_day()
 	GS.advance(900.0) # 22:00
 	ok(ended[0] == 0 and GS.night and GS.fee_factor() >= GS.NIGHT_PAY, "still open at 22:00, and better paid")
+	var open_at := func(m: float) -> int: return CityData.WAREHOUSES.filter(func(w): return GS.depot_open(w.id, m)).size()
+	ok(open_at.call(1259.0) == 10 and open_at.call(1261.0) == 3 and open_at.call(1439.0) == 3 and open_at.call(1441.0) == 0 and open_at.call(1799.0) == 0 and open_at.call(360.0) == 10, "three warehouses open after 21:00, none after midnight")
+	for i in 20:
+		var odd := GS.special_job("cake")
+		ok(not odd.is_empty() and GS.depot_open(odd.from), "special jobs wait where it is open")
+		GS.offers[odd.from].erase(odd)
+	var late := GS.minute
+	GS.minute = 1500.0
+	ok(GS.special_job("cake").is_empty(), "and none come in after midnight")
+	GS.minute = late
 	for w in GS.offers:
 		ok(GS.offers[w].size() > 0, "%s has stock at night" % w)
 		for p in GS.offers[w]:

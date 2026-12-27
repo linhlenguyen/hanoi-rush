@@ -361,7 +361,7 @@ func settle(next_day: int) -> int:
 		worked = 0.0
 		return 0
 	work(CLOSE)
-	var purse := maxi(0, GS.money) + till
+	var purse := GS.money + till
 	var before := purse
 	purse = maxi(0, purse - spent)
 	var lost := []

@@ -2,7 +2,7 @@ class_name MapView
 ## Draws the city map into any PixelUI screen.
 
 const ROAD := [Color("4b5163"), Color("6d748a"), Color("969db3")]
-const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "mark": Color("e8463a"), "home": Color("7a7f92"), "office": Color("3a8fe0")}
+const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "mark": Color("e8463a"), "home": Color("7a7f92"), "office": Color("3a8fe0"), "gym": Color("9a6fe0"), "gear": Color("e86fa8")}
 const OWN_HOME := Color("35c96f")   ## the one you live in; the others are grey
 
 ## Offices only matter on the Company tab, except the one you work from.
@@ -12,6 +12,8 @@ static func listed(p: Dictionary) -> bool:
 static func poi_col(p: Dictionary) -> Color:
 	if p.kind == "office":
 		return GS.company.color
+	if p.kind == "warehouse" and not GS.depot_open(p.id):
+		return PixelUI.CLOSED
 	return OWN_HOME if p.kind == "home" and p.id == GS.home else POI_COL[p.kind]
 
 const DECK := Color("f2ead2")        ## flyovers
@@ -165,7 +167,7 @@ func base(ui: PixelUI) -> void:
 			var n := maxi(1, int(a.distance_to(b) / 24.0))
 			for j in n:
 				seg(ui, a.lerp(b, (j + 0.25) / n), a.lerp(b, (j + 0.75) / n), Color("e8e4da"), 1.0)
-	if GS.up.phone >= 2:
+	if GS.knows_police():
 		for n in g.manned:
 			if not shows(g.nodes[n]):
 				continue
@@ -176,6 +178,8 @@ func calls(ui: PixelUI, game: Node) -> void:
 	for w in game.fares.on_offer():
 		if shows(w.spot.stop):
 			_pin(ui, w.spot.stop, "face")
+			if w.trip != "":
+				Glyphs.put(ui, Fares.TRIPS[w.trip].icon, to_map(w.spot.stop).floor() + Vector2(3, -11))
 	for s in game.mates.stuck:
 		if shows(s.spot.stop):
 			_pin(ui, s.spot.stop, "help")

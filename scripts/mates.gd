@@ -22,6 +22,8 @@ const CALL_AGAIN := 55.0
 const LEND_FUEL := 0.25
 const LEND_FIX := 0.2            ## bike health they get you back to
 const RACE_FROM := 1380.0          ## 23:00
+const PACK := [3, 8]               ## racers in a group: fewest and most
+const RACE_HIT := 1.15             ## how close one has to come to knock you off
 
 class Stuck:
 	var name: String
@@ -31,14 +33,20 @@ class Stuck:
 	var until: float
 	var node: Node3D
 
+class Racer extends Trouble.Hunter:
+	var lane := 1.4               ## metres right of the middle of the road
+	var sway := 0.0
+	var aside := 1.4              ## where they are across it now
+
 var game: Node
 var graph: RoadGraph
 var player: PlayerBike
 var trouble: Trouble
 var stuck: Array[Stuck] = []
+var _aiding: Stuck = null           ## the one you are helping: they do not give up meanwhile
 var saviour: Trouble.Hunter = null  ## the friend on the way
 var saviour_name := ""
-var racers: Array[Trouble.Hunter] = []
+var racers: Array[Racer] = []
 var _need := ""
 var _since := 0.0
 var _ask := 0.0
@@ -60,7 +68,8 @@ func clear() -> void:
 	for s in stuck:
 		s.node.queue_free()
 	stuck.clear()
-	for h in racers + ([saviour] if saviour != null else []):
+	_aiding = null
+	for h: Trouble.Hunter in Array(racers) + ([saviour] if saviour != null else []):
 		h.node.queue_free()
 	racers.clear()
 	saviour = null
@@ -83,6 +92,8 @@ func step(dt: float) -> void:
 	if _wait <= 0.0:
 		_wait = 0.7
 		for i in range(stuck.size() - 1, -1, -1):
+			if stuck[i] == _aiding and game.busy():
+				continue
 			if GS.minute > stuck[i].until or stuck[i].spot.stop.distance_to(player.pos) > 460.0:
 				stuck[i].node.queue_free()
 				stuck.remove_at(i)
@@ -145,7 +156,11 @@ func help(s: Stuck) -> void:
 		return
 	var t: Dictionary = TROUBLES[s.what]
 	Sfx.play("load")
+	_aiding = s
 	game.start_task("%s, %d min" % [t.act, t.takes], 2.4, t.takes, func():
+		_aiding = null
+		if s not in stuck: # gone after all: touching what is left of them would crash the game
+			return
 		GS.fuel -= t.fuel
 		GS.befriend(s.name)
 		trouble.shout(player, THANKS[rng.randi() % THANKS.size()], KIND)
@@ -246,8 +261,7 @@ func come(who: String) -> void:
 	Sfx.play("ding")
 	GS.toast.emit("%s heard you're stuck and is on the way" % who, GS.GOOD)
 
-func _rider(mesh: String, at: Vector2) -> Trouble.Hunter:
-	var h := Trouble.Hunter.new()
+func _rider(mesh: String, at: Vector2, h := Trouble.Hunter.new()) -> Trouble.Hunter:
 	h.pos = at
 	h.node = Node3D.new()
 	var m := MeshInstance3D.new()
@@ -318,7 +332,7 @@ func _leave() -> void:
 	saviour.path = trouble._route(saviour.pos, graph.nodes[rng.randi() % graph.nodes.size()])
 
 # ---------------------------------------------------------------- racers
-## Every minute or so late at night, three of them tear past, lights or no lights.
+## Every minute or so late at night a group of them tears past, lights or no lights. Keep out of their way.
 func _race_by(dt: float) -> void:
 	if racers.is_empty():
 		if GS.minute < RACE_FROM:
@@ -330,21 +344,27 @@ func _race_by(dt: float) -> void:
 		return
 	for i in range(racers.size() - 1, -1, -1):
 		var h := racers[i]
+		if h.wait > 0.0: # not off yet
+			h.wait -= dt
+			h.node.visible = h.wait <= 0.0
+			continue
 		h.time += dt
 		var before := h.pos.distance_to(player.pos)
 		var done := trouble._follow_path(h, dt, h.vmax)
-		var lane := 1.4 + i * 1.3
-		_show(h, lane)
-		var at := h.pos - h.dir.orthogonal() * lane
-		var d := at.distance_to(player.pos)
+		var road := graph.edges[h.deck if h.deck >= 0 else graph.locate(h.pos).edge]
+		h.aside = move_toward(h.aside, clampf(h.lane + sin(h.time * 1.6 + h.sway) * 0.8, 0.2, maxf(0.3, road.half - 1.6)), 2.5 * dt) # weaving, but off the kerb
+		_show(h, h.aside)
+		var d := (h.pos - h.dir.orthogonal() * h.aside).distance_to(player.pos)
 		if before < 45.0 and h.close <= 0.0:
 			h.close = 1.0
-			Sfx.play("rev", -6.0, rng.randf_range(0.85, 1.25))
-		if d < 1.1 and not h.called and graph.deck_at(h.pos, h.deck) == player.deck: # they clip you: a fright, no more
+			if rng.randf() < 0.6:
+				Sfx.play("rev", -6.0, rng.randf_range(0.85, 1.25))
+		if d < RACE_HIT and not h.called and graph.deck_at(h.pos, h.deck) == player.deck:
 			h.called = true
-			player.vel += h.dir * 1.5
-			Sfx.play("bump", -4.0)
-			trouble.shout(h, "Tránh ra!", Color("ff9a86"))
+			if player.down <= 0.0 and player.grace <= 0.0 and not game.busy() and trouble.stopped <= 0.0: # not while you stand there helping, eating or paying
+				h.speed *= 0.6
+				trouble.shout(h, "Tránh ra!", Color("ff9a86"))
+				player.struck(h.dir)
 		if done or h.time > 30.0:
 			h.node.queue_free()
 			racers.remove_at(i)
@@ -370,12 +390,18 @@ func start_race() -> void:
 	if back < 0 or ahead < 0:
 		return
 	var way := trouble._route(graph.nodes[back], player.pos)
+	way.remove_at(way.size() - 1) # along the road, not up to where you stand
 	way.append_array(trouble._route(player.pos, graph.nodes[ahead]))
-	for i in 3:
-		var h := _rider("racer_%d" % i, graph.nodes[back])
+	var n := rng.randi_range(PACK[0], PACK[1])
+	for i in n:
+		var h: Racer = _rider("racer_%d" % (i % Models.RACERS.size()), graph.nodes[back], Racer.new())
 		h.path = way.duplicate()
-		h.vmax = 21.0 - i * 1.3
+		h.vmax = rng.randf_range(18.0, 21.5)
 		h.speed = 12.0
-		h.wait = 0.0
+		h.wait = i * 0.22 + rng.randf() * 0.12
+		h.node.visible = h.wait <= 0.0
+		h.lane = [1.2, 3.0, 4.8][(i + n) % 3] + rng.randf_range(-0.4, 0.4)
+		h.aside = h.lane
+		h.sway = rng.randf() * TAU
 		h.dir = (way[mini(1, way.size() - 1)] - h.pos).normalized()
 		racers.append(h)

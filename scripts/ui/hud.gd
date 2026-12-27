@@ -66,6 +66,8 @@ class Minimap extends PixelUI:
 				Glyphs.put(self, Glyphs.STALL[s[1]], c + (s[0] - pl.pos) * k - Vector2(4, 4))
 		for w in hud.game.fares.on_offer():
 			_call(c + (w.spot.stop - pl.pos) * k, "face", w == hud.game.fares.request and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35)
+			if w.trip != "":
+				Glyphs.put(self, Fares.TRIPS[w.trip].icon, (c + (w.spot.stop - pl.pos) * k).floor() + Vector2(3, -11))
 		for s in hud.game.mates.stuck:
 			_call(c + (s.spot.stop - pl.pos) * k, "help")
 		if hud.game.mates.saviour != null:
@@ -78,7 +80,7 @@ class Minimap extends PixelUI:
 		for p in GS.city.pois:
 			if p.kind == "home" and p.id == GS.home or not MapView.listed(p):
 				continue
-			_place(c + (p.stop - pl.pos) * k, p.kind, p.kind == "warehouse" and GS.cargo.is_empty(), MapView.poi_col(p))
+			_place(c + (p.stop - pl.pos) * k, p.kind, p.kind == "warehouse" and GS.cargo.is_empty() and GS.depot_open(p.id), MapView.poi_col(p))
 			if p.kind == "warehouse" and GS.has_job(p.id):
 				Glyphs.put(self, "star", c + (p.stop - pl.pos) * k + Vector2(3, -11))
 		var home := GS.poi(GS.home) # always on the map, at its edge when far off
@@ -90,12 +92,17 @@ class Minimap extends PixelUI:
 		if GS.route.has(GS.MARK): # the flag stands on its spot
 			var at: Vector2 = (c + (GS.poi("mark").stop - pl.pos) * k).clamp(Vector2(4, 10), size - Vector2(8, 2))
 			Glyphs.bare(self, "mark", at.floor() - Vector2(2, 8))
-		if GS.up.phone >= 2:
+		if GS.knows_police():
 			var seen: Array = hud.game.trouble.spotted()
 			for n in g.manned:
 				if seen.any(func(h): return h.pos.distance_squared_to(g.nodes[n]) < 900.0):
 					continue # the officer has a sign
 				police_sign(c + (g.nodes[n] - pl.pos) * k)
+		if hud.game.intrigue.on():
+			var x: Intrigue = hud.game.intrigue
+			var q := (c + (x.rider.pos - pl.pos) * k).clamp(Vector2(6, 6), size - Vector2(6, 6)).floor()
+			draw_rect(Rect2(q - Vector2(5, 5), Vector2(10, 10)), INK)
+			draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), Color("ffb02e") if x.kind == "tail" else Color("ff4a3a"))
 		for h in hud.game.trouble.spotted():
 			police_sign((c + (h.pos - pl.pos) * k).clamp(Vector2(7, 7), size - Vector2(7, 7)), 1, h.state == Trouble.HUNT)
 		draw_set_transform(c, pl.heading) # north stays up; the arrow turns
@@ -200,9 +207,9 @@ func _road_end() -> float:
 
 var _down := 0.0                ## upright: how far down the left side the notices have come
 
-## How far right the green button may reach: upright, a short screen has the slide button beside it.
+## How far right the green button may reach: upright, a short screen has the horn beside it.
 func _prompt_end() -> float:
-	var q: Array = game.pad.buttons.get("slide", [])
+	var q: Array = game.pad.buttons.get("horn", [])
 	if tall() and Touch.on() and q.size() and _road_end() - 32.0 < q[0].y + q[1]:
 		return q[0].x - q[1] - 8.0
 	return size.x - 8.0
@@ -218,7 +225,7 @@ func _draw() -> void:
 	for id in GS.perks: # what you ate, running out
 		if GS.has_perk(id):
 			_buff(Vector2(px, b - 82), id)
-			px += 60
+			px += 30
 	_aside(_minded(b - (100.0 if px > 8.0 else 72.0)))
 	_home_chip()
 	_police_chip()
@@ -267,27 +274,10 @@ func _draw() -> void:
 		for i in lines.size():
 			text(r.position + Vector2(8 + gap, 1 + i * 14), lines[i], Color.WHITE if tap else GOLD)
 
-## A buff: what gave it, shaded round like a clock as it wears off, and the hours and minutes left.
+## A buff: just the picture of what gave it, for as long as it works.
 func _buff(at: Vector2, id: String) -> void:
-	var left := maxf(0.0, GS.perks[id] - GS.minute)
-	var ending := left < 15.0 and fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.4
-	var col: Color = RED if left < 15.0 else PERK_COL[id]
-	rbox(Rect2(at, Vector2(57, 25)), GLASS, 5, Color.WHITE if ending else col.darkened(0.25))
-	var icon: String = Glyphs.STALL[GS.bites[id][0]] if GS.bites.has(id) else {"full": "bowl", "awake": "cup"}[id]
-	Glyphs.put(self, icon, at + Vector2(4, 4), 2)
-	var c := at + Vector2(13, 13)
-	var gone := (1.0 - GS.perk_left(id)) * TAU
-	var from := 0.0
-	while from < gone - 0.001: # slices of a square, clockwise from the top
-		var to := minf(gone, from + TAU / 32.0)
-		var tri := PackedVector2Array([c])
-		for a in [from, to]:
-			var d := Vector2(sin(a), -cos(a))
-			tri.append(c + d * 11.0 / maxf(absf(d.x), absf(d.y)))
-		draw_primitive(tri, PackedColorArray([Color(0, 0, 0, 0.68), Color(0, 0, 0, 0.68), Color(0, 0, 0, 0.68)]), PackedVector2Array())
-		from = to
-	var m := ceili(left)
-	text(at + Vector2(28, 5), "%d:%02d" % [m / 60, m % 60], col)
+	rbox(Rect2(at, Vector2(26, 25)), GLASS, 5, PERK_COL[id].darkened(0.25))
+	Glyphs.put(self, Glyphs.STALL[GS.bites[id][0]] if GS.bites.has(id) else {"full": "bowl", "awake": "cup"}[id], at + Vector2(4, 4), 2)
 
 ## How the passenger and the delicate loads are doing, stacked upwards from y. Returns where the stack ends.
 func _minded(y: float) -> float:
@@ -296,15 +286,22 @@ func _minded(y: float) -> float:
 		if p.kind != "fare" and not k.has("rule"):
 			continue
 		var rule: String = Fares.TEMPERS[p.temper].rule if p.kind == "fare" else k.rule
+		var plot: bool = p.kind == "fare" and game.intrigue.on()
+		if plot:
+			rule = game.intrigue.goal()
 		var r := Rect2(8, y - 13, 212 if not tall() else 126, 28) # upright: beside the phone, over the joystick
 		rbox(r, GLASS)
 		Glyphs.put(self, "face" if p.kind == "fare" else "star", r.position + Vector2(5, 3))
 		text(r.position + Vector2(18, -1), fit(p.name, r.size.x - 28 - width(rule)), TEXT)
-		text_right(Vector2(r.end.x - 5, r.position.y - 1), rule, DIM)
+		text_right(Vector2(r.end.x - 5, r.position.y - 1), rule, DIM if not plot else (RED if rule.begins_with("too") else GOLD))
 		var mood := LIME if p.cond > 0.7 else (GOLD if p.cond > 0.4 else RED)
 		var long := r.size.x - (10.0 if p.kind != "fare" else 77.0)
 		bar(Rect2(r.position + Vector2(5, 17), Vector2(long, 5)), p.cond, mood)
-		if p.kind == "fare": # the tip they are thinking of
+		if plot: # losing them, or getting away
+			Glyphs.put(self, "mark", r.position + Vector2(r.size.x - 68, 15))
+			var far: float = game.intrigue.meter()
+			bar(Rect2(r.position + Vector2(r.size.x - 56, 17), Vector2(51, 5)), far, LIME if game.intrigue.kind == "flee" else (RED if far > 0.4 else GOLD))
+		elif p.kind == "fare": # the tip they are thinking of
 			Glyphs.put(self, "coin", r.position + Vector2(r.size.x - 68, 15))
 			bar(Rect2(r.position + Vector2(r.size.x - 56, 17), Vector2(51, 5)), p.fun, GOLD)
 		y -= 30.0
@@ -423,11 +420,9 @@ func _radio_chip() -> void:
 func _purse_pill() -> void:
 	rbox(Rect2(8, 8, 190, 44), GLASS, 9)
 	Glyphs.put(self, "coin", Vector2(15, 12), 2)
-	text(Vector2(39, 8), GS.cash(GS.money), GOLD if GS.money >= 0 else RED, 32)
+	text(Vector2(39, 8), GS.cash(GS.money), GOLD, 32)
 	if _change_t > 0.0 and _change != 0:
 		text_right(Vector2(191, 14), ("+" if _change > 0 else "") + GS.cash(_change), LIME if _change > 0 else RED)
-	elif GS.money < 0:
-		text_right(Vector2(191, 14), "in debt", RED)
 	text(Vector2(15, 34), "Day %d" % GS.day, TEXT)
 	if GS.night:
 		text(Vector2(68, 34), "night +%d%%" % roundi((GS.NIGHT_PAY - 1.0) * 100.0), Color("b9a4ff"))
@@ -520,9 +515,6 @@ func tap_map(p: Vector2) -> bool:
 	if not raised() or not _mini.visible or not Rect2(_mini.position, _mini.size).has_point(p):
 		return false
 	var who := face_at(p)
-	if who != null:
-		game.fares.ask(who)
-		return true
 	var stops: Array = GS.route.filter(func(s): return s.has("pkg") or s == GS.MARK) + GS.city.pois.map(func(q): return {"poi": q.id})
 	var best := {}
 	var least := 8.0
@@ -534,6 +526,9 @@ func tap_map(p: Vector2) -> bool:
 		if d < least:
 			least = d
 			best = s
+	if who != null and (_mini.position + _mini.spot(who.spot.stop)).distance_to(p) <= least: # whichever is nearer
+		game.fares.ask(who)
+		return true
 	if best == GS.MARK:
 		GS.clear_mark()
 	elif not best.is_empty():
@@ -574,7 +569,9 @@ func _ride_request(r: Rect2) -> void:
 	text(r.position + Vector2(28, 2), fit(w.name, 60), ON_SHEET)
 	text_right(Vector2(r.end.x - 6, r.position.y + 2), "%d m" % (roundi(w.spot.stop.distance_to(game.player.pos) / 10.0) * 10), Color("7cc8f5"))
 	text(r.position + Vector2(28, 15), "(%s)" % Fares.TEMPERS[w.temper].tag, ON_SHEET_DIM)
-	text(r.position + Vector2(6, 30), fit("to " + GS.graph.edges[w.to.edge].name, r.size.x - 12), ON_SHEET)
+	if w.trip != "":
+		Glyphs.put(self, Fares.TRIPS[w.trip].icon, Vector2(r.end.x - 16, r.position.y + 18))
+	text(r.position + Vector2(6, 30), fit("to " + game.fares.dest(w), r.size.x - 12), ON_SHEET)
 	text(r.position + Vector2(6, 44), "%.1f km" % (w.metres / 1000.0), ON_SHEET_DIM)
 	text_right(Vector2(r.end.x - 6, r.position.y + 44), GS.cash(w.fee), LIME)
 	bar(Rect2(r.position + Vector2(6, 59), Vector2(r.size.x - 12, 4)), game.fares.ringing / Fares.CALL_TIME, Color("2b8fd0"), Color("2c4256"))

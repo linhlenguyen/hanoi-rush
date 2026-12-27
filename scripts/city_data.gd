@@ -419,12 +419,14 @@ const NEAR_SOUTH := [288,578, 294,620, 315,690, 338,770, 332,860, 305,940, 288,1
 ## they are read, in place of any of LAID_BEFORE (version 4 moved the airport and its bridge).
 const NEW_ROADS := [
 	["Cầu Nhật Tân", 1, [-50, -484.6, -48.3, -501.5]],
-	["Võ Nguyên Giáp", 1, [-23.5, -749, -12, -768, 165, -767, 212, -776, 239, -776, 290, -769, 352, -756, 414, -739, 453, -717, 486, -699, 662, -604, 710, -566, 732, -539, 738, -515, 740, -474, 740, -456]],
+	["Võ Nguyên Giáp", 1, [-23.5, -749, -12, -768]], # as wide as the bridges at either end, and an avenue between them
+	["Võ Nguyên Giáp", 2, [-12, -768, 165, -767, 212, -776, 239, -776, 290, -769, 352, -756, 414, -739, 451, -713, 484, -695, 660, -600, 710, -566, 732, -539, 738, -515, 740, -474]],
+	["Võ Nguyên Giáp", 1, [740, -474, 740, -456]],
 	["Đê Sông Đuống", 1, [740, -364, 740, -346, 690, -341, 620, -344, 521, -338, 521, -290]],
 	["Quốc lộ 3", 1, [-12, -768, -8, -800, -2, -862]],
 	["Đường Vĩnh Ngọc", 0, [117, -767, 122, -792, 134, -847, 139, -862]],
 	["Đường Hải Bối", 0, [350, -757, 338, -777, 336, -800, 332, -862]],
-	["Đường Đông Hội", 0, [486, -699, 500, -656, 505, -617, 506, -593, 523.5, -560, 551, -527, 586, -500, 632, -484, 698, -471, 740, -474]],
+	["Đường Đông Hội", 0, [484, -695, 500, -656, 505, -617, 506, -593, 523.5, -560, 551, -527, 586, -500, 632, -484, 698, -471, 740, -474]],
 	["Ngõ Đông Ngàn", 0, [505, -616, 560, -587, 593.5, -578, 644, -565, 663.5, -539, 696, -500, 698, -471]],
 	["Ngõ Xuân Trạch", 0, [593.5, -578, 593.5, -562, 586, -547, 603, -535, 603, -521, 644, -510, 635, -484]],
 	["Ngách Giếng Làng", 0, [560, -587, 568, -614]],
@@ -468,7 +470,12 @@ const MOVED_ROADS := {
 	"Ngõ 35 Khâm Thiên": [[-154,184, -157,166, -172,171, -180,166], [-170,185.1, -172,166, -180,171, -185,165]],
 }
 const MOVED_POIS := {"ga": [[-160, 70], [-106, 70]], "f2": [[-152, 110], [-108, 112]], "f7": [[-150, 520], [-103, 520]]}
-const VERSION := 5
+## The road past the airport before it was widened (version 6), and the lane that starts from it.
+const NARROW_ROADS := [
+	["Võ Nguyên Giáp", 1, [-23.5, -749, -12, -768, 165, -767, 212, -776, 239, -776, 290, -769, 352, -756, 414, -739, 453, -717, 486, -699, 662, -604, 710, -566, 732, -539, 738, -515, 740, -474, 740, -456]],
+	["Đường Đông Hội", 0, [486, -699, 500, -656, 505, -617, 506, -593, 523.5, -560, 551, -527, 586, -500, 632, -484, 698, -471, 740, -474]],
+]
+const VERSION := 6
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
 const BANK := [262,-366, 292,-346, 326,-326, 342,-296, 344,-254, 343,-216, 338,-180, 338,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 338,201, 339,250, 338,322, 336,360, 340,400, 336,440, 333,472, 326,504, 318,536, 304,562, 288,578]
 ## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses].
@@ -518,6 +525,23 @@ static func far_lands() -> Array:
 		c.append_array([Vector2(240, 1400), Vector2(240, 960), Vector2(278, 960)])
 		_lands = [a, b, c]
 	return _lands
+
+## The Red River or the Đuống. The shanty quarter has a bank of its own.
+static func in_river(p: Vector2) -> bool:
+	return not FarBank.dry(p) if across(p) else p.x < 278.0 and p.y < Outskirts.south(p.x)
+
+static var _city := PackedVector2Array()
+## Ground that can be ridden however far the next street is: the city with its lake shores, and
+## the fields across the river, as far as the map goes. Walls and water have kerbs of their own.
+static func open_land(p: Vector2) -> bool:
+	if not WORLD.has_point(p):
+		return false
+	if across(p):
+		return FarBank.dry(p, 1.5)
+	if _city.is_empty():
+		for i in range(0, LIMITS.size(), 2):
+			_city.append(Vector2(LIMITS[i], LIMITS[i + 1]))
+	return Geometry2D.is_point_in_polygon(p, _city)
 
 ## The centre line of the dyke road at a given z.
 static func dyke(z: float) -> float:
@@ -661,12 +685,23 @@ static func read(path: String) -> Dictionary:
 				m.roads.append_array(SOUTH_ROADS.duplicate(true))
 				for k in SOUTH_PLACES:
 					m[k].append_array(SOUTH_PLACES[k].duplicate(true))
+			if m.get("version", 1) < 6:
+				_widen(m)
 			if m.get("version", 1) < 3:
 				_move_railway(m)
 			m.version = VERSION
 			return m
 	push_warning("%s is not a usable map" % path)
 	return {}
+
+## Swaps the narrow airport road for the wide one, unless somebody had changed its course.
+static func _widen(m: Dictionary) -> void:
+	for was in NARROW_ROADS:
+		for i in m.roads.size():
+			if m.roads[i][0] == was[0] and _same(m.roads[i][2], was[2]):
+				m.roads.remove_at(i)
+				m.roads.append_array(NEW_ROADS.filter(func(r): return r[0] == was[0]).duplicate(true))
+				break
 
 static func _move_railway(m: Dictionary) -> void:
 	for r in m.roads:

@@ -1,0 +1,117 @@
+class_name YouScreen extends PixelUI
+## The You tab of the map view: the bike you ride, what you wear and carry, what you have trained.
+
+var planner: Planner
+var _stage := BikeStage.new()
+
+func _ready() -> void:
+	add_child(_stage)
+	visibility_changed.connect(func(): _stage.run(is_visible_in_tree()))
+
+func open() -> void:
+	_stage.put(GS.bike)
+	show()
+	queue_redraw()
+
+func _process(dt: float) -> void:
+	if is_visible_in_tree():
+		_stage.turn(dt)
+		queue_redraw()
+
+func _wear(id: String) -> void:
+	GS.wear(id)
+	GS.save_game()
+
+func _draw() -> void:
+	fresh()
+	planner.header(self, 2, "You")
+	var top := Planner.bar_height(self) + 3.0
+	if tall():
+		var w := size.x - 12
+		_bike_panel(Rect2(6, top, w, 164))
+		_gear_panel(Rect2(6, top + 168, w, 20 + 4 * 36))
+		_skills_panel(Rect2(6, top + 336, w, 20 + 4 * 27))
+	else:
+		var h := size.y - top - 6
+		var w := floorf((size.x - 24) / 3.0)
+		_bike_panel(Rect2(6, top, w, h))
+		_gear_panel(Rect2(12 + w, top, w, h))
+		_skills_panel(Rect2(18 + w * 2, top, w, h))
+
+func _bike_panel(r: Rect2) -> void:
+	box(r)
+	var b: Dictionary = GS.BIKES[GS.bike]
+	var up := tall()
+	text(r.position + Vector2(8, 3), b.name, GOLD)
+	if GS.owned.size() > 1:
+		text_right(Vector2(r.end.x - 8, r.position.y + 3), "one of %d" % GS.owned.size(), DIM)
+	var pic := Rect2(r.position + Vector2(8 if up else floorf((r.size.x - 150) * 0.5), 18), Vector2(150, 96))
+	draw_texture_rect(_stage.get_texture(), pic, false)
+	var x := r.position.x + (166 if up else 8)
+	var y := r.position.y + (22 if up else 116)
+	var wide := r.end.x - 8 - x
+	for s in [["Speed", "%d km/h" % roundi(GS.stat("speed") * 3.6)], ["Cargo", "%d slots" % GS.capacity()], ["Range", "%.1f km" % (GS.stat("range") / 1000.0)],
+			["Battery" if GS.electric() else "Fuel", "%d%%" % roundi(GS.fuel * 100)], ["Health", "%d%%" % roundi(GS.condition * 100)]]:
+		text(Vector2(x, y), s[0], DIM)
+		var low: bool = s[0] in ["Fuel", "Battery"] and GS.fuel < 0.2 or s[0] == "Health" and GS.condition < 0.3
+		text_right(Vector2(x + wide, y), s[1], RED if low else TEXT)
+		y += 16 if up else 14
+	y = r.position.y + 116 if up else y + 6
+	for i in b.parts.size():
+		var p: Dictionary = b.parts[i]
+		_pips(Vector2(r.position.x + 8, y), r.size.x - 16, p.name, GS.owned[GS.bike].lv[i], p.cost.size())
+		y += 15
+	if not up:
+		text(Vector2(r.position.x + 8, y + 2), "Parts are fitted at a garage", DIM)
+
+func _pips(at: Vector2, wide: float, name: String, level: int, levels: int) -> void:
+	text(at, name, TEXT if level > 0 else DIM)
+	for i in levels:
+		draw_rect(Rect2(at.x + wide - (levels - i) * 9 + 2, at.y + 5, 7, 7), GREEN if i < level else INK)
+
+func _gear_panel(r: Rect2) -> void:
+	box(r)
+	text(r.position + Vector2(8, 3), "Gear", GOLD)
+	text_right(Vector2(r.end.x - 8, r.position.y + 3), "tap to change" if Touch.on() else "click to change", DIM)
+	var step := 36.0 if tall() else minf(68.0, floorf((r.size.y - 22) / 4.0))
+	var y := r.position.y + 20
+	for slot in Gear.SLOTS:
+		var on: String = GS.worn[slot]
+		var mine := Gear.ITEMS.keys().filter(func(id): return GS.gear.has(id) and Gear.ITEMS[id].slot == slot)
+		var q := Rect2(r.position.x + 5, y, r.size.x - 10, step - 4)
+		box(q, PANEL2)
+		text(q.position + Vector2(6, 2), Gear.ITEMS[on].name if on != "" else Gear.BARE[slot], TEXT if on != "" else DIM)
+		var say: String = Gear.ITEMS[on].desc if on != "" else ("Sold in gear shops" if mine.is_empty() else "Pick one")
+		var x := q.end.x - 3 - mine.size() * 28
+		var low := step > 60.0 # room for the tiles underneath
+		text(q.position + Vector2(6, 16), fit(say, q.size.x - 12 if low else x - q.position.x - 10), LIME if on != "" else DIM)
+		var ty := q.end.y - 28 if low else q.position.y + floorf((q.size.y - 26) * 0.5)
+		if low:
+			x = q.position.x + 5
+		for id in mine:
+			var t := Rect2(x, ty, 26, 26)
+			var over := hit(t, _wear.bind(id))
+			labels["wear " + id] = t
+			box(t, PANEL if not over else APP, GOLD if id == on else LINE)
+			draw_texture(gear_icon(id), t.position + Vector2(1, 1))
+			x += 28
+		y += step
+
+func _skills_panel(r: Rect2) -> void:
+	box(r)
+	text(r.position + Vector2(8, 3), "Training", GOLD)
+	text_right(Vector2(r.end.x - 8, r.position.y + 3), "at gyms and clubs", DIM)
+	var y := r.position.y + 21
+	var step := 27.0 if tall() else 42.0
+	for id in GS.UPGRADES:
+		var u: Dictionary = GS.UPGRADES[id]
+		draw_texture(skill_icon(id), Vector2(r.position.x + 7, y))
+		_pips(Vector2(r.position.x + 36, y - 1), r.size.x - 44, u.name, GS.up[id], u.cost.size())
+		text(Vector2(r.position.x + 36, y + 12), fit(u.desc, r.size.x - 44), DIM)
+		y += step
+	if not tall():
+		y += 4
+		for l in [["Level", GS.LEVELS[GS.level()][1]], ["Rating", "%.2f" % GS.rating], ["Deliveries", str(GS.delivered_total)]]:
+			text(Vector2(r.position.x + 8, y), l[0], DIM)
+			text_right(Vector2(r.end.x - 8, y), l[1], TEXT)
+			y += 15

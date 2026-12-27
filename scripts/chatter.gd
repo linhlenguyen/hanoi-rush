@@ -4,6 +4,21 @@ class_name Chatter
 ## by what is happening, see pick().
 
 const TALK := {
+	"tail": [
+		"Nó bảo hôm nay đi làm cơ mà... làm gì ở đây?",
+		"Mình xem phim trinh thám nhiều lắm, yên tâm.",
+		"Cứ tự nhiên như không nhé.",
+		"Nó mà quay lại thì mình cúi xuống.",
+		"Hồi hộp quá, tay mình run hết cả rồi.",
+		"Đừng bấm còi nhé!",
+	],
+	"flee": [
+		"Tôi nợ nó có hai trăm nghìn thôi mà!",
+		"Vào ngõ nào nhỏ nhỏ ấy!",
+		"Đừng hỏi, cứ chạy đi!",
+		"Nó khỏe lắm đấy, đừng để nó tóm được!",
+		"Biết thế hôm nay ở nhà cho lành.",
+	],
 	"any": [
 		"Hà Nội lắm ngõ thật, trong ngõ lại có ngách.",
 		"Nhà mình có con mèo tên Phở, mà chỉ ăn bún.",
@@ -177,6 +192,26 @@ const TALK := {
 	],
 	"lantern": [
 		"Mình là mình theo phe bánh dẻo.",
+	],
+	"airport": [
+		"Hộ chiếu đâu rồi nhỉ... à, đây rồi!",
+		"Không biết hành lý có quá cân không.",
+		"Lần đầu mình đi máy bay đấy!",
+		"Mong là chuyến bay không bị hoãn.",
+		"Máy bay to thế mà bay được, lạ thật.",
+	],
+	"village": [
+		"Về quê là phải ăn cơm mẹ nấu!",
+		"Mùi lúa chín thơm thật!",
+		"Hồi bé mình hay bắt cá ở ao làng.",
+		"Ngoài này thở dễ hơn hẳn trong phố.",
+		"Bà mình gói bánh chưng ngon nhất làng.",
+	],
+	"tour": [
+		"Mình có cả danh sách chỗ phải đi đây!",
+		"Đi hết chỗ này rồi đi ăn kem Tràng Tiền!",
+		"Sách bảo chỗ này đẹp nhất lúc sáng sớm.",
+		"Đi xe máy ngắm phố là thích nhất!",
 	],
 	"police": [
 		"Ơ, hình như người ta đuổi theo mình!",

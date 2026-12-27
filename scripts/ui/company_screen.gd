@@ -81,14 +81,15 @@ func _register() -> void:
 func _draw() -> void:
 	fresh()
 	_over = ""
-	planner.header(self, 1)
+	planner.header(self, 1, GS.company.name if GS.company.registered else "Your company")
+	var top := Planner.bar_height(self) + 3.0
 	var c := GS.company
-	var left := Rect2(6, 22, WIDE, size.y - 28)
-	var right := Rect2(left.end.x + 6, 22, size.x - left.end.x - 12, size.y - 28)
+	var left := Rect2(6, top, WIDE, size.y - top - 6)
+	var right := Rect2(left.end.x + 6, top, size.x - left.end.x - 12, size.y - top - 6)
 	if tall(): # the map and the books above, the office below
-		var h := minf(336.0, size.y - 220.0)
+		var h := minf(336.0, size.y - top - 198.0)
 		left = Rect2(6, size.y - h - 6, size.x - 12, h)
-		right = Rect2(6, 22, size.x - 12, size.y - h - 34)
+		right = Rect2(6, top, size.x - 12, size.y - h - top - 12)
 	box(left)
 	if c.registered:
 		_run(left, c)

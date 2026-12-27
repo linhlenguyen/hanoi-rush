@@ -20,11 +20,6 @@ def reflex(d):
     d.rectangle((9, 10, 20, 14), "#a9d3e6"); d.line((10, 11, 15, 11), W); d.rectangle((5, 6, 7, 8), "#7fe0a2")
     d.polygon([(5, 17), (9, 17), (7, 21)], D)
 
-def service(d):
-    d.ellipse((3, 3, 20, 20), GOLD); d.rectangle((7, 8, 8, 10), INK); d.rectangle((15, 8, 16, 10), INK)
-    d.arc((6, 6, 17, 17), 20, 160, INK, 2); d.rectangle((5, 12, 6, 13), "#f2914a"); d.rectangle((17, 12, 18, 13), "#f2914a")
-    d.arc((4, 4, 19, 19), 200, 290, "#fff0b8")
-
 def stamina(d):
     d.ellipse((2, 4, 12, 14), RED); d.ellipse((11, 4, 21, 14), RED); d.polygon([(3, 11), (20, 11), (12, 21), (11, 21)], RED)
     d.rectangle((5, 6, 7, 8), "#ff9a8c"); d.line([(3, 12), (8, 12), (10, 8), (13, 16), (15, 12), (20, 12)], W, 1)
@@ -61,15 +56,74 @@ def frame(d):
     d.line([(5, 16), (9, 8), (16, 8), (12, 16), (5, 16)], c, 2); d.line([(9, 8), (12, 16)], c, 2); d.line([(15, 5), (18, 16)], c, 2)
     d.line((14, 4, 18, 4), L, 1); d.rectangle((7, 5, 11, 6), D)
 
-def phone(d):
-    d.rectangle((6, 2, 17, 21), D); d.rectangle((7, 4, 16, 18), "#1d3a4c"); d.rectangle((11, 19, 12, 20), L)
-    d.line([(8, 16), (8, 12), (13, 12), (13, 8)], "#35e07c", 2); d.line((10, 4, 10, 18), "#3f6274"); d.line((7, 9, 16, 9), "#3f6274")
-    d.ellipse((11, 5, 15, 9), RED); d.point((13, 7), W)
+def strength(d):  # a barbell
+    d.rectangle((2, 11, 21, 12), L)
+    for x in (4, 17): d.rectangle((x, 5, x + 2, 18), RED)
+    for x in (2, 20): d.rectangle((x, 8, x + 1, 15), D)
+    d.line((4, 6, 4, 17), "#ff9a8c"); d.line((17, 6, 17, 17), "#ff9a8c")
 
-def eyes(d):
-    d.polygon([(2, 2), (21, 2), (21, 14), (11, 14), (6, 19), (6, 14), (2, 14)], W)
-    d.polygon([(11, 3), (16, 4), (16, 8), (11, 12), (7, 8), (7, 4)], BLUE); d.polygon([(11, 5), (12, 7), (14, 7), (12, 9), (13, 10), (11, 9), (10, 10), (10, 9), (9, 7), (11, 7)], GOLD)
-    for x in (13, 16, 19): d.rectangle((x, 17, x + 1, 18), L)
+
+# ---- gear, by id in scripts/gear.gd
+def gear_non_la(d):
+    d.polygon([(11, 4), (12, 4), (22, 16), (1, 16)], "#ecd49a"); d.polygon([(12, 4), (22, 16), (13, 16)], "#d0b06c")
+    for y, a, b in ((8, 8, 15), (11, 6, 17), (14, 3, 20)): d.line((a, y, b, y), "#b89250")
+    d.line([(6, 17), (9, 21), (14, 21), (17, 17)], RED, 1)
+
+def gear_helmet(d):
+    d.pieslice((3, 4, 20, 22), 180, 360, BLUE); d.rectangle((3, 12, 20, 14), "#2f62bd"); d.rectangle((15, 14, 22, 15), "#2f62bd")
+    d.arc((6, 6, 17, 18), 200, 270, "#a9c8ff", 1); d.line([(6, 15), (9, 20), (13, 20), (15, 15)], D)
+
+def gear_fullface(d):
+    d.ellipse((3, 2, 20, 20), RED); d.rectangle((5, 14, 20, 20), RED); d.polygon([(10, 8), (20, 8), (20, 13), (12, 13)], "#1d3a4c")
+    d.line((12, 9, 17, 9), "#8fd8ee"); d.rectangle((14, 16, 19, 17), "#8f2a22"); d.arc((5, 4, 16, 16), 190, 260, "#ff9a8c", 1)
+
+def strap(d, c):
+    d.rectangle((8, 1, 15, 22), c)
+
+def gear_digital(d):
+    strap(d, D); d.rectangle((5, 6, 18, 17), G); d.rectangle((7, 8, 16, 15), "#b9d39a")
+    for x in (8, 12): d.rectangle((x, 10, x + 1, 13), INK)
+    d.point((10, 11), INK); d.point((10, 13), INK); d.rectangle((14, 10, 15, 13), INK)
+
+def gear_sport(d):
+    strap(d, "#f08a3c"); d.ellipse((4, 4, 19, 19), "#2c2e36"); d.ellipse((6, 6, 17, 17), "#10161f")
+    d.line([(6, 12), (9, 12), (10, 9), (12, 15), (14, 12), (17, 12)], "#35e07c", 1)
+
+def gear_gold(d):
+    strap(d, "#c9962c")
+    for y in (2, 5, 18, 21): d.line((8, y, 15, y), "#8d6415")
+    d.ellipse((4, 4, 19, 19), GOLD); d.ellipse((6, 6, 17, 17), W); d.line([(12, 8), (12, 12), (15, 13)], INK, 1); d.point((8, 5), W)
+
+def handset(d, body, screen):
+    d.rectangle((6, 2, 17, 21), body); d.rectangle((7, 4, 16, 18), screen); d.rectangle((11, 19, 12, 20), L)
+
+def gear_smart(d):
+    handset(d, D, "#1d3a4c"); d.line([(8, 16), (8, 11), (15, 11), (15, 6)], RED, 2); d.line((11, 4, 11, 18), "#5fae6e")
+
+def gear_pro(d):
+    handset(d, L, "#1d3a4c"); d.line([(8, 16), (8, 13), (15, 13)], "#35e07c", 2)
+    d.polygon([(11, 4), (15, 5), (15, 9), (11, 12), (8, 9), (8, 5)], GOLD); d.polygon([(11, 6), (13, 7), (13, 9), (11, 10), (10, 9), (10, 7)], BLUE)
+
+def gear_rider(d):
+    handset(d, GREEN, "#123324"); d.rectangle((8, 6, 15, 9), W); d.point((9, 10), W); d.rectangle((8, 12, 15, 15), "#6fe3a0"); d.point((14, 16), "#6fe3a0")
+    d.arc((14, 0, 22, 8), 270, 360, GOLD, 1); d.arc((12, -2, 24, 10), 285, 345, GOLD, 1)
+
+def torso(d, c, sleeve):
+    d.polygon([(7, 3), (16, 3), (22, 8), (20, 13), (17, 11), (17, 21), (6, 21), (6, 11), (3, 13), (1, 8)], c)
+    d.line([(1, 8), (3, 13)], sleeve); d.line([(22, 8), (20, 13)], sleeve)
+
+def gear_poncho(d):
+    d.polygon([(8, 6), (15, 6), (22, 19), (1, 19)], "#5fb4e8"); d.polygon([(12, 6), (15, 6), (22, 19), (14, 19)], "#3f8fc4"); d.ellipse((7, 1, 16, 9), "#5fb4e8"); d.ellipse((9, 3, 14, 8), SKIN)
+    for x in (3, 20): d.line((x, 2, x, 5), "#8fd8ee")
+
+def gear_courier(d):
+    torso(d, GREEN, LEAF); d.line((11, 4, 11, 21), LEAF, 2); d.rectangle((7, 13, 16, 14), W); d.polygon([(9, 3), (14, 3), (12, 6), (11, 6)], INK)
+
+def gear_armour(d):
+    torso(d, "#2c2e36", RED); d.rectangle((3, 7, 6, 10), RED); d.rectangle((17, 7, 20, 10), RED); d.rectangle((8, 7, 15, 12), D); d.line((11, 4, 11, 20), L); d.rectangle((8, 15, 15, 18), D)
+
+def gear_suit(d):
+    torso(d, "#33405f", "#222b42"); d.polygon([(8, 3), (15, 3), (12, 13), (11, 13)], W); d.polygon([(11, 4), (12, 4), (13, 10), (11, 12), (10, 10)], RED); d.point((9, 16), GOLD); d.point((14, 16), GOLD)
 
 
 # ---- the company: offices, by id in company.gd
@@ -155,7 +209,8 @@ def outlined(im):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for draw in (hands, reflex, service, stamina, engine, tires, tank, susp, box, frame, phone, eyes,
+    for draw in (hands, reflex, strength, stamina, engine, tires, tank, susp, box, frame,
+                 gear_non_la, gear_helmet, gear_fullface, gear_digital, gear_sport, gear_gold, gear_smart, gear_pro, gear_rider, gear_poncho, gear_courier, gear_armour, gear_suit,
                  of_giangvo, of_longbien, of_phoco, of_caugiay, of_haiba, bike_song110, bike_dien, bike_trau150,
                  staff_rider_0, staff_rider_1, staff_rider_2, staff_dispatcher, staff_mechanic):
         im = Image.new("RGBA", (24, 24))

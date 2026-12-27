@@ -104,9 +104,9 @@ func phone(r: Rect2) -> void:
 	rbox(r, BODY, 11, RIM, 2)
 
 ## The green bar across the top of a full-screen app.
-func app_bar(title: String, sub := "") -> void:
+func app_bar(title: String, high := 19.0, sub := "") -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BODY)
-	draw_rect(Rect2(0, 0, size.x, 19), APP.darkened(0.25))
+	draw_rect(Rect2(0, 0, size.x, high), APP.darkened(0.25))
 	text(Vector2(8, 3), title, Color.WHITE)
 	if sub != "":
 		text(Vector2(16 + width(title), 3), sub, Color("bfeccf"))
@@ -147,11 +147,31 @@ func item(r: Rect2, icon: Texture2D, title: String, desc: String, level: int, le
 
 static var _gear := {}           ## the icons of the rider's own upgrades
 
-func upgrade(r: Rect2, id: String, cb: Callable) -> void:
+func skill_icon(id: String) -> Texture2D:
 	if not _gear.has(id):
 		_gear[id] = load("res://assets/icons/%s.png" % id)
+	return _gear[id]
+
+func gear_icon(id: String) -> Texture2D:
+	return skill_icon("gear_" + id)
+
+## One of Gear.ITEMS: to buy, or to put on and take off once it is yours.
+func wares(r: Rect2, id: String, cb: Callable) -> void:
+	var g: Dictionary = Gear.ITEMS[id]
+	var mine := GS.gear.has(id)
+	var on: bool = GS.worn[g.slot] == id
+	box(r, PANEL2 if r.has_point(mouse) else PANEL, LIME if on else LINE)
+	draw_texture(gear_icon(id), r.position + Vector2(4, floorf((r.size.y - 24) * 0.5)), Color.WHITE if mine or GS.money >= g.price else Color(0.75, 0.75, 0.8))
+	var by := r.position.y + floorf(r.size.y * 0.5) - 15
+	text(Vector2(r.position.x + 33, by), g.name, LIME if on else TEXT)
+	text(Vector2(r.position.x + 33, by + 14), fit(g.desc, r.size.x - 100), DIM)
+	var b := Rect2(r.end.x - 63, r.position.y + floorf((r.size.y - 20) * 0.5), 59, 20)
+	button(b, ("Take off" if on else "Wear") if mine and g.slot != "phone" else (("Put away" if on else "Use") if mine else GS.cash(g.price)), cb, mine or GS.money >= g.price, Color("56627a") if mine else GREEN)
+	labels[id] = b
+
+func upgrade(r: Rect2, id: String, cb: Callable) -> void:
 	var u: Dictionary = GS.UPGRADES[id]
-	item(r, _gear[id], u.name, u.next[GS.up[id]] if u.has("next") and GS.up[id] < u.cost.size() else u.desc, GS.up[id], u.cost.size(), GS.upgrade_cost(id), cb)
+	item(r, skill_icon(id), u.name, u.desc, GS.up[id], u.cost.size(), GS.upgrade_cost(id), cb)
 
 func fresh() -> void: ## call first in _draw
 	hot.clear()
@@ -237,10 +257,13 @@ func click_at(p: Vector2) -> bool:
 			return true
 	return false
 
-func icon_pkg(p: Vector2, col: Color) -> void:
-	draw_rect(Rect2(p, Vector2(9, 9)), col.darkened(0.45))
-	draw_rect(Rect2(p + Vector2(1, 1), Vector2(7, 7)), col)
-	draw_rect(Rect2(p + Vector2(4, 1), Vector2(1, 7)), col.darkened(0.35))
+func icon_pkg(p: Vector2, col: Color, wide := 9) -> void:
+	draw_rect(Rect2(p, Vector2(wide, wide)), col.darkened(0.45))
+	draw_rect(Rect2(p + Vector2(1, 1), Vector2(wide - 2, wide - 2)), col)
+	var tape := 1 if wide < 12 else 3
+	draw_rect(Rect2(p + Vector2((wide - tape) / 2, 1), Vector2(tape, wide - 2)), col.darkened(0.35))
+
+const CLOSED := Color("565b68")      ## the rim of one that is shut
 
 ## A warehouse, garage or petrol station: its icon on a pale tile with a coloured rim.
 func place_badge(p: Vector2, kind: String, col: Color) -> void:
@@ -253,7 +276,7 @@ func place_badge(p: Vector2, kind: String, col: Color) -> void:
 	if kind == "home": # white on its colour: green is where you live
 		Glyphs.put(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
 		return
-	draw_rect(Rect2(p - Vector2(5, 5), Vector2(11, 11)), Color("f6f0de"))
+	draw_rect(Rect2(p - Vector2(5, 5), Vector2(11, 11)), Color("f6f0de") if col != CLOSED else Color("8b8f9b"))
 	Glyphs.put(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
 
 ## A police shield on a dark plate with a bright rim; `hot` flashes it red. `p` is its middle.

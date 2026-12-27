@@ -1,20 +1,17 @@
 class_name HomesScreen extends PixelUI
 ## Where to live: rooms and houses to rent by the day or to buy. Opened at any of
 ## their doors; the others can be looked at, but you have to go there to take one.
-## At your own door it opens on what you can improve about yourself and your phone.
 
 signal closed
 signal sleep
 var at := ""                       ## whose door this is
 var pick := ""
 var note := ""
-var gear := false                  ## showing the upgrades instead of the places
 var map := MapView.new()
 
 func open(door: String) -> void:
 	at = door
 	pick = door
-	gear = door == GS.home
 	note = ""
 	map.zoom = 1.0
 	show()
@@ -34,18 +31,6 @@ func _done(ok: bool, what: String) -> void:
 		note = what
 	else:
 		Sfx.play("deny")
-
-func _show_gear(on: bool) -> void:
-	gear = on
-	note = ""
-	if on:
-		pick = GS.home
-
-func _upgrade(id: String) -> void:
-	var ok := GS.buy(id)
-	_done(ok, "%s is now level %d" % [GS.UPGRADES[id].name, GS.up[id]])
-	if ok:
-		GS.save_game()
 
 func _rent() -> void:
 	_done(GS.rent_home(pick), "You live here now")
@@ -71,29 +56,15 @@ func _sleep() -> void:
 func _draw() -> void:
 	fresh()
 	var own := at == GS.home
-	app_bar("Home" if own else "Homes", "You start every day at home" if not tall() else "")
-	text_right(Vector2(size.x - 10, 3), "You have " + GS.cash(GS.money), GOLD if GS.money >= 0 else RED)
+	app_bar("Home" if own else "Homes", 19.0, "You start every day at home" if not tall() else "")
+	text_right(Vector2(size.x - 10, 3), "You have " + GS.cash(GS.money), GOLD)
 	var y := 24.0
 	var up := tall()
 	var wide := 232.0 if not up else size.x - 16
-	if own:
-		var half := floorf((wide - 4) * 0.5)
-		var high := 18.0 if not up else 24.0
-		button(Rect2(8, y - 1, half, high), "You and phone", _show_gear.bind(true), true, APP if gear else Color("56627a"))
-		button(Rect2(12 + half, y - 1, half, high), "Places to live", _show_gear.bind(false), true, APP if not gear else Color("56627a"))
-		y += high + 2
-	if gear:
-		for id in GS.UPGRADES:
-			upgrade(Rect2(8, y, wide, 34), id, _upgrade.bind(id))
-			y += 36
-	else:
-		var step := 36.0 if up or not own else 34.0
-		for h in CityData.HOMES:
-			_row(Rect2(8, y, wide, step - 2), h)
-			y += step
-	if gear:
-		text(Vector2(10, y + (2 if not up else 0)), "These count on every bike." if not up else "These count whichever bike you ride.", DIM)
-	elif up:
+	for h in CityData.HOMES:
+		_row(Rect2(8, y, wide, 34), h)
+		y += 36
+	if up:
 		text(Vector2(10, y), "Rent is paid when you go to bed.", DIM)
 	else:
 		text(Vector2(10, y + 2), "Rent is paid when you go to bed.", DIM)

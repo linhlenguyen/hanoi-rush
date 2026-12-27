@@ -264,7 +264,7 @@ func _watch(dt: float) -> void:
 		var lat: float = player.loc.lat * signf(along)
 		doing.walk = inside and e.shut and v > 2.6 and player.loc.dist < e.half
 		doing.wrong = not e.shut and inside and absf(along) > 3.0 and lat < -0.9 and lat > -e.half - 0.2
-		if v > 2.6 and player.loc.dist > e.half + 0.45:
+		if v > 2.6 and player.loc.dist > e.half + 0.45 and player.loc.dist < e.half + RoadGraph.WALK[e.type] + 0.3: # further out is open ground, where anyone may ride
 			doing.pavement = true
 			for ei in graph.near(player.pos): # a corner of another road, or an alley mouth, is fine
 				var o := graph.edges[ei]
@@ -360,7 +360,7 @@ func _at_roadside(dt: float) -> void:
 	if stopped <= 0.0:
 		stopped = 0.0
 		player.frozen = game.busy()
-		GS.fine(fine_for(_fined), WHY[_fined.why] + (", and running from the police" if fine_for(_fined) > FINES[_fined.why] else ""), true)
+		GS.fine(fine_for(_fined), WHY[_fined.why] + (", and running from the police" if fine_for(_fined) > FINES[_fined.why] else ""))
 		GS.advance(6.0) # the paperwork
 		_go_home(_fined)
 		_fined = null
@@ -410,7 +410,7 @@ func _in_the_way() -> bool:
 	if player.vel.length() > 1.0 or player.down > 0.0 or player.loc.is_empty():
 		return false
 	var e := graph.edges[player.loc.edge]
-	if e.type == CityData.ALLEY or absf(player.loc.lat) > e.half - 2.0:
+	if e.type == CityData.ALLEY or absf(player.loc.lat) > e.half - 2.0 or player.loc.dist > e.half:
 		return false
 	var f := player.forward()
 	var fwd := f.dot(e.dir) > 0.0

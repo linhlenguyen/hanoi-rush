@@ -98,12 +98,20 @@ func _draw() -> void:
 		"wipe": _confirm(s)
 		_: _home(s)
 
+static var _version := ""
+
+## The number in version.txt, which goes up with every release.
+static func version() -> String:
+	if _version == "":
+		_version = FileAccess.get_file_as_string("res://version.txt").strip_edges()
+	return _version
+
 func _home(s: Rect2) -> void:
 	var top := Rect2(s.position, Vector2(s.size.x, 84 if mode == "pause" else 56))
 	if mode == "pause":
 		_card(top, "Resume", "[Esc]", GS.money, "resume")
 	elif _last >= 0:
-		_card(top, "Continue", "Career %d, day %d" % [_last + 1, int(_careers[_last].day)], int(_careers[_last].money), "continue")
+		_card(top, "Continue", "Career %d, day %d" % [_last + 1, int(_careers[_last].day)], maxi(0, int(_careers[_last].money)), "continue")
 	else:
 		_card(top, "New game", "Day 1", GS.START_MONEY, "careers")
 	var apps := []
@@ -127,6 +135,8 @@ func _home(s: Rect2) -> void:
 		_app(Vector2(s.position.x + (i % 3) * 71.0, top.end.y + 16 + (i / 3) * 74), apps[i])
 	if mode == "pause":
 		text_mid(Vector2(s.get_center().x, s.end.y - 16), "Radio: " + Sfx.radio.station_name() if Sfx.radio.station >= 0 else "Radio is off", DIM)
+	elif mode == "title":
+		text_mid(Vector2(s.get_center().x, s.end.y - 16), "Version " + version(), DIM)
 
 ## The big green tile: carry on where you were.
 func _card(r: Rect2, title: String, side: String, money: int, what: String) -> void:
@@ -136,7 +146,7 @@ func _card(r: Rect2, title: String, side: String, money: int, what: String) -> v
 	var x := r.position.x + 10
 	text(Vector2(x, r.position.y + 7), title, Color.WHITE)
 	text_right(Vector2(r.end.x - 10, r.position.y + 7), side, Color("d4f5e0"))
-	text(Vector2(x, r.position.y + 21), GS.cash(money), GOLD if money >= 0 else Color("ffc2b8"), 32)
+	text(Vector2(x, r.position.y + 21), GS.cash(money), GOLD, 32)
 	if mode != "pause":
 		return # how far the company is stays off the title screen
 	bar(Rect2(x, r.position.y + 53, r.size.x - 20, 6), float(GS.company.riders().size()) / Company.BIG if GS.company.registered else float(money) / Company.FEE, GOLD, APP.darkened(0.4))
@@ -169,8 +179,8 @@ func _pick_career(s: Rect2) -> void:
 			text(Vector2(x, r.position.y + 47), "Empty", DIM)
 			continue
 		text_right(Vector2(r.end.x - 9, r.position.y + 5), "Day %d" % int(d.day), Color("d4f5e0"))
-		var money := int(d.money)
-		text(Vector2(x, r.position.y + 18), GS.cash(money), GOLD if money >= 0 else Color("ffc2b8"), 32)
+		var money := maxi(0, int(d.money))
+		text(Vector2(x, r.position.y + 18), GS.cash(money), GOLD, 32)
 		var firm = d.get("company")
 		var owns: bool = firm is Dictionary and firm.get("registered", false)
 		text(Vector2(x, r.position.y + 52), fit(str(firm.name) if owns else "%d deliveries" % int(d.get("total", 0)), r.size.x - 96), Color("d4f5e0"))
@@ -234,7 +244,7 @@ func _settings(s: Rect2) -> void:
 const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"], ["F", "enter, buy"], ["Tab", "route planner"], ["Q E", "turn the camera"],
 	["C", "look back"], ["V", "next camera (3)"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
 
-const THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["slide", "slide round a bend"], ["horn", "horn"], ["map", "route planner"], ["camera", "next camera (3)"],
+const THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["horn", "horn"], ["map", "route planner"], ["camera", "next camera (3)"],
 	["Drag", "turn the camera"], ["Pinch", "zoom view or map"], ["Green", "button: enter, buy"], ["Phone", "tap the tab to fold"], ["pause", "pause, radio, sound"]]
 
 func _controls(s: Rect2) -> void:
@@ -252,17 +262,17 @@ func _controls(s: Rect2) -> void:
 	button(Rect2(s.position.x + 108, s.end.y - 22, 100, 22), "Back", back, true, Color("56627a"))
 
 const RIDE_KEYS := [["W S", "go, brake"], ["A D", "steer"], ["Space", "slide round a bend"], ["F", "enter, buy, pick up"], ["Tab", "map and route"], ["Q E", "turn the camera"], ["V", "next camera"], ["H", "horn"], ["Esc", "pause"]]
-const RIDE_THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["slide", "slide round a bend"], ["horn", "horn"], ["map", "map and route"], ["camera", "next camera"], ["pause", "pause"], ["Green", "button: enter, buy,"], ["", "pick up"]]
+const RIDE_THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["horn", "horn"], ["map", "map and route"], ["camera", "next camera"], ["pause", "pause"], ["Green", "button: enter, buy,"], ["", "pick up"]]
 
 ## What a new rider needs to know: [title, icons over it, what it says by keys, the same by touch where it differs].
 const GUIDE := [
 	["How to ride", [], []],
-	["Parcels", ["box", ">", "map", ">", "coin"], ["Ride to a warehouse, press F and load some parcels.", "Drag the stops into the order you want to ride them.", "Stop in the green ring to hand a parcel over. Late ones pay less."],
+	["Parcels", ["depot", ">", "box", ">", "coin"], ["Ride to a warehouse, press F and load some parcels.", "Drag the stops into the order you want to ride them.", "Stop in the green ring to hand a parcel over. Late ones pay less."],
 		["Ride to a warehouse, tap the green button and load some parcels.", "Drag the stops into the order you want to ride them.", "Stop in the green ring to hand a parcel over. Late ones pay less."]],
 	["Passengers", ["face", ">", "star", ">", "coin"], ["A face over the street is someone who wants a ride. Stop beside them and press F.", "Some ring your phone: G takes the job, X turns it down.", "Ride the way they like and they tip more."],
 		["A face over the street is someone who wants a ride. Stop beside them and tap the green button.", "Some ring your phone: tap Take or No.", "Ride the way they like and they tip more."]],
 	["Three bars", ["pump", "wrench", "bed"], ["F, fuel: fill up at a petrol station.", "B, bike: a garage repairs it.", "S, stamina: only sleep refills it. The red mark is the ride home. At zero you pass out.", "Food: fewer falls, better tips. Coffee: more speed."]],
-	["Get rich", ["police", ">", "wrench", ">", "office"], ["Police fine you for red lights, the wrong side and pavements. Trains never stop.", "Buy better bikes and parts at a garage, improve yourself at home.", "Save %s to start your own company, then hire %d riders to be the biggest in Hanoi."]],
+	["Get rich", ["police", ">", "wrench", ">", "office"], ["Police fine you for red lights, the wrong side and pavements. Trains never stop.", "Garages sell bikes and parts, gyms train you, gear shops sell hats, watches, phones and clothes.", "Save %s to start your own company, then hire %d riders to be the biggest in Hanoi."]],
 ]
 
 func _guide(s: Rect2) -> void:
@@ -372,7 +382,7 @@ func _summary(cx: float) -> void:
 			y += 15
 			text(Vector2(r.position.x + 20, y), part, RED)
 	var foot := r.end.y + 16
-	button(Rect2(cx - 204, size.y - 30, 110, 20) if not up else Rect2(cx - 176, foot, 130, 28), "Upgrades", _pick.bind("shop"), true, Color("f08a3c"))
+	button(Rect2(cx - 204, size.y - 30, 110, 20) if not up else Rect2(cx - 176, foot, 130, 28), "Garage", _pick.bind("shop"), true, Color("f08a3c"))
 	button(Rect2(cx - 88, size.y - 30, 160, 20) if not up else Rect2(cx - 40, foot, 216, 28), "Sleep in, start 18:00", _pick.bind("evening"), GS.wake < GS.EVENING, Color("8f6fd8"))
 	button(Rect2(cx + 78, size.y - 30, 126, 20) if not up else Rect2(cx - 176, foot + 34, 352, 34), "Day %d, %s" % [GS.day, GS.clock_text(GS.wake)], _pick.bind("next"))
 	var line := "After 21:00: pay +50% and empty roads"

@@ -8,6 +8,7 @@ var wid := ""                 ## warehouse id, or "" when opened on the road
 var map := MapView.new()
 var closeness := 3.8         ## how far in the map opens: where the wheel last left it
 var desk := CompanyScreen.new()     ## the Company tab
+var you := YouScreen.new()           ## the You tab
 var plan := []                ## GS.simulate result
 var hover = null              ## parcel under the mouse
 var spot = null               ## the one whose dot on the map is under the mouse
@@ -21,6 +22,8 @@ var _shown_spot = null
 var loaded := 0
 var drag := -1
 var _route_rects: Array = []
+var _route_card := Rect2()          ## where the passenger's details are
+var _shown := 0                      ## jobs in view in the cargo panel
 var _scroll := 0
 var _pan := false
 
@@ -31,42 +34,53 @@ func _ready() -> void:
 	desk.planner = self
 	add_child(desk)
 	desk.hide()
+	you.planner = self
+	add_child(you)
+	you.hide()
 
-## The two tabs, the title and your purse, on whichever of them is showing.
-func header(ui: PixelUI, tab: int, title := "", sub := "") -> void:
-	ui.app_bar("")
-	var x := 4.0
-	for i in 2:
-		var name: String = ["Route", "Company"][i]
-		var q := Rect2(x, 2, 12 + width(name), 17)
+## How tall the bar at the top is. An upright screen has the title on a line of its own.
+static func bar_height(ui: PixelUI) -> float:
+	return 54.0 if ui.tall() else 31.0
+
+## The three tabs, the title in the middle and your purse, on whichever of them is showing.
+func header(ui: PixelUI, tab: int, title: String) -> void:
+	ui.app_bar("", bar_height(ui))
+	var up := ui.tall()
+	var x := 5.0
+	for i in 3:
+		var name: String = ["Route", "Company", "You"][i]
+		var q := Rect2(x, 31 if up else 5, 14 + width(name), bar_height(ui) - (31 if up else 5))
 		var over := ui.hit(q, show_tab.bind(i))
 		ui.labels[name] = q
 		ui.rbox(q, PANEL if i == tab else APP.darkened(0.3 if over else 0.5), 4, Color.TRANSPARENT, 1, 1)
-		ui.text(q.position + Vector2(6, 1), name, GOLD if i == tab else Color("bfeccf"))
+		ui.text(q.position + Vector2(7, floorf(q.size.y * 0.5) - 7), name, GOLD if i == tab else Color("bfeccf"))
 		x += q.size.x + 3
+	var y := 36.0 if up else 9.0
 	var purse := GS.cash(GS.money)
 	var when := "Day %d  %s" % [GS.day, GS.clock_text(GS.minute)]
-	ui.text_right(Vector2(size.x - 8, 3), purse, GOLD if GS.money >= 0 else RED)
-	Glyphs.put(ui, "coin", Vector2(size.x - 21 - width(purse), 6))
-	ui.text_right(Vector2(size.x - 30 - width(purse), 3), when, TEXT)
+	ui.text_right(Vector2(size.x - 8, y), purse, GOLD)
+	Glyphs.put(ui, "coin", Vector2(size.x - 21 - width(purse), y + 3))
+	ui.text_right(Vector2(size.x - 30 - width(purse), y), when, TEXT)
 	var end := size.x - 47 - width(purse) - width(when)
-	Glyphs.put(ui, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(end, 4))
-	x += 6
-	if x + width(title) > end - 4: # an upright screen has no room for it
-		return
-	ui.text(Vector2(x, 3), title, Color.WHITE)
-	if sub != "" and end - x - 18 - width(title) > 50:
-		ui.text(Vector2(x + 10 + width(title), 3), fit(sub, end - x - 18 - width(title)), Color("bfeccf"))
+	Glyphs.put(ui, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(end, y + 1))
+	var middle := floorf(size.x * 0.5)
+	var room := size.x - 12.0 if up else (minf(middle - x, end - middle) - 6.0) * 2.0
+	var big := width(title, 32) <= room
+	ui.text_mid(Vector2(middle, 0 if big else (8 if up else 9)), title if big else fit(title, room), Color.WHITE, 32 if big else 16)
 
 func show_tab(i: int) -> void:
+	desk.hide()
+	you.hide()
 	if i == 1:
 		desk.open()
+	elif i == 2:
+		you.open()
 	else:
-		desk.hide()
 		replan()
 
 func open(id: String) -> void:
 	desk.hide()
+	you.hide()
 	wid = id
 	loaded = 0
 	_scroll = 0
@@ -92,25 +106,30 @@ func open(id: String) -> void:
 	map.focus += (box.get_center() - map.focus).clamp(-most, most)
 	map.layout(map.rect)
 
-## Beside the map, or upright: below it, side by side.
+## Beside the map, or upright: below it, side by side and equally wide.
 func _left_rect() -> Rect2:
+	var top := bar_height(self) + 3.0
 	if tall():
-		return Rect2(6, size.y - _panels(), floorf((size.x - 16) * 0.55), _panels() - 6)
-	return Rect2(6, 22, LEFT, size.y - 28)
+		return Rect2(6, size.y - _panels(), floorf((size.x - 16) * 0.5), _panels() - 6)
+	return Rect2(6, top, LEFT, size.y - top - 6)
 
 func _right_rect() -> Rect2:
 	if tall():
-		var x := _left_rect().end.x + 4
-		return Rect2(x, size.y - _panels(), size.x - 6 - x, _panels() - 6)
-	return Rect2(size.x - RIGHT - 6, 22, RIGHT, size.y - 28)
+		var l := _left_rect()
+		return Rect2(size.x - 6 - l.size.x, l.position.y, l.size.x, l.size.y)
+	var top := bar_height(self) + 3.0
+	return Rect2(size.x - RIGHT - 6, top, RIGHT, size.y - top - 6)
 
+## Upright, the panels grow with the number of jobs, as long as the map keeps its half.
 func _panels() -> float:
-	return floorf(clampf(size.y * 0.45, 280.0, 360.0))
+	return floorf(clampf(_jobs().size() * ROW + 42.0, minf(280.0, size.y * 0.5), size.y * 0.52))
 
 func _map_rect() -> Rect2:
+	var top := bar_height(self) + 3.0
+	var foot := 43.0 + _notes.size() * 14.0
 	if tall():
-		return Rect2(6, 22, size.x - 12, size.y - _panels() - 65 - _notes.size() * 14.0)
-	return Rect2(LEFT + 12, 22, size.x - LEFT - RIGHT - 24, size.y - 65 - _notes.size() * 14.0)
+		return Rect2(6, top, size.x - 12, size.y - _panels() - top - foot)
+	return Rect2(LEFT + 12, top, size.x - LEFT - RIGHT - 24, size.y - top - foot)
 
 func replan() -> void:
 	plan = GS.simulate(game.player_loc(), GS.route)
@@ -277,39 +296,37 @@ func _draw() -> void:
 		hover = null
 		caller = null
 	who = caller if caller != null and not asking else chosen
-	var here := GS.poi(wid) if wid != "" else {}
-	var title: String = here.name if wid != "" else "Route planner"
-	header(self, 0, title, here.data.blurb if wid != "" else "")
-	var left := _left_rect()
-	_draw_left(left)
+	var title: String = GS.poi(wid).name if wid != "" else "Route planner"
+	header(self, 0, title)
+	_draw_left(_left_rect())
 	_draw_map(_map_rect())
 	_draw_route(_right_rect())
-	var tall := _details_tall() # last, once it is known what is being pointed at
-	_draw_details(Rect2(left.position.x + 3, left.end.y - tall - 3, left.size.x - 6, tall))
 
-## The foot of the left panel tells about the job being looked at, so that nothing lies over the map.
-func _details_tall() -> float:
-	return 122.0 if who != null else 48.0
+const ROW := 34.0                  ## a job in the list, and the least it is squeezed to
+const ROW_LEAST := 17.0
 
-func _draw_details(r: Rect2) -> void:
-	if who != null:
-		_job_card(r, who)
-		return
-	box(r, INK)
-	var at := r.position + Vector2(6, 2)
-	var wide := r.size.x - 12
-	if hover == null:
-		text(at, "Point at a parcel, or at a", DIM)
-		text(at + Vector2(0, 14), "face on the map, for details." if not tall() else "face on the map.", DIM)
-		return
-	var fee := GS.cash(hover.fee)
-	text(at, fit(hover.name, wide - width(fee) - 8), TEXT)
-	text_right(Vector2(r.end.x - 6, at.y), fee, GOLD)
-	text(at + Vector2(0, 14), fit(hover.label, wide), Color("8fc7ee"))
-	var due := "due " + GS.clock_text(hover.due)
-	text_right(Vector2(r.end.x - 6, at.y + 28), due, DIM)
-	var act := _dot_click(spot) if spot != null else [GS.KINDS[hover.kind].get("rule", ""), true]
-	text(at + Vector2(0, 28), fit(act[0], wide - width(due) - 8), (LIME if act[1] else RED) if spot != null else GOLD)
+## What the cargo panel lists: [parcel, whether it is on the bike].
+func _jobs() -> Array:
+	var rows := []
+	if wid != "":
+		for p in GS.offers[wid]:
+			rows.append([p, false])
+		rows.sort_custom(func(a, b): return a[0].due < b[0].due)
+	for p in GS.cargo:
+		rows.append([p, true])
+	return rows
+
+## Writes over as many lines as it takes.
+func _lines(p: Vector2, s: String, wide: float, col: Color) -> void:
+	var line := ""
+	for w in s.split(" "):
+		if line != "" and width(line + " " + w) > wide:
+			text(p, line, col)
+			p.y += 14
+			line = w
+		else:
+			line = w if line == "" else line + " " + w
+	text(p, line, col)
 
 func _draw_left(r: Rect2) -> void:
 	box(r)
@@ -327,17 +344,11 @@ func _draw_left(r: Rect2) -> void:
 		draw_rect(Rect2(r.position + Vector2(6 + i * cell, 19), Vector2(cell - 1, 7)), INK)
 		i += 1
 	var y := r.position.y + 31
-	var rows := []
-	if wid != "":
-		for p in GS.offers[wid]:
-			rows.append([p, false])
-		rows.sort_custom(func(a, b): return a[0].due < b[0].due)
-		for p in GS.cargo:
-			rows.append([p, true])
-	else:
-		for p in GS.cargo:
-			rows.append([p, true])
-	var fit_rows := int((r.end.y - y - 5 - _details_tall()) / 34.0)
+	var rows := _jobs()
+	var room := r.end.y - y - 3
+	var rh := clampf(floorf(room / maxi(1, rows.size())), ROW_LEAST, ROW) # all of them, on one line each if need be
+	var fit_rows := int(room / rh)
+	_shown = mini(rows.size(), fit_rows)
 	if spot != null and spot != _shown_spot: # bring its row into view
 		var at := rows.find_custom(func(q): return is_same(q[0], spot))
 		if at >= 0:
@@ -345,14 +356,10 @@ func _draw_left(r: Rect2) -> void:
 	_shown_spot = spot
 	_scroll = clampi(_scroll, 0, maxi(0, rows.size() - fit_rows))
 	if rows.is_empty():
-		text(Vector2(r.position.x + 6, y + 4), "Nothing on board.", DIM)
-		text(Vector2(r.position.x + 6, y + 20), "Ride to a", DIM)
-		place_badge(Vector2(r.position.x + 6 + width("Ride to a") + 13, y + 27), "warehouse", MapView.POI_COL.warehouse)
-		text(Vector2(r.position.x + 32 + width("Ride to a"), y + 20), "on the map", DIM)
-		text(Vector2(r.position.x + 6, y + 34), "to pick up parcels.", DIM)
+		_lines(Vector2(r.position.x + 6, y + 4), "Warehouses open again at 06:00. Pick up passengers on the street" if GS.minute >= GS.LAST else "Pick up parcels at the warehouse or passengers on the street", r.size.x - 12, DIM)
 	for n in range(_scroll, mini(rows.size(), _scroll + fit_rows)):
-		_row(Rect2(r.position.x + 3, y, r.size.x - 6, 32), rows[n][0], rows[n][1])
-		y += 34
+		_row(Rect2(r.position.x + 3, y, r.size.x - 6, rh - (2 if rh > 20 else 1)), rows[n][0], rows[n][1])
+		y += rh
 	if rows.size() > fit_rows:
 		text_right(Vector2(r.end.x - 60, r.position.y + 3), ("wheel %d-%d/%d" if not tall() else "%d-%d/%d") % [_scroll + 1, mini(rows.size(), _scroll + fit_rows), rows.size()], DIM)
 
@@ -367,19 +374,34 @@ func _row(r: Rect2, p: Dictionary, on_bike: bool) -> void:
 	box(r, bg.lightened(0.08) if over else bg, GREEN if on_bike else LINE)
 	if is_same(p, spot):
 		draw_rect(r.grow(-1), GOLD, false, 2.0)
-	icon_pkg(r.position + Vector2(4, 4), Color(k.col))
-	text(r.position + Vector2(17, 1), fit(p.name, r.size.x - 124 if tall() and k.tag == "" else 78), TEXT if ok else DIM)
-	text(r.position + Vector2(97, 1), k.tag, Color(k.col))
-	text_right(Vector2(r.end.x - 4, r.position.y + 1), GS.cash(p.fee), GOLD if ok else DIM)
-	draw_rect(Rect2(r.position + Vector2(4, 19), Vector2(9, 9)), CityData.DISTRICT_COLORS[p.district])
-	text(r.position + Vector2(17, 15), fit(p.label, minf(112, r.size.x - 74)), DIM)
-	if p.slots > 0: # passengers take the seat, not the box
-		text_right(Vector2(r.end.x - 40, r.position.y + 15), "x%d" % p.slots, TEXT if ok else RED)
-	text_right(Vector2(r.end.x - 4, r.position.y + 15), GS.clock_text(p.due), GOLD if p.due - GS.minute < p.direct * 1.6 + 15.0 else TEXT)
 	if mine:
 		hit(r, give_back.bind(p))
 	elif not on_bike:
 		hit(r, take.bind(p))
+	var fee := GS.cash(p.fee)
+	var due := GS.clock_text(p.due)
+	var due_col := GOLD if p.due - GS.minute < p.direct * 1.6 + 15.0 else TEXT
+	if r.size.y < 28.0: # one line: where to, what it pays and by when
+		var at := r.position + Vector2(0, floorf(r.size.y * 0.5) - 8)
+		icon_pkg(at + Vector2(3, 4), Color(k.col))
+		text_right(Vector2(r.end.x - 4, at.y), due, due_col)
+		var x := r.end.x - 10 - width(due)
+		text_right(Vector2(x, at.y), fee, GOLD if ok else DIM)
+		x -= width(fee) + 6
+		if p.slots > 1:
+			text_right(Vector2(x, at.y), "x%d" % p.slots, TEXT if ok else RED)
+			x -= width("x%d" % p.slots) + 5
+		text(at + Vector2(15, 0), fit(p.label, x - at.x - 15), TEXT if ok else DIM)
+		return
+	icon_pkg(r.position + Vector2(4, 4), Color(k.col))
+	text(r.position + Vector2(17, 1), fit(p.name, r.size.x - 34 - width(fee) if k.tag == "" else 78), TEXT if ok else DIM)
+	text(r.position + Vector2(97, 1), fit(k.tag, r.size.x - 102 - width(fee)) if k.tag != "" else "", Color(k.col))
+	text_right(Vector2(r.end.x - 4, r.position.y + 1), fee, GOLD if ok else DIM)
+	draw_rect(Rect2(r.position + Vector2(4, 19), Vector2(9, 9)), CityData.DISTRICT_COLORS[p.district])
+	text(r.position + Vector2(17, 15), fit(p.label, minf(112, r.size.x - 74)), DIM)
+	if p.slots > 0: # passengers take the seat, not the box
+		text_right(Vector2(r.end.x - 40, r.position.y + 15), "x%d" % p.slots, TEXT if ok else RED)
+	text_right(Vector2(r.end.x - 4, r.position.y + 15), due, due_col)
 
 func _draw_map(r: Rect2) -> void:
 	box(r, INK)
@@ -393,8 +415,8 @@ func _draw_map(r: Rect2) -> void:
 			if not map.shows(p.stop):
 				continue
 			var c := map.to_map(p.stop).floor()
-			draw_circle(c, 6.0, INK)
-			draw_circle(c, 4.5, Color(GS.KINDS[p.kind].col))
+			draw_rect(Rect2(c - Vector2(7, 7), Vector2(15, 15)), INK)
+			icon_pkg(c - Vector2(6, 6), Color(GS.KINDS[p.kind].col), 13)
 	if chosen != null:
 		hit(r, _choose.bind(null))
 	if who != null:
@@ -431,7 +453,7 @@ func _draw_map(r: Rect2) -> void:
 	elif who == null:
 		for p in GS.city.pois:
 			if MapView.listed(p) and Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
-				var tip: String = ("Home: " if p.id == GS.home else "To let: " if p.kind == "home" else "") + p.name + (", %s a day" % GS.cash(p.data.rent) if p.kind == "home" and p.data.rent > 0 and not GS.homes.has(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
+				var tip: String = ("Home: " if p.id == GS.home else {"home": "To let: ", "gym": "Training: ", "gear": "Gear: "}.get(p.kind, "")) + p.name + (", %s a day" % GS.cash(p.data.rent) if p.kind == "home" and p.data.rent > 0 and not GS.homes.has(p.id) else "") + (", closed until 06:00" if p.kind == "warehouse" and not GS.depot_open(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
 				tip = fit(Touch.words(tip), r.size.x - 14)
 				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
 				text(r.position + Vector2(6, 3), tip, TEXT)
@@ -476,12 +498,12 @@ func _draw_trip(w: Fares.Waiting) -> void:
 	if _trip.is_empty() or _trip[0] != w:
 		var g := GS.graph
 		var there := g.explore(game.player_loc(), GS.minute, GS.pace(), GS.live_traffic())
-		var ride := g.explore({"edge": w.spot.edge, "s": w.spot.s}, GS.minute, GS.pace(), GS.live_traffic())
-		_trip = [w, g.path_to(there, w.spot), g.path_to(ride, w.to)]
+		_trip = [w, g.path_to(there, w.spot), game.fares.way(w)]
 	map.path(self, _trip[2].points, INK, 5.0)
 	map.path(self, _trip[2].points, RIDE_COL, 3.0)
-	for i in 2:
-		var p: Vector2 = [w.spot.stop, w.to.stop][i]
+	var spots: Array = [w.spot] + game.fares.stops(w)
+	for i in spots.size():
+		var p: Vector2 = spots[i].stop
 		if map.shows(p):
 			var c := map.to_map(p).floor()
 			if i == 0:
@@ -494,25 +516,37 @@ func _draw_trip(w: Fares.Waiting) -> void:
 
 const RIDE_COL := Color("56c8ff")
 
-## Everything about a passenger job; the buttons are by their face, see _ask.
+func _card_tall() -> float:
+	return 98.0 + (14.0 if who.trip != "" else 0.0) + (14.0 if width(_ends(who)) > _right_rect().size.x - 20.0 else 0.0)
+
+func _ends(w: Fares.Waiting) -> String:
+	return ", ".join(game.fares.stops(w).map(func(a): return a.label))
+
+## Everything about a passenger job, in the route panel; the buttons are by their face, see _ask.
 func _job_card(q: Rect2, w: Fares.Waiting) -> void:
 	var mine: bool = game.fares.is_booked(w)
-	var s := q.size
 	var at := q.position
 	hit(q, func(): pass)
-	box(q, PANEL, RIDE_COL)
-	Glyphs.put(self, "face", at + Vector2(7, 6), 2)
-	text(at + Vector2(31, 3), "%s (%s)" % [w.name, Fares.TEMPERS[w.temper].tag], TEXT)
-	text_right(Vector2(q.end.x - 7, at.y + 3), GS.cash(w.fee), GOLD)
-	text(at + Vector2(31, 17), "waits until " + GS.clock_text(w.until), DIM)
-	var ways := [["From", w.spot, _trip[1]], ["To", w.to, _trip[2]]]
+	box(q, PANEL2, RIDE_COL)
+	Glyphs.put(self, "face", at + Vector2(6, 7), 2)
+	text(at + Vector2(29, 3), fit("%s (%s)" % [w.name, Fares.TEMPERS[w.temper].tag], q.size.x - 34), TEXT)
+	text(at + Vector2(29, 17), "taken" if mine else "until " + GS.clock_text(w.until), LIME if mine else DIM)
+	text_right(Vector2(q.end.x - 6, at.y + 17), GS.cash(w.fee), GOLD)
+	var y := at.y + 35
+	if w.trip != "":
+		Glyphs.put(self, Fares.TRIPS[w.trip].icon, Vector2(at.x + 10, y + 1))
+		text(Vector2(at.x + 29, y - 3), Fares.TRIPS[w.trip].name, GOLD)
+		y += 14
+	var ways := [["From", w.spot.label, _trip[1]], ["To", _ends(w), _trip[2]]]
 	for i in 2:
-		var y := at.y + 36 + i * 29
-		text(Vector2(at.x + 7, y), ways[i][0], GOLD if i == 0 else RIDE_COL)
-		text(Vector2(at.x + 38, y), fit(ways[i][1].label, s.x - 44), TEXT)
-		text(Vector2(at.x + 38, y + 13), "%s %s, %d min" % ["%.1f km" % (ways[i][2].dist / 1000.0) if ways[i][2].dist >= 100.0 else "%d m" % (ceili(ways[i][2].dist / 10.0) * 10), "away" if i == 0 else "ride", maxi(1, ceili(ways[i][2].time * GS.MIN_PER_SEC))], DIM)
-	if not asking:
-		text_mid(Vector2(q.get_center().x, q.end.y - 21), "Taken. Click face to change" if mine else "Click the face to take it", LIME if mine else DIM)
+		var l: Dictionary = ways[i][2]
+		text(Vector2(at.x + 6, y), ways[i][0], GOLD if i == 0 else RIDE_COL)
+		text_right(Vector2(q.end.x - 6, y), "%s, %d min" % ["%.1f km" % (l.dist / 1000.0) if l.dist >= 100.0 else "%d m" % (ceili(l.dist / 10.0) * 10), maxi(1, ceili(l.time * GS.MIN_PER_SEC))], DIM)
+		if i == 0:
+			text(Vector2(at.x + 6, y + 13), fit(ways[i][1], q.size.x - 12), TEXT)
+		else: # a tour has several stops
+			_lines(Vector2(at.x + 6, y + 13), ways[i][1], q.size.x - 12, TEXT)
+		y += 30
 
 ## Weather and events, in a panel of their own below the map: [text, colour].
 var _notes: Array = []
@@ -558,10 +592,13 @@ func _draw_route(r: Rect2) -> void:
 	box(r)
 	_route_rects.clear()
 	text(r.position + Vector2(6, 3), "Route", TEXT)
-	text_right(Vector2(r.end.x - 6, r.position.y + 3), "drag to sort", DIM)
 	var y := r.position.y + 19
 	var n := GS.route.size()
 	var bottom := r.end.y - 56
+	if who != null:
+		bottom -= _card_tall() + 2
+		_route_card = Rect2(r.position.x + 3, bottom + 2, r.size.x - 6, _card_tall())
+		_job_card(_route_card, who)
 	var rh := 28.0
 	if n * rh > bottom - y: # squeeze long routes to one line per stop
 		rh = maxf(13.0, floorf((bottom - y) / n))
@@ -609,10 +646,6 @@ func _draw_route(r: Rect2) -> void:
 		y += rh
 	if drag >= 0:
 		draw_rect(Rect2(r.position.x + 3, mouse.y, r.size.x - 6, 1), GOLD)
-	if n == 0:
-		text(r.position + Vector2(8, 24), "Click parcels to load", DIM)
-		text(r.position + Vector2(8, 38), "them, or a shop icon", DIM)
-		text(r.position + Vector2(8, 52), "on the map for a stop.", DIM)
 	var dist := 0.0
 	for p in plan:
 		dist += p.dist

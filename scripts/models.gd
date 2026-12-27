@@ -221,7 +221,7 @@ static func get_mesh(id: String) -> ArrayMesh:
 					"pillion": _pillion(k, SHIRTS[n])
 					"stranded": _stranded(k, MATES[n])
 					"mate": _mate(k, MATES[n], Color("2d3f66"))
-					"racer": _racer(k, [Color("e8e13a"), Color("e23b6e"), Color("35c6e8")][n])
+					"racer": _racer(k, RACERS[n])
 		_cache[id] = k.build()
 	return _cache[id]
 
@@ -1130,6 +1130,8 @@ static func _mate(k: MeshKit, col: Color, paint: Color) -> void:
 	_rider(k, col, MeshKit.PLAIN, col, MeshKit.PLAIN)
 	k.box(Vector3(0, 1.12, 0.78), Vector3(0.52, 0.5, 0.5), col)
 	k.box(Vector3(0, 1.12, 1.04), Vector3(0.3, 0.16, 0.02), Color("f6f3ea"), Vector2(0, 0.6))
+
+const RACERS := [Color("e8e13a"), Color("e23b6e"), Color("35c6e8"), Color("7be04a"), Color("ff8a2b"), Color("b06cf0")]
 
 static func _racer(k: MeshKit, col: Color) -> void:
 	_scooter(k, col, MeshKit.PLAIN)

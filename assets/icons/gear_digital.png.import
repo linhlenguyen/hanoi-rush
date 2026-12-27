@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bqqsosextsi5k"
-path="res://.godot/imported/eyes.png-7d382580cc9bd7b06d129ec96452edef.ctex"
+uid="uid://chcgvskjsfif4"
+path="res://.godot/imported/gear_digital.png-5577a511e75dc54304f05a9aede31b72.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/eyes.png"
-dest_files=["res://.godot/imported/eyes.png-7d382580cc9bd7b06d129ec96452edef.ctex"]
+source_file="res://assets/icons/gear_digital.png"
+dest_files=["res://.godot/imported/gear_digital.png-5577a511e75dc54304f05a9aede31b72.ctex"]
 
 [params]
 

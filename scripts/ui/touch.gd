@@ -19,7 +19,7 @@ static func phone() -> bool:
 static func on() -> bool:
 	return mode == 1 or mode == 0 and (seen or phone())
 
-const SWAPS := [["Point at a parcel, or at a", "Tap a parcel, or a"], ["Tab: plan a route", "Map: plan a route"], ["R: turn it on", "Turn it on: pause"],
+const SWAPS := [["Tab: plan a route", "Map: plan a route"], ["R: turn it on", "Turn it on: pause"],
 	["Press F at the door to sleep.", "Tap the button at the door."], ["Stop and press F to let them help.", "Stop, then tap the button."],
 	["Wheel: ", "Drag: "], ["wheel ", "drag "], ["Click", "Tap"], ["click", "tap"]]
 static var _keys: RegEx = null

@@ -6,6 +6,7 @@ signal nudged(who: Object, force: float, mine: bool)   ## a light knock; mine: t
 signal bumped(who: Traffic.Agent, force: float)   ## rode into someone
 
 const RADIUS := 0.5
+const NEAR_ROAD := 34.0           ## metres from a street that can always be ridden, see also CityData.open_land
 const WALK_SPEED := 3.2            ## m/s pushing the bike with an empty tank
 var solid: CollisionGrid
 var traffic: Traffic
@@ -193,7 +194,7 @@ func step(dt: float) -> void:
 		vel = vel.move_toward(Vector2.ZERO, 14.0 * dt)
 		if down <= 0.0:
 			grace = 1.6
-	var wet := GS.weather.wet(GS.minute)
+	var wet := GS.weather.wet(GS.minute) * (1.0 - GS.boon("dry"))
 	water = Weather.depth(Weather.bowl(pos), GS.weather.water(GS.minute)) if deck < 0 else 0.0
 	wet = maxf(wet, minf(1.0, water * 8.0))
 	var tires := GS.stat("grip")
@@ -225,7 +226,7 @@ func step(dt: float) -> void:
 		pushing = false
 	elif not pushing and v < WALK_SPEED + 0.8: # let it roll to a walk before getting off
 		pushing = true
-		GS.toast.emit("Battery flat! Push it to a petrol station" if GS.electric() else "Out of fuel! Push it to a petrol station", GS.BAD)
+		GS.toast.emit("Battery flat" if GS.electric() else "Out of fuel", GS.BAD)
 	var bad := _ailing(dt, v)
 	var sleepy := GS.tired()
 	if sleepy > 0.0: # nodding off, and drifting with it
@@ -313,10 +314,16 @@ func step(dt: float) -> void:
 			vel = Vector2.ZERO
 	_wade(dt, v)
 	loc = _locate()
-	if loc.dist > 34.0: # keep riders inside the mapped city
-		pos = before
-		vel = -vel * 0.3
-		loc = graph.locate(pos)
+	if deck < 0 and not _ground_at(pos, loc.dist): # the water, or the edge of the map: slide along it
+		if _ground_at(before, graph.locate(before).dist):
+			var to := before
+			for q: Vector2 in [Vector2(pos.x, before.y), Vector2(before.x, pos.y)]:
+				if _ground_at(q, graph.locate(q).dist):
+					to = q
+					break
+			vel = Vector2(vel.x if to.x != before.x else 0.0, vel.y if to.y != before.y else 0.0)
+			pos = to
+			loc = graph.locate(pos)
 	var moved := pos.distance_to(before)
 	odometer += moved
 	GS.burn(moved)
@@ -325,6 +332,10 @@ func step(dt: float) -> void:
 	_lean = lerpf(_lean, clampf(_steer * v * 0.055, -0.62, 0.62) * smoothstep(1.0, 4.0, absf(v)), 1.0 - exp(-9.0 * dt))
 	_spin += v * dt / 0.3
 	_sync(dt)
+
+## Whether there is ground to ride on at p, so many metres from the nearest street.
+static func _ground_at(p: Vector2, away: float) -> bool:
+	return not CityData.in_river(p) if away <= NEAR_ROAD else CityData.open_land(p)
 
 const WIND := 15.0                 ## how hard a full gale shoves the bike sideways
 
@@ -469,7 +480,7 @@ func _impact(n: Vector2, closing: float, weight: float) -> void:
 		crashed.emit(force * 0.4)
 
 func _crash(force: float) -> void:
-	down = 1.7 - 0.35 * GS.up.reflex
+	down = maxf(0.45, 1.7 - 0.35 * GS.up.reflex - GS.boon("up"))
 	vel *= 0.45
 	GS.fall(force)
 	Sfx.play("crash")

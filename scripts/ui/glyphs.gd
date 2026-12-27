@@ -7,7 +7,6 @@ const PAL := {"K": "23262e", "W": "f6f3ea", "w": "c3cad4", "g": "8a8f9c", "R": "
 
 const ART := {
 	# the buttons for thumbs
-	"slide": ["......W....", "......WW...", "...WWWWWW..", "..WWWWWWWW.", ".WWWWWWWW..", ".WWW..WW...", ".WWW..W....", "...........", ".YY.YY.....", "YY.YY......", "Y..Y......."],
 	"horn": [".......YY..", "......YYY.W", ".RR..YYYY..", "RRRRyYYYY..", "RRRRyYYYYWW", "RRRRyYYYY..", ".RR..YYYY..", "......YYY.W", ".......YY.."],
 	"camera": [".WW..WW....", "WggWWggW...", "WggWWggW...", ".WW..WW...W", "WWWWWWWW.WW", "WRWWWWWWWWW", "WWWWWWWWWWW", "WWWWWWWW.WW", "wwwwwwww..w"],
 	"map": ["WWW.....WWW", "WGGWWWRRRGW", "WGGwGWRWRGW", "WGYwGWRRRGW", "WGYwGWGRGGW", "WGGYYYYRGGW", "WGGwGGGwGGW", "WWWwGGGwWWW", "...WWWWW..."],
@@ -34,6 +33,10 @@ const ART := {
 	"patch": ["......OO.", ".....OO..", ".....OO.O", ".....OOOO", "....OOOO.", "...OOO...", "..OOO....", "OOOO.....", ".OO......"],
 	"scissors": ["g.......g", ".g.....g.", "..g...g..", "...g.g...", "....g....", "..RR.RR..", ".R..R..R.", ".R..R..R.", "..RR.RR.."],
 	"cross": ["...GGG...", "...GGG...", "...GGG...", "GGGGGGGGG", "GGGGGGGGG", "GGGGGGGGG", "...GGG...", "...GGG...", "...GGG..."],
+	# kinds of rides
+	"plane": ["....W....", "....W....", "...WWW...", "..WWWWW..", "BBBBBBBBB", "B..WWW..B", "...WWW...", "..RRRRR..", "....R...."],
+	"village": ["....Y....", "...YYY...", "..YYYYY..", ".YYYYYYY.", "yyyyyyyyy", "..n...n..", "G.n.N.n.G", "GGnNNNnGG", "ddddddddd"],
+	"photo": [".........", "...gggg..", ".WWWWWWW.", "WWWKKKWRW", "WWKCCKKWW", "WWKCBCKWW", "WWKKCKKWW", ".WWKKKWW.", "........."],
 	"leaf": [".....GGG.", "...GGGGG.", "..GGGdGG.", ".GGGdGGG.", ".GGdGGG..", ".GdGGG...", ".dGG.....", "d........", "........."],
 	"tooth": [".ww...ww.", "wwwwwwwww", "wwwwwwwww", "wwwwwwwww", ".wwwwwww.", ".www.www.", ".ww...ww.", ".ww...ww.", "..w...w.."],
 	"bed": [".........", "N........", "Nww......", "NwwBBBBBN", "NBBBBBBBN", "NBBBBBBBN", "NNNNNNNNN", "N.......N", "........."],
@@ -52,6 +55,7 @@ const ART := {
 	"vase": ["..BBBBB..", "...www...", "..wBwBw..", ".wBwBwBw.", ".BwBwBwB.", ".wBwBwBw.", "..wwwww..", "...www...", "..BBBBB.."],
 	"picture": ["yyyyyyyyy", "yCCCCCYCy", "yCCCCCCCy", "yCCGCCCCy", "yCGGGCGCy", "yGGGGGGGy", "yyyyyyyyy", ".........", "........."],
 	"box": ["nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "NNNNyNNNN", "nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "nnnnYnnnn", "NNNNyNNNN"],
+	"depot": ["....b....", "..bbbbb..", "bbbbbbbbb", "g.......g", "g.nnYnn.g", "g.nnYnn.g", "g.NNyNN.g", "g.nnYnn.g", "g.nnYnn.g"], # a parcel under a roof
 	"jerry": ["..KKK..R.", "..K.K.RR.", ".RRRRRR..", "RRRRRRRR.", "RYRRRYRR.", "RRYRYRRR.", "RRRYRRRR.", "RRYRYRRR.", "RRRRRRRR."],
 	"typhoon": ["....wwwww....", "..wwwwwwwww..", ".www.....www.", ".ww..www..ww.", ".....wwww.ww.", "..w.wwKww.ww.", ".ww.wwwww.w..", ".ww..www.....", ".ww.......ww.", ".www.....www.", "..wwwwwwwww..", "B...wwwww..B.", "..B...B...B.."],
 	"pump": [".RRRRR.K.", ".RwwwR..K", ".RwwwR..K", ".RRRRR.KK", ".RRRRRKK.", ".RRRRR.K.", ".RRRRR.K.", ".RRRRRKK.", "KKKKKKK.."],
@@ -62,6 +66,7 @@ const ART := {
 	"speaker": ["....W....", "...WW..C.", "WWWWW.C.C", "WWWWW..CC", "WWWWW..CC", "WWWWW..CC", "WWWWW.C.C", "...WW..C.", "....W...."],
 	"silent": ["....w....", "...ww....", "wwwww.R.R", "wwwww.R.R", "wwwww..R.", "wwwww.R.R", "wwwww.R.R", "...ww....", "....w...."],
 	"house": ["....w....", "...www...", "..wwwww..", ".wwwwwww.", "wwwwwwwww", ".wwwwwww.", ".ww...ww.", ".ww...ww.", ".ww...ww."],
+	"dumbbell": [".........", ".K.....K.", "KK.....KK", "KK.....KK", "KKgggggKK", "KK.....KK", "KK.....KK", ".K.....K.", "........."],
 	"office": [".........", "..KKKKK..", "..K...K..", "NNNNNNNNN", "NnnnnnnnN", "NnnnYnnnN", "NNNNYNNNN", "NnnnnnnnN", "NNNNNNNNN"],
 	"door": ["NNNNNN...", "NnnnnN...", "NnnnnN.Y.", "NnnnnN.YY", "NnnYnYYYY", "NnnnnN.YY", "NnnnnN.Y.", "NnnnnN...", "NNNNNN..."],
 	"radio": ["......g..", ".....g...", "....g....", "NNNNNNNNN", "NKKKNYYYN", "NKgKNNNNN", "NKKKNRNRN", "NNNNNNNNN", "........."],
@@ -96,7 +101,7 @@ const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "buncha"], ["BÚN", "bowl"], 
 	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["GA ", ""]]
 ## Sellers you can order from, and the places that keep a rider going.
 const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "buncha", "tra_da": "glass", "sua_xe": "patch", "xang_le": "jerry"}
-const PLACE := {"warehouse": "box", "garage": "wrench", "fuel": "pump", "fare": "face", "mark": "mark", "home": "house", "office": "office"}
+const PLACE := {"warehouse": "depot", "garage": "wrench", "fuel": "pump", "fare": "face", "mark": "mark", "home": "house", "office": "office", "gym": "dumbbell", "gear": "shirt"}
 
 static var _made := {}
 
