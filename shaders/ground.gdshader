@@ -3,7 +3,8 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 // Roads and pavements: vertex colour plus chunky world-space grit and puddles.
 global uniform float wetness;
 global uniform float night;
-global uniform float iso;
+#include "res://shaders/bubble.gdshaderinc"
+#include "res://shaders/pits.gdshaderinc"
 #include "res://shaders/linear.gdshaderinc"
 varying vec3 w;
 varying vec3 v_col;
@@ -19,6 +20,7 @@ void vertex() {
 	v_col = lin(COLOR.rgb);
 }
 void fragment() {
+	if (pit_n > 0 && (in_pit(w.xz, true, 0.0) || dug(w, FRAGCOORD.xy))) discard;
 	float fade = clamp(1.0 - length(VERTEX) / 45.0, iso, 1.0);
 	float grit = hash(floor(w.xz * 5.0)) - 0.5;
 	float patch_n = noise(w.xz * 0.23) - 0.5;

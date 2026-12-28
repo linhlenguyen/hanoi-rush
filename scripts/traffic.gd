@@ -225,7 +225,7 @@ func _scan_edges(minute: float) -> void:
 		if c.distance_to(player_pos) > SPAWN_MAX:
 			continue
 		var lanes: float = 0.6 if e.deck and not e.bridge else [0.10, 0.75, 1.5][e.type]
-		if e.shut or e.extra > 0.0 or e.crowd and graph.gathered(minute):
+		if e.shut or e.extra > 0.0 or e.crowd and graph.gathered(minute) or e.clinic or e.school and Civic.waiting(minute) > 0.3:
 			_busy_edges.append(e)
 		if not e.deck and not _nobody(e):
 			_paths += minf(e.length, 200.0)
@@ -287,7 +287,7 @@ func _spawn(min_d: float) -> void:
 	a.s = rng.randf_range(4.0, e.length - 4.0)
 	a.lat = _lane(a.kind, e, a.fwd)
 	a.want_lat = a.lat
-	a.dir = e.dir if a.fwd else -e.dir
+	a.dir = e.way(a.s) if a.fwd else -e.way(a.s)
 	a.pos = e.at(a.s, a.lat)
 	a.lift = e.lift(a.s)
 	var d := a.pos.distance_to(player_pos)
@@ -689,9 +689,9 @@ func _drive(a: Agent, dt: float) -> void:
 			a.pos = a.c3
 			var along := (a.pos - a.edge.pa).dot(a.edge.dir)
 			a.s = along
-			a.lat = (a.pos - a.edge.pa).dot(a.edge.right)
+			a.lat = a.edge.lat_of(a.pos)
 			a.want_lat = a.next_lat
-			a.dir = a.edge.dir if a.fwd else -a.edge.dir
+			a.dir = a.edge.way(along) if a.fwd else -a.edge.way(along)
 		else:
 			var p := a.c0.bezier_interpolate(a.c1, a.c2, a.c3, a.u)
 			var d := a.c0.bezier_derivative(a.c1, a.c2, a.c3, a.u)
@@ -715,10 +715,10 @@ func _drive(a: Agent, dt: float) -> void:
 	var on := a.s + a.speed * dt * sgn
 	if a.back > 0.0:
 		on = clampf(on, 1.0, e.length - 1.0)
-	if not _room(a, e.at(on, a.lat), e.dir * sgn):
-		if a.lat != before and _room(a, e.at(on, before), e.dir * sgn): # no room beside: stay in line
+	if not _room(a, e.at(on, a.lat), e.way(on) * sgn):
+		if a.lat != before and _room(a, e.at(on, before), e.way(on) * sgn): # no room beside: stay in line
 			a.lat = before
-		elif a.lat != before and _room(a, e.at(a.s, a.lat), e.dir * sgn): # none ahead: edge sideways
+		elif a.lat != before and _room(a, e.at(a.s, a.lat), e.way(a.s) * sgn): # none ahead: edge sideways
 			on = a.s
 			a.speed = minf(a.speed, 0.3)
 		else:
@@ -730,7 +730,7 @@ func _drive(a: Agent, dt: float) -> void:
 	a.s = on
 	a.lift = e.lift(a.s)
 	a.pos = e.at(a.s, a.lat)
-	a.dir = e.dir * sgn
+	a.dir = e.way(a.s) * sgn
 
 ## Wedged in a junction: take another line to the same road, round whoever is in the way.
 func _swerve(a: Agent) -> void:
@@ -799,7 +799,7 @@ func _begin_turn(a: Agent, node: int) -> void:
 	a.next_lat = _lane(a.kind, pick, a.fwd)
 	var trim := minf(graph.node_trim[node], pick.length * 0.45)
 	var start := trim if a.fwd else pick.length - trim
-	var d2 := pick.dir if a.fwd else -pick.dir
+	var d2 := pick.way(start) if a.fwd else -pick.way(start)
 	a.c0 = a.pos
 	a.c3 = pick.at(start, a.next_lat)
 	var reach := a.c0.distance_to(a.c3) * 0.42
@@ -929,10 +929,10 @@ func _dodge(w: Walker, from: Vector2) -> void:
 # --------------------------------------------------------------- drawing
 func _ground(a: Agent, off: Vector2) -> float:
 	var p := a.pos + off
-	if a.lift > 0.0:
+	if a.lift != 0.0:
 		var e := a.edge if a.edge.deck or not a.turning else a.next
 		if e.deck:
-			return e.lift((p - e.pa).dot(e.dir))
+			return e.top((p - e.pa).dot(e.dir))
 	return a.lift + Terrain.h(p)
 
 func draw_all() -> void:
@@ -948,7 +948,7 @@ func draw_all() -> void:
 		if LIGHT[a.kind]:
 			b = b * Basis(Vector3.FORWARD, a.sway)
 		var y := a.lift
-		if a.lift > 0.0 or a.visiting or a.hunted or a.edge.high or a.turning and a.next.high:
+		if a.lift != 0.0 or a.visiting or a.hunted or a.edge.high or a.turning and a.next.high:
 			var up := _ground(a, a.dir * 0.8)
 			var back := _ground(a, a.dir * -0.8)
 			y = (up + back) * 0.5

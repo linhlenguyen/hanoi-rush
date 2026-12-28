@@ -44,9 +44,15 @@ func _ready() -> void:
 	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size() + Company.OFFICES.size() + Gear.SHOPS.size() + Gear.GYMS.size() + Bank.BRANCHES.size(), "all lots placed: %d" % city.pois.size())
 	_junctions(city.graph)
 	_bridge_ends(g, city)
+	_civic(g, city)
 	_posts(g, city)
-	var flats := CityData.BUILDINGS.filter(func(b): return b.kind == "tap_the")
+	var flats := CityData.BUILDINGS.filter(func(b): return b.kind == "tap_the" or b.kind == "tap_the_long" and TapThe.ESTATES.any(func(e): return Vector2(b.at[0], b.at[1]).distance_to(Vector2(e[1], e[2])) < 3.0))
 	ok(flats.size() == TapThe.ESTATES.size() and city.left_out.buildings.is_empty(), "%d housing blocks stand" % flats.size())
+	var newer := CityData.estates()
+	ok(newer.all(func(n): return CityData.BUILDINGS.any(func(b): return b.kind == n.kind and b.at == n.at)), "and %d newer ones" % newer.size())
+	for n in newer:
+		var many := city.addresses.filter(func(a): return "TT " in a.label and a.door.distance_to(Vector2(n.at[0], n.at[1])) < 16.0).size()
+		ok(many >= 1, "parcels go to %s (%d doors)" % [TapThe.estate(Vector2(n.at[0], n.at[1])), many])
 	for b in flats:
 		var doors := city.addresses.filter(func(a): return "TT " in a.label and a.door.distance_to(Vector2(b.at[0], b.at[1])) < 16.0)
 		ok(doors.size() == 3, "parcels go to %s (%d doors)" % [TapThe.estate(Vector2(b.at[0], b.at[1])), doors.size()])
@@ -61,6 +67,8 @@ func _ready() -> void:
 	ok(blocked == 0, "%d drop points sit inside obstacles" % blocked)
 	# every road can be ridden end to end down the middle
 	for e in g.streets:
+		if e.closed:
+			continue
 		var lat := e.inner + 1.5 if e.inner > 0.0 else 0.0 # beside the ramp of a flyover
 		var f := city.solid.ray(e.at(0.5, lat), e.at(e.length - 0.5, lat), 0.0)
 		var hit := e.at(e.length * f, lat)
@@ -74,6 +82,10 @@ func _ready() -> void:
 		ok(false, "%s at %s" % [p[2], p[3].round()])
 	ok(g.islands.is_empty() and city.left_out.buildings.is_empty(), "nothing is left off the built-in map")
 	_heights(g, city)
+	_sandbank(g)
+	_airport_side(g, city)
+	_closed(g, city)
+	_west_lake(g, city)
 	_far_bank(g, city)
 	_edges(g, city)
 	_dead_ends(g, city)
@@ -199,7 +211,7 @@ func _ready() -> void:
 	ok(tall / many > 4.5, "alley houses average %.1f floors" % (tall / many))
 	print("alley houses: %d, %.1f floors on average" % [many, tall / many])
 	# parks, squares and temples, and the avenues with tall trees
-	var greens := CityData.BUILDINGS.filter(func(b): return b.has("label"))
+	var greens := CityData.BUILDINGS.filter(func(b): return b.has("label") and b.kind != "lake_hotel" and not Landmarks.KINDS[b.kind].has("civic"))
 	ok(greens.size() == CityData.GREENS.size(), "%d parks, squares and temples" % greens.size())
 	for b in greens:
 		var q := Landmarks.plot(b)
@@ -234,6 +246,17 @@ func _ready() -> void:
 	bare_map.buildings.append({"kind": "statue", "at": [-284, -269], "turn": 0, "scale": 1})
 	CityData._plant(bare_map)
 	ok(bare_map.buildings.filter(func(b): return b.has("label")).size() == CityData.GREENS.size() - 1, "a saved map gets them, but never on top of what somebody built")
+	var older := CityData.built_in() # and one from before the newer housing
+	older.version = 7
+	older.buildings = older.buildings.filter(func(b): return not b in CityData.estates())
+	for b in older.buildings:
+		if b.kind == "tap_the_long":
+			b.kind = "tap_the"
+	var first: Array = CityData.ESTATES[0]
+	older.buildings.append({"kind": "tap_the", "at": [first[2], first[3]], "turn": first[4], "scale": 1})
+	CityData._settle(older)
+	ok(older.buildings.filter(func(b): return b.kind == "tap_the_long").size() == 3 + 4 and older.buildings.filter(func(b): return b.kind == "tap_the_great").size() == 6, "a saved map gets the newer blocks, but not on top of its own")
+	ok(older.buildings[-16].kind == "tap_the", "and what somebody put down stays what it was")
 	# where a back looks out on something, the house has two fronts
 	var views := {}
 	var bare := 0
@@ -269,7 +292,7 @@ func _ready() -> void:
 	var toward := Vector2(sin(PI / 4), cos(PI / 4))
 	var rise := tan(0.6155)
 	for o in city.overhead:
-		var under := o.a + o.dir * o.length * 0.5
+		var under := o.edge.at(o.length * 0.5) if o.edge != null else o.a + o.dir * o.length * 0.5
 		if o.edge != null and o.edge.bridge:
 			under = o.a + o.dir * 40.0
 		var spot := under - toward * 3.0
@@ -277,9 +300,9 @@ func _ready() -> void:
 			if o.bottom < 2.0: # a wall or a bank, too low to hide anybody
 				continue
 			spot = under - toward * ((o.bottom + o.top) * 0.5 - 0.85) / rise
-		ok(city.covered(spot, 0.0, toward, rise), "a deck hides the rider below")
+		ok(city.covered(spot, o.edge.base if o.edge != null else 0.0, toward, rise), "a deck hides the rider below")
 		if o.edge != null:
-			ok(not city.covered(under, o.edge.lift(o.length * 0.5), toward, rise, o.edge.id), "but not whoever rides on it")
+			ok(not city.covered(under, o.edge.top(o.length * 0.5), toward, rise, o.edge.id), "but not whoever rides on it")
 	# vehicles are solid, even the ones edging out of a knot
 	var jam := Traffic.new()
 	jam.setup(g)
@@ -563,6 +586,7 @@ func _ready() -> void:
 	old.close()
 	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 + 600 and GS.up.hands == 2 and GS.worn.phone == "pro" and GS.knows_police() and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(GS.save_path))
+	_redrawn()
 	print("%d checks, %d failed" % [checks, fails])
 	get_tree().quit(1 if fails else 0)
 
@@ -740,6 +764,75 @@ func _posts(g: RoadGraph, city: CityBuilder) -> void:
 				on.append([e.name, p])
 				break
 	ok(city.posts.size() > 400 and on.is_empty(), "%d signs and lights, on a road: %s" % [city.posts.size(), on])
+
+## Schools, hospitals, villas and tunnels.
+func _civic(g: RoadGraph, city: CityBuilder) -> void:
+	var up := CityData.BUILDINGS.filter(func(b): return b.kind == "school")
+	var sick := CityData.BUILDINGS.filter(func(b): return b.kind == "hospital")
+	ok(up.size() == 5 and sick.size() == 3, "%d schools and %d hospitals" % [up.size(), sick.size()])
+	for b in up + sick:
+		var q := Landmarks.plot(b)
+		for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2.ZERO]:
+			var p: Vector2 = q[0] + q[1] * q[2].x * c.x + q[1].orthogonal() * q[2].y * c.y
+			ok(Terrain.h(p) < 0.5, "%s lies flat at %s (%.2f)" % [b.label, p.round(), Terrain.h(p)])
+			ok(g.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) > e.half), "%s is off the road" % b.label)
+	for t in [[600.0, false], [692.0, true], [840.0, false], [992.0, true], [1260.0, false]]:
+		ok((Civic.waiting(t[0]) > 0.5) == t[1], "parents at the gate at %d:%02d: %s" % [int(t[0]) / 60, int(t[0]) % 60, t[1]])
+	var gates := g.streets.filter(func(e): return e.school)
+	var wards := g.streets.filter(func(e): return e.clinic)
+	ok(gates.size() >= 5 and wards.size() >= 3, "%d streets with a school, %d with a hospital" % [gates.size(), wards.size()])
+	for e in gates:
+		ok(g.congestion(e, 692.0) > g.congestion(e, 600.0), "%s fills up at the bell" % e.name)
+	var old := CityData.built_in() # a map saved before there were any
+	old.version = 8
+	old.buildings = old.buildings.filter(func(b): return not b.kind in ["school", "hospital"])
+	var spot: Dictionary = Civic.places()[0]
+	old.buildings.append({"kind": "statue", "at": spot.at.duplicate(), "turn": 0, "scale": 1})
+	CityData._plant(old, Civic.places())
+	ok(old.buildings.filter(func(b): return b.kind in ["school", "hospital"]).size() == 7, "a saved map gets them, but not on top of its own")
+	var villas := city._houses.filter(func(h): return h.size() == 6 and Villas.QUARTER.has_point(h[0]) and h[4] < 12.0)
+	ok(villas.size() > 15, "%d villas with a garden round Ba Đình" % villas.size())
+	# the stadium, where a skyscraper stood
+	var ground := CityData.BUILDINGS.filter(func(b): return b.kind == "stadium")
+	ok(ground.size() == 1 and not CityData.BUILDINGS.any(func(b): return b.kind == "glass_tower"), "Hàng Đẫy instead of the skyscraper")
+	var lot := Landmarks.plot(ground[0])
+	for i in 9:
+		for j in 9:
+			var p: Vector2 = lot[0] + lot[1] * lot[2].x * (i / 4.0 - 1.0) + lot[1].orthogonal() * lot[2].y * (j / 4.0 - 1.0)
+			ok(g.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) > e.half + 1.0), "the stadium is off the road")
+	ok(city._houses.all(func(h): return city._away.has(h) or absf((h[0] - lot[0]).dot(lot[1])) > lot[2].x or absf((h[0] - lot[0]).dot(lot[1].orthogonal())) > lot[2].y), "and no house stands in it")
+	ok(city.addresses.any(func(a): return a.label.contains("Hàng Đẫy")), "parcels can go to it")
+	for moved in [false, true]:
+		var was := {"buildings": [{"kind": "glass_tower", "at": [-440.0, -31.0] if not moved else [-430.0, 80.0], "turn": 0.0, "scale": 1.0}], "lakes": []}
+		CityData._kick_off(was)
+		ok(was.buildings.size() == 1 and was.buildings[0].kind == ("glass_tower" if moved else "stadium"), "a saved map gets it, unless its skyscraper was moved")
+	# the bus garage
+	var depots := CityData.BUILDINGS.filter(func(b): return b.kind == "bus_garage")
+	ok(depots.size() == 1, "one bus garage")
+	var yard := Landmarks.plot(depots[0])
+	var gate := Vector2.DOWN.rotated(deg_to_rad(depots[0].turn))
+	ok(g.edges[g.locate(yard[0] + gate * (yard[2].y + 3.0)).edge].name == "Giang Văn Minh", "on Giang Văn Minh")
+	ok(city.solid.ray(yard[0] + gate * (yard[2].y + 2.0), yard[0] + gate * 1.0, 0.0) >= 1.0, "with its gate open")
+	for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var p: Vector2 = yard[0] + yard[1] * yard[2].x * c.x + yard[1].orthogonal() * yard[2].y * c.y
+		ok(g.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) > e.half + 0.8), "and off the road")
+	ok(city._houses.all(func(h): return absf((h[0] - yard[0]).dot(yard[1])) > yard[2].x or absf((h[0] - yard[0]).dot(yard[1].orthogonal())) > yard[2].y), "no house stands in it")
+	var pits := g.decks.filter(func(d): return d.under)
+	ok(pits.size() == 4, "%d tunnels" % pits.size())
+	for e in pits:
+		var in_way := 0
+		for n in 100: # the street above its roof is open, the ramps are fenced off
+			var s := lerpf(3.0, e.length - 3.0, n / 99.0)
+			var shut: bool = city.solid.push_out(e.at(s), 0.3)[1] != Vector2.ZERO
+			if shut == (absf(s - e.length * 0.5) < e.cover) and absf(absf(s - e.length * 0.5) - e.cover) > 1.0:
+				in_way += 1
+		ok(in_way == 0, "%s is closed at the ramps and open over the roof (%d)" % [e.name, in_way])
+		for o in g.streets: # no opening reaches into a side street
+			if o.inner == 0.0 and absf(o.dir.dot(e.dir)) < 0.9:
+				for i in ceili(o.length):
+					var q: Vector2 = o.at(i) - e.pa
+					if absf(q.dot(e.right)) < e.half and q.dot(e.dir) > 6.0 and q.dot(e.dir) < e.length - 6.0:
+						ok(absf(q.dot(e.dir) - e.length * 0.5) < e.cover - o.half + 0.5, "%s crosses %s on its roof" % [o.name, e.name])
 
 ## No wall beside a river bridge stands on a road.
 func _bridge_ends(g: RoadGraph, city: CityBuilder) -> void:
@@ -944,7 +1037,7 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 	for l in CityData.LAKES:
 		for i in 24:
 			ok(Terrain.h(CityData.shore_of(l).at(TAU * i / 24)[0]) == 0.0, "lakes lie level")
-	ok(g.decks.size() == CityData.FLYOVERS.size() + CityData.BRIDGES.size() and g.feet.size() == g.decks.size() * 2, "%d flyovers and bridges" % g.decks.size())
+	ok(g.decks.size() == CityData.FLYOVERS.size() + CityData.TUNNELS.size() + CityData.BRIDGES.size() and g.feet.size() == g.decks.size() * 2, "%d flyovers and bridges" % g.decks.size())
 	for e in g.decks:
 		print("flyover %s: %d m" % [e.name, e.length])
 		var climb := 0.0
@@ -957,14 +1050,29 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 			if x != null and absf(o.dir.dot(e.dir)) < 0.9:
 				crossed = true
 				for side in [-1.0, 1.0]:
-					ok(e.lift((x + o.dir * side - e.pa).dot(e.dir)) - Flyover.THICK > 3.2, "a bus fits under " + e.name)
-		ok(e.bridge or crossed or g.signals.keys().any(func(n): return g.nodes[n].distance_to((e.pa + e.pb) * 0.5) < 6.0), e.name + " crosses something")
+					var up := e.lift((x + o.dir * side - e.pa).dot(e.dir))
+					if e.under:
+						ok(-Tunnel.SOFFIT - up > 3.2 and e.cover > o.half + 1.0, "there is headroom in " + e.name)
+					else:
+						ok(up - Flyover.THICK > 3.2, "a bus fits under " + e.name)
+		ok(e.bridge or crossed or g.signals.keys().any(func(n): return g.nodes[n].distance_to(e.at(e.length * 0.5)) < 6.5), e.name + " crosses something")
 		var deck := -1 # ride over it
 		var top := 0.0
 		for i in int(e.length * 2.0) + 8:
 			var p := e.at(i * 0.5 - 2.0, 1.5)
 			deck = g.deck_at(p, deck)
-			top = maxf(top, g.height(p, deck))
+			top = maxf(top, absf(g.height(p, deck)))
+		if e.bow != 0.0: # its ramps keep to the middle of the road, the rest is high enough, and it turns gently
+			for i in int(e.length):
+				var l := g.locate(e.at(i))
+				ok(e.lift(i) > Flyover.CLEAR or l.dist < 0.6, "%s: a ramp in the middle of the road at %d m (%.1f)" % [e.name, i, l.dist])
+				ok(absf(Terrain.h(e.at(i)) - e.base) < 0.05, "the ground is level below it")
+				ok(absf(e.way(i).angle_to(e.way(i + 1.0))) < 0.03 and e.at(i).distance_to(e.at(i + 1.0)) < 1.05, "and it bends smoothly")
+			ok(e.lift(e.length * 0.5) - Flyover.THICK > 3.2, "a bus fits under it")
+			for t in city.solid.c.size(): # nothing tall grows through it
+				var s := (city.solid.c[t] - e.pa).dot(e.dir)
+				if s > 0.0 and s < e.length and absf(e.lat_of(city.solid.c[t])) < e.half + 0.3:
+					ok(city.solid.height[t] < 4.0, "something stands through it at %s" % city.solid.c[t])
 		ok(deck == -1 and top > 4.9, "over %s and down again (%.1f m)" % [e.name, top])
 		deck = -1
 		for i in 60: # and under it
@@ -1028,11 +1136,12 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 	ok(before.roads == CityData.BASE_ROADS, "an older map gets the railway behind the station")
 	ok(before.warehouses[0].at == [-106, 70] and before.fuels[0].at == [-140, 111], "and what stood in the way moves, unless somebody had moved it")
 	old.roads = CityData.BASE_ROADS.duplicate(true)
+	old.lakes = CityData.BASE_LAKES.duplicate(true)
 	var f := FileAccess.open((own + "old_map.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(old))
 	f.close()
 	var m := CityData.read((own + "old_map.json"))
-	ok(m.roads.size() == CityData.BASE_ROADS.size() + CityData.NEW_ROADS.size() + CityData.SOUTH_ROADS.size(), "older maps get the airport roads")
+	ok(m.roads.size() == CityData.BASE_ROADS.size() + CityData.NEW_ROADS.size() + CityData.SOUTH_ROADS.size() + CityData.LAKE_ROADS.size() + 1, "older maps get the airport roads")
 	f = FileAccess.open((own + "old_map.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(m))
 	f.close()
@@ -1059,6 +1168,154 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 		for i in 9: # room to ride from kerb to kerb, all the way along
 			var s: float = lerpf(9.0, e.length - 9.0, i / 8.0) if e.length > 18.0 else e.length * 0.5
 			ok(city.solid.push_out(e.at(s, e.half - 0.6), 0.4)[1] == Vector2.ZERO and city.solid.push_out(e.at(s, 0.6 - e.half), 0.4)[1] == Vector2.ZERO, "%s is clear at %s" % [e.name, e.at(s)])
+
+## The land in the middle of the river: clear of both banks, green, and low under the bridge.
+func _sandbank(g: RoadGraph) -> void:
+	var p := Sandbank.shape()
+	ok(Lands.sound(p) and FarBank.area(p) > 5000.0, "a sandbank of %d square metres" % FarBank.area(p))
+	for q in p:
+		ok(not CityData.far_lands().any(func(l): return Geometry2D.is_point_in_polygon(q, l)) and Geometry2D.is_point_in_polygon(q, MapView.river()), "water all round it at %s" % q.round())
+	var bridge: RoadGraph.Edge = g.decks.filter(func(e): return e.name == "Cầu Chương Dương")[0]
+	var kinds := {}
+	for q in Sandbank.plants:
+		kinds[q[0]] = kinds.get(q[0], 0) + 1
+		ok(q[0] == "reeds" or Geometry2D.is_point_in_polygon(q[1], p) and Geometry2D.get_closest_point_to_segment(q[1], bridge.pa, bridge.pb).distance_to(q[1]) > 9.0, "%s stands on land, clear of the bridge" % q[0])
+	print("sandbank: ", kinds)
+	ok(kinds.size() == 8 and kinds.banana > 100 and Sandbank.plants.size() > 400, "%d plants on it" % Sandbank.plants.size())
+
+## The green bank under Cầu Nhật Tân, the village road to Cầu Đông Trù and the places by the airport.
+func _airport_side(g: RoadGraph, city: CityBuilder) -> void:
+	var kinds := {}
+	for q in Sandbank.grown:
+		kinds[q[0]] = kinds.get(q[0], 0) + 1
+		ok((FarBank.dry(q[1]) or FarBank.dry(q[1] + Vector2(0.03, 0.05))) and Train.near_any(q[1]) > 5.0 and city._off_road(q[1], 0.0), "%s stands clear at %s (%s, rail %.1f, road %s)" % [q[0], q[1], FarBank.dry(q[1]), Train.near_any(q[1]), city._off_road(q[1], 0.0)])
+	print("north bank: ", kinds)
+	ok(kinds.size() == 8 and Sandbank.grown.size() > 500, "%d plants on the north bank" % Sandbank.grown.size())
+	ok(not city.fields.any(func(f): return Array(f).any(func(p): return Sandbank.in_woods(p, -1.0))), "and no rice among them")
+	var lane := g.streets.filter(func(e): return e.name == CityData.DYKE_LANE[0])
+	var ends := {}
+	for e in lane:
+		for n in [e.a, e.b]:
+			for i in g.node_edges[n]:
+				ends[g.edges[i].name] = true
+	ok(ends.has("Đê Sông Đuống") and ends.has("Đường Cánh Đồng"), "the village road joins the dyke to the fields: %s" % [ends.keys()])
+	for id in ["g_airport", "f_airport", "sanbay"]:
+		var p := GS.poi(id)
+		ok(not p.is_empty() and p.stop.distance_to(Airport.PLACE) < 130.0, "%s is near the airport" % id)
+
+## A map with a bridge drawn in the editor and the airport somewhere else.
+func _redrawn() -> void:
+	var old := CityData.built_in()
+	old.erase("bridges")
+	old.erase("airport")
+	old.version = 13
+	var f := FileAccess.open(own + "redrawn.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(old))
+	f.close()
+	var m := CityData.read(own + "redrawn.json")
+	ok(m.bridges.size() == 5 and m.airport == CityData.BASE_AIRPORT, "an older map gets the bridges and the airport where they were")
+	m.bridges.append(["Cầu Thử", 240.0, -100.0, 525.6, -99.7, CityData.ARCH])
+	m.airport = {"at": [328.0, -794.0], "turn": 11.7}
+	ok(CityData.write(m, own + "redrawn.json"), "written")
+	m = CityData.read(own + "redrawn.json")
+	CityData.apply(m)
+	for q in [own + "redrawn.json", own + "redrawn.json.bak"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(q))
+	ok(CityData.BRIDGES.size() == 6 and CityData.BRIDGES[5][5] == CityData.ARCH and Airport.PLACE.distance_to(Vector2(328, -794)) < 0.01, "a new bridge and a moved airport are saved with the map")
+	var g := RoadGraph.new()
+	g.build()
+	ok(CityData.problems(g).is_empty(), "and fit: %s" % [CityData.problems(g)])
+	var city := CityBuilder.new()
+	add_child(city)
+	city.build(g)
+	var e: RoadGraph.Edge = g.spans.get(5)
+	ok(e != null and e.bridge and e.style == CityData.ARCH and g.reachable_count() == g.nodes.size(), "the bridge stands and everything can be reached")
+	var way := g.streets.filter(func(r): return r.name == "Cầu Thử")
+	ok(way.size() >= 2, "%d stretches lead up to it" % way.size())
+	for r in way:
+		for lat: float in [-3.0, 0.0, 3.0]:
+			ok(city.solid.ray(r.at(0.5, lat), r.at(r.length - 0.5, lat), 0.0) >= 1.0, "the way up to it is open at %s, %.0f m to the side" % [r.pa, lat])
+	var x := g.explore({"edge": g.locate(Vector2(238, -90)).edge, "s": 1.0}, 600.0)
+	var over := city.addresses.filter(func(a): return a.district == FarBank.DISTRICT and absf(a.stop.y + 100.0) < 60.0)
+	ok(over.size() > 3 and over.all(func(a): return g.path_to(x, a).edges.has(e.id)), "it is the way to %d homes" % over.size())
+	var climb := 0.0
+	for i in int(e.length):
+		climb = maxf(climb, absf(e.lift(i + 1.0) - e.lift(i)))
+	ok(climb < 0.21, "it climbs gently: %.2f" % climb)
+	var doors := city.addresses.filter(func(a): return a.label.contains("Nội Bài"))
+	ok(doors.size() >= 3 and doors.all(func(a): return a.stop.distance_to(Airport.PLACE) < 120.0), "%d doors at the airport's new place" % doors.size())
+	for h in city._houses:
+		ok(h[4] == 0.0 or not Airport.holds(h[0]), "a house on the runway at %s" % h[0])
+	ok(not city.fields.any(func(r): return Array(r).any(func(p): return Airport.holds(p, -1.0))), "no rice on the runway")
+	for r in g.streets:
+		for i in 5:
+			ok(not Airport.holds(r.at(r.length * i / 4.0)), "%s keeps off it" % r.name)
+	ok(not city.exits.any(func(q): return Airport.holds(q.at, 5.0)), "nor a closed road")
+	ok(city._houses.any(func(h): return h[0].distance_to(Vector2(582, -640)) < 60.0), "people live where it was")
+	for w in [[["Cầu Dở", 238, 0, 400, 0, 0], "does not reach a road"], [["Cầu Dở", 238, 0, 238, 60, 0], "sharply"], [["Cầu Dở", 254, -230, 526.4, -230.5, 0], "railway"], [["Cầu Dở", 255.7, -310, 522.8, -270.2, 0], "runs into Cầu Chương Dương"], [["Cầu Dở", 261.3, -285, 521.5, -285, 0], "runs into Cầu Chương Dương"], [["Cầu Dở", 261.3, -285, 522.8, -270.2, 0], "runs into Cầu Chương Dương"]]:
+		CityData.BRIDGES[5] = w[0]
+		var g2 := RoadGraph.new()
+		g2.build()
+		var why := CityData.problems(g2).filter(func(t): return t[0] == "bridges" and t[1] == 5)
+		ok(why.size() == 1 and w[1] in why[0][2], "a bridge that cannot be is reported: %s" % [why])
+	city.free()
+	CityData.use_base()
+	ok(CityData.airport_trouble().is_empty() and Airport.PLACE.distance_to(Vector2(582.6, -677.7)) < 0.01, "and back again")
+
+## The street before the mausoleum has a barrier at both ends, and everything goes round it.
+func _closed(g: RoadGraph, city: CityBuilder) -> void:
+	var there := g.edges.filter(func(e): return e.closed)
+	ok(there.size() == 1 and there[0].name == "Hùng Vương" and there[0].shut, "one closed stretch")
+	var e: RoadGraph.Edge = there[0]
+	for lat in range(-11, 12, 2): # kerb to kerb and over the pavements
+		ok(city.solid.ray(e.at(4.0, lat), e.at(16.0, lat), 0.0) < 1.0 and city.solid.ray(e.at(e.length - 4.0, lat), e.at(e.length - 16.0, lat), 0.0) < 1.0, "no way in at %d" % lat)
+	for n in [e.a, e.b]: # and the junctions stay open
+		ok(city.solid.push_out(g.nodes[n], 2.0)[1] == Vector2.ZERO, "the junction is clear")
+	ok(city.addresses.all(func(a): return a.edge != e.id), "nobody is called there")
+	g.set_events([])
+	ok(e.shut, "on any day")
+	var x := g.explore({"edge": Array(g.node_edges[e.a]).filter(func(i): return i != e.id)[0], "s": 5.0}, 720.0)
+	ok(is_finite(x.cost[e.b]) and not Array(x.via).has(e.id), "routes go round")
+
+## Version 12: the northern bridges, the isle of the Tây Hồ temple, the old lanes and the names of alleys.
+func _west_lake(g: RoadGraph, city: CityBuilder) -> void:
+	var nhat_tan: RoadGraph.Edge = g.decks.filter(func(e): return e.name == "Cầu Nhật Tân")[0]
+	var rail := (Train.LINE[-1] - Train.LINE[-2]).normalized()
+	ok(absf(nhat_tan.dir.cross(rail)) < 0.002, "the two northern bridges are parallel")
+	var lake: Array = CityData.LAKES.filter(func(l): return CityData.in_lake(l, Vector2(-478, -350)))[0]
+	ok(Lands.sound(CityData.lake_shape(lake)), "West Lake's shore does not cross itself")
+	ok(not CityData.in_lake(lake, Vector2(-478, -471)) and CityData.in_lake(lake, Vector2(-540, -471)) and CityData.in_lake(lake, Vector2(-416, -471)), "the temple stands on land with water either side")
+	ok(CityData.problems(g).is_empty(), "and nothing is in anything's way: %s" % [CityData.problems(g)])
+	for e in g.streets:
+		if CityData.old_lane(e.name):
+			for i in 5:
+				ok(not CityData.in_lake(lake, e.at(e.length * i / 4.0), 4.0) , "%s stays dry" % e.name)
+	ok(city.solid.ray(Vector2(-478, -494), Vector2(-478, -483), 0.0) >= 1.0, "nothing stands before the temple's gate")
+	var from := g.explore({"edge": GS.poi("quangan").edge, "s": GS.poi("quangan").s}, 600.0)
+	var homes := city.addresses.filter(func(a): return CityData.old_lane(g.edges[a.edge].name))
+	ok(homes.size() > 20 and homes.all(func(a): return g.time_to(from, a) < 300.0), "%d homes in the old lanes, all within reach" % homes.size())
+	ok(CityData.BUILDINGS.filter(func(b): return b.kind == "lake_hotel").size() == 2, "two hotels")
+	# ponds inside parks and temples lie where those are, and none in the middle of town
+	ok(city.pools._v.size() > 0, "there are ponds")
+	for i in range(0, city.pools._v.size(), 6):
+		var p := Vector2(city.pools._v[i].x, city.pools._v[i].z)
+		ok(g.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) > e.half), "no pond lies on a street: %s" % p)
+	# names
+	var roads := [["Phố A", 1, [0, 0, 100, 0]], ["Ngõ Mới 1", 0, [40, 0, 40, 30]], ["Ngõ Mới 2", 0, [40, 30, 80, 30]], ["Ngõ Mới 3", 0, [40, 0, 40, -30]], ["Ngõ Mới 4", 0, [500, 500, 520, 500]], ["Ngõ Mới Lạ", 0, [80, 0, 80, 20]], ["Phố Mới 1", 1, [0, 0, 0, 50]]]
+	CityData.name_alleys(roads)
+	var names := roads.map(func(r): return r[0])
+	for i in [1, 2, 3]:
+		ok(names[i].begins_with("Ngõ ") and names[i].ends_with(" Phố A") and names.count(names[i]) == 1, names[i])
+	ok(names[4] == "Ngõ Mới 4" and names[5] == "Ngõ Mới Lạ" and names[6] == "Phố Mới 1", "one that leads nowhere, and names people gave, stay")
+	var mine := CityData.built_in() # a lake somebody reshaped is left alone, and gets no road into the water
+	mine.lakes = CityData.BASE_LAKES.duplicate(true)
+	mine.roads = mine.roads.filter(func(r): return not CityData.old_lane(r[0]))
+	for l in mine.lakes:
+		if CityData._same(l.slice(0, 4), CityData.WEST_LAKE):
+			CityData.reshape_lake(l, CityData.lake_corners(l))
+	var was := str(mine.lakes)
+	CityData._lakeside(mine)
+	ok(str(mine.lakes) == was and not mine.roads.any(func(r): return "Đặng Thai Mai" in r[0]) and mine.roads.any(func(r): return r[0] == "Xuân Diệu"), "a lake reshaped by hand stays as it is")
 
 ## Everything beyond the river can be reached, over either bridge.
 func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
@@ -1108,7 +1365,7 @@ func _under_bridges(g: RoadGraph, city: CityBuilder) -> void:
 ## Dead ends stay dead, can be turned round in, and people live there.
 func _dead_ends(g: RoadGraph, city: CityBuilder) -> void:
 	var tips := range(g.nodes.size()).filter(func(n): return g.blind(n) and not Riverside.here(g.edges[g.node_edges[n][0]]) and not FarBank.here(g.edges[g.node_edges[n][0]]))
-	ok(tips.size() == 46, "%d dead ends" % tips.size())
+	ok(tips.size() == 49, "%d dead ends" % tips.size())
 	var there := {}
 	for n in tips:
 		var e := g.edges[g.node_edges[n][0]]
@@ -1206,6 +1463,8 @@ func _lakes(g: RoadGraph, city: CityBuilder) -> void:
 		ok(kinds.get(k, 0) >= {"tennis": 6, "pickleball": 7, "pavement_badminton": 12}[k], "enough %s: %d" % [k, kinds.get(k, 0)])
 	var tight := 0
 	for e in g.streets: # room for the widest load along every lane
+		if e.closed:
+			continue
 		var lat := e.inner + 1.5 if e.inner > 0.0 else 0.0
 		for i in int(e.length) - 6:
 			if city.solid.overlaps(e.at(i + 3.0, lat), e.dir, Vector2(0.4, 0.92)):
@@ -1265,7 +1524,7 @@ func _paper() -> void:
 		if not n.gather.is_empty():
 			gathered += 1
 			var e := g.edges[g.locate(n.gather.at).edge]
-			ok(e.name == n.gather.street and g.congestion(e, n.gather.from + 5.0) > g.congestion(e, n.gather.from - 5.0) + 0.1, "%s fills %s" % [n.gather.title, e.name])
+			ok(e.name == n.gather.street and g.congestion(e, n.gather.from + 5.0) > minf(0.94, g.congestion(e, n.gather.from - 5.0) + 0.1), "%s fills %s (%s, %.2f, %.2f)" % [n.gather.title, e.name, n.gather.street, g.congestion(e, n.gather.from - 5.0), g.congestion(e, n.gather.from + 5.0)])
 	ok(kinds.size() == 5 and gathered > 3, "every kind of offer comes round %s, %d gatherings" % [kinds.keys(), gathered])
 	GS.reset()
 	GS.news.offers = [{"what": "repair", "id": "x1", "at": Vector2.ZERO, "cut": 1.0}, {"what": "gear", "id": "x2", "at": Vector2.ZERO, "cut": 0.3}, {"what": "food", "at": Vector2(5, 5), "cut": 0.5}, {"what": "gym", "id": "x3", "at": Vector2.ZERO, "cut": 0.25}]

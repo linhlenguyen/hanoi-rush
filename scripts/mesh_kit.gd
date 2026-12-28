@@ -1,12 +1,13 @@
 class_name MeshKit extends RefCounted
 ## Small builder that merges primitives into one flat-shaded, vertex-coloured mesh.
-## tag.x: 0 own colour, 1 instance paint, 2 clothing palette, 3 instance colour + glow
+## tag.x: 0 own colour, 1 instance paint, 2 clothing palette, 3 instance colour + glow, 4 instance paint times own colour
 ## tag.y: how much the surface glows at night
 
 const PLAIN := Vector2.ZERO
 const PAINT := Vector2(1, 0)
 const CLOTH := Vector2(2, 0)
 const INST := Vector2(3, 0)
+const TINT := Vector2(4, 0)         ## a shade of the instance paint
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()

@@ -73,6 +73,8 @@ static func reserve(b: CityBuilder) -> void:
 			var q := Landmarks.plot(it, true)
 			var d: Vector2 = q[0] - e.from
 			return d.dot(e.dir) > 0.0 and d.dot(e.dir) < REACH and absf(d.dot(e.dir.orthogonal())) < e.half + maxf(q[2].x, q[2].y))
+		for i in 14:
+			lot = lot or Airport.holds(e.from + e.dir * i * 10.0, e.half + e.walk)
 		if clash or lot:
 			continue
 		b.exits.append(e)
@@ -232,7 +234,7 @@ static func country(b: CityBuilder) -> void:
 		for j in range(-18, 21):
 			var p := [_corner(i, j), _corner(i + 1, j), _corner(i + 1, j + 1), _corner(i, j + 1)]
 			var c: Vector2 = (p[0] + p[2]) * 0.5
-			if not p.all(_country_at) or absf(c.x + 82.0) < 50.0 and c.y < -700.0 or absf(c.y - Train.EAST[-1].y) < 50.0:
+			if not p.all(_country_at) or CityData.WOODS.any(func(w): return not Geometry2D.intersect_polygons(PackedVector2Array(p), CityBuilder.points(w)).is_empty()) or absf(c.x + 82.0) < 50.0 and c.y < -700.0 or absf(c.y - Train.EAST[-1].y) < 50.0:
 				continue
 			if b.exits.any(func(e): return Geometry2D.get_closest_point_to_segment(c, e.from, e.from + e.dir * REACH).distance_to(c) < 50.0):
 				continue

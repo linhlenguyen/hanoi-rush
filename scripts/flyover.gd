@@ -47,7 +47,8 @@ static func build(b: CityBuilder, e: RoadGraph.Edge) -> void:
 			if i % 8 == 4 and i > 4 and i < n - 5: # flags along the parapet
 				var foot := _v(o.lerp(a, 0.5), y0 + 1.0)
 				_rod(k, foot, foot + Vector3(0, 2.1, 0), 0.05, Color("d8d8d4"))
-				var along := Vector3(e.dir.x, 0, e.dir.y)
+				var on := e.way(s0)
+				var along := Vector3(on.x, 0, on.y)
 				var at := foot + Vector3(0, 1.75, 0) + along * 0.5
 				var turn := Basis.looking_at(along, Vector3.UP)
 				k.box(at, Vector3(0.04, 0.62, 0.95), Color("da251d"), Vector2(0, 0.15), turn)
@@ -60,6 +61,7 @@ static func build(b: CityBuilder, e: RoadGraph.Edge) -> void:
 			k.quad(_v(e.at(s, -w - 0.3), 0.0), _v(e.at(s, w + 0.3), 0.0), _v(e.at(s, w + 0.3), e.lift(s)), _v(e.at(s, -w - 0.3), e.lift(s)), Vector3(out.x, 0, out.y), STONE)
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.build()
+	mi.position.y = e.base
 	var deck := b.begin_deck(e.pa, e.dir, e.length, w + 0.3, e)
 	b.sheet(deck, mi)
 	b.add_child(mi)
@@ -67,18 +69,30 @@ static func build(b: CityBuilder, e: RoadGraph.Edge) -> void:
 	var s := 3.0
 	while s < e.length - 3.0:
 		if e.lift(s) < CLEAR + 0.1:
-			b.solid.add(e.at(s), e.dir, Vector2(0.5, w + 0.25), 1.5)
+			b.solid.add(e.at(s), e.way(s), Vector2(0.5, w + 0.25), 1.5)
 		s += 1.0
 	_pillars(b, e)
 	b.end_sight()
 	for end: float in [1.0, -1.0]:
 		var at := 5.0 if end > 0.0 else e.length - 5.0
 		var p := e.at(at, (w + 0.15) * end)
-		b.block(p, 1.6, Vector3(0.1, 3.2, 0.1), e.dir, Color("9aa0a6"))
-		b._plaque("#" + e.name, p, 3.0, 2.6, 0.55, e.dir)
+		b.block(p, 1.6, Vector3(0.1, 3.2, 0.1), e.way(at), Color("9aa0a6"))
+		b._plaque("#" + e.name, p, 3.0, 2.6, 0.55, e.way(at))
 
 ## Steel T-pillars on planted islands, clear of the road that crosses below.
 static func _pillars(b: CityBuilder, e: RoadGraph.Edge) -> void:
+	if e.bow != 0.0: # it leaves the middle of the road, so it only stands there next to its ramps
+		_pillar(b, e, 31.0)
+		_pillar(b, e, e.length - 31.0)
+		var mid := e.length * 0.5
+		var y := e.lift(mid) - THICK
+		var away := -e.right * signf(e.bow)
+		var leg := e.at(mid) + away * LEG
+		b.landmark(leg, y * 0.5, Vector3(0.8, y, 0.8), e.dir, STEEL)
+		b.landmark(leg - away * (LEG * 0.5 + 0.4), y - 0.25, Vector3(LEG + 1.6, 0.5, 0.8), e.dir, STEEL)
+		b.landmark(leg, 0.25, Vector3(1.3, 0.5, 1.3), e.dir, Color("e8e4d8"))
+		b.solid.add(leg, e.dir, Vector2(0.65, 0.65), 1.5)
+		return
 	var s := 0.0
 	while s < e.length:
 		s += 1.0
@@ -92,16 +106,32 @@ static func _pillars(b: CityBuilder, e: RoadGraph.Edge) -> void:
 				clear = false
 		if not clear:
 			continue
-		var y := e.lift(s) - THICK
-		b.landmark(p, y * 0.5, Vector3(0.7, y, 0.7), e.dir, STEEL)
-		b.landmark(p, y - 0.2, Vector3(e.half * 1.8, 0.4, 0.8), e.dir, STEEL)
-		b.solid.add(p, e.dir, Vector2(1.7, 1.1), 1.5)
-		b.landmark(p, 0.14, Vector3(2.2, 0.28, 3.4), e.dir, Color("e8e4d8"))
-		b.landmark(p, 0.32, Vector3(1.8, 0.2, 3.0), e.dir, Color("4f8a3c"))
-		for i in 4:
-			var q := p + e.dir * (1.05 if i % 2 else -1.05) + e.right * (0.5 if i < 2 else -0.5)
-			b.landmark(q, 0.55, Vector3(0.6, 0.4, 0.6), e.dir, [Color("d8432e"), Color("e8b83a"), Color("5fa03a"), Color("d98ac0")][i])
+		_pillar(b, e, s)
 		s += 14.0
+
+static func _pillar(b: CityBuilder, e: RoadGraph.Edge, s: float) -> void:
+	var p := e.at(s)
+	var on := e.way(s)
+	var y := e.lift(s) - THICK
+	b.landmark(p, y * 0.5, Vector3(0.7, y, 0.7), on, STEEL)
+	b.landmark(p, y - 0.2, Vector3(e.half * 1.8, 0.4, 0.8), on, STEEL)
+	b.solid.add(p, on, Vector2(1.7, 1.1), 1.5)
+	b.landmark(p, 0.14, Vector3(2.2, 0.28, 3.4), on, Color("e8e4d8"))
+	b.landmark(p, 0.32, Vector3(1.8, 0.2, 3.0), on, Color("4f8a3c"))
+	for i in 4:
+		var q := p + on * (1.05 if i % 2 else -1.05) + on.orthogonal() * (0.5 if i < 2 else -0.5)
+		b.landmark(q, 0.55, Vector3(0.6, 0.4, 0.6), on, [Color("d8432e"), Color("e8b83a"), Color("5fa03a"), Color("d98ac0")][i])
+
+const LEG := 4.3                   ## a bent one leans on a leg at the kerb, this far from its middle
+
+## No trees or stalls on the pavement a bent flyover passes over.
+static func keep_clear(b: CityBuilder, e: RoadGraph.Edge) -> void:
+	var s := BEND_FROM
+	while s < e.length - BEND_FROM:
+		b.vistas.add(e.at(s) - e.right * signf(e.bow) * 1.5, e.dir, Vector2(1.6, e.half + 3.0))
+		s += 3.0
+
+const BEND_FROM := 24.0
 
 static func _slab(k: MeshKit, e: RoadGraph.Edge, s0: float, s1: float, l0: float, l1: float, y0: float, y1: float, col: Color) -> void:
 	k.quad(_v(e.at(s0, l0), y0), _v(e.at(s1, l0), y1), _v(e.at(s1, l1), y1), _v(e.at(s0, l1), y0), Vector3.UP, col)

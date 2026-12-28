@@ -7,8 +7,9 @@ class_name MapEditor extends PixelUI
 
 signal leave(what: String)           ## "ride", "title" or "again": back here in a new city
 
-enum {SELECT, ROAD, BUILD, PLACE, WATER, LAND}
-const TOOLS := ["Select", "Road", "Build", "Depot", "Water", "Land"]
+enum {SELECT, ROAD, BUILD, PLACE, WATER, LAND, BRIDGE}
+const TOOLS := [["Select", SELECT], ["Road", ROAD], ["Bridge", BRIDGE], ["Build", BUILD], ["Depot", PLACE], ["Water", WATER], ["Land", LAND]]
+const STYLES := ["Plain", "Steel", "Cables", "Arch"] ## as CityData.PLAIN and so on
 const SIDE := 204.0
 const TYPES := ["Alley", "Street", "Avenue"]
 const GROUP_COL := [Color("8d7f6a"), Color("c8553d"), Color("b98a3c"), Color("8a5fa8"), Color("4f8a4a"), Color("d08a4a"), Color("d8b14a"), Color("7a8fa0")]
@@ -56,6 +57,13 @@ var water := 0
 var soil := "rice_young"              ## kind of field or land to put down
 var lay := 0.0                        ## and how far it is turned
 var _plots := {}                      ## land -> how it looks, for pieces the city does not have yet
+var net: RoadGraph                     ## the roads as the map has them now
+var style := 0                         ## of the next bridge
+var _decks := {}                       ## bridges the city does not have yet: key -> model
+var _port: Node3D                      ## the airport on its way elsewhere
+var _port_was := Transform3D.IDENTITY
+var _port_fits := true
+var _mowed := 0
 var troubles: Array = []
 var playable := true
 var message := ""
@@ -143,7 +151,7 @@ func _process(dt: float) -> void:
 
 ## Whether Q and E turn a building rather than the view.
 func _turns() -> bool:
-	return tool in [BUILD, LAND] or not sel.is_empty() and sel[0] in ["buildings", "lands"]
+	return tool in [BUILD, LAND] or not sel.is_empty() and sel[0] in ["buildings", "lands", "airport"]
 
 func _swing(by: float) -> void:
 	map3.yaw = wrapf(map3.yaw + by, -PI, PI)
@@ -184,6 +192,8 @@ func _list(what: String) -> Array:
 		"fuels": return CityData.FUELS
 		"lakes": return CityData.LAKES
 		"lands": return CityData.LANDS
+		"bridges": return CityData.BRIDGES
+		"airport": return [CityData.AIRPORT]
 	return CityData.BASINS
 
 func _item():
@@ -234,6 +244,7 @@ func _swap(from: Array, to: Array, none: String) -> void:
 func _check() -> void:
 	var g := RoadGraph.new()
 	g.build()
+	net = g
 	troubles = CityData.problems(g)
 	var need := CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size()
 	playable = g.edges.filter(func(e): return e.type > 0 and e.length > 24.0).size() > need
@@ -273,10 +284,10 @@ func pick(what: String, i: int) -> void:
 func _show_name() -> void:
 	_naming = []
 	_name.hide()
-	if sel.is_empty() or not sel[0] in ["roads", "warehouses", "garages", "fuels"]:
+	if sel.is_empty() or not sel[0] in ["roads", "bridges", "warehouses", "garages", "fuels"]:
 		return
 	_naming = sel.duplicate()
-	_name.text = _item()[0] if sel[0] == "roads" else _item().name
+	_name.text = _item()[0] if sel[0] in ["roads", "bridges"] else _item().name
 	_name.editable = not (sel[0] == "roads" and locked(_item()))
 	_name.position = Vector2(size.x - SIDE + 8, 80)
 	_name.size = Vector2(SIDE - 16, 18)
@@ -288,7 +299,7 @@ func _rename() -> void:
 		return
 	begin()
 	var it = _list(_naming[0])[_naming[1]]
-	if _naming[0] == "roads":
+	if _naming[0] in ["roads", "bridges"]:
 		it[0] = t
 	else:
 		it.name = t
@@ -317,6 +328,10 @@ func under(p: Vector2) -> Array:
 	var r := nearest_road(p, -1, 3.0 / map.scale)
 	if not r.is_empty() and (best.is_empty() or area > 400.0):
 		return ["roads", r.i]
+	for i in CityData.BRIDGES.size():
+		var q: Array = CityData.BRIDGES[i]
+		if Geometry2D.get_closest_point_to_segment(p, Vector2(q[1], q[2]), Vector2(q[3], q[4])).distance_to(p) < RoadGraph.HALF[1] + 3.0 / map.scale:
+			return ["bridges", i]
 	var pool := _pool(p, best)
 	if not pool.is_empty():
 		return pool
@@ -334,7 +349,7 @@ func under(p: Vector2) -> Array:
 			var b: Array = CityData.BASINS[i]
 			if p.distance_to(Vector2(b[0], b[1])) < b[2]:
 				return ["basins", i]
-	return []
+	return ["airport", 0] if Airport.holds(p) else []
 
 ## What the pointer is on. In the city that is whatever stands in front, not the ground behind it.
 func pointed() -> Array:
@@ -350,6 +365,9 @@ func pointed() -> Array:
 		for i in _list(l[0]).size():
 			if map.to_map(_stands(l[0], i)).distance_to(mouse) < 8.0:
 				return [l[0], i]
+	for i in net.spans:
+		if Geometry2D.is_point_in_polygon(mouse, _deck(net.spans[i])):
+			return ["bridges", i]
 	var to := map3.toward()
 	var u := Vector2(to.x, to.z).normalized()
 	var rise := to.y / Vector2(to.x, to.z).length()
@@ -365,6 +383,11 @@ func pointed() -> Array:
 			if d > front:
 				front = d
 				best = ["buildings", i]
+	for q in _port_boxes():
+		var d := _reach(p, u, q[3] / rise, q[0], q[1], q[2])
+		if d > front:
+			front = d
+			best = ["airport", 0]
 	var far := 60.0 / rise
 	var mid := p + u * far * 0.5
 	for id in _grid()._near(mid - (u * far * 0.5).abs() - Vector2.ONE * 9, mid + (u * far * 0.5).abs() + Vector2.ONE * 9):
@@ -463,6 +486,109 @@ func _join(p: Vector2, skip := -1) -> Vector2:
 			return (r.q * 10.0).round() / 10.0
 	return p.round()
 
+## The spot on a road where a bridge can start near p, or INF.
+func _dock(p: Vector2) -> Vector2:
+	var best := Vector2.INF
+	var score := maxf(10.0, 14.0 / map.scale)
+	for r in CityData.ROADS:
+		if locked(r):
+			continue
+		var pts := points_of(r)
+		for q: Vector2 in [pts[0], pts[-1]]: # a road's end draws from further away
+			if q.distance_to(p) * 0.6 < score:
+				score = q.distance_to(p) * 0.6
+				best = q
+		for k in pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(p, pts[k], pts[k + 1])
+			if q.distance_to(p) < score:
+				score = q.distance_to(p)
+				best = (q * 10.0).round() / 10.0
+	return best
+
+func _add_bridge(a: Vector2, z: Vector2) -> void:
+	begin()
+	var n := 1
+	while CityData.BRIDGES.any(func(r): return r[0] == "Cầu Mới %d" % n):
+		n += 1
+	CityData.BRIDGES.append(["Cầu Mới %d" % n, a.x, a.y, z.x, z.y, style])
+	end()
+	draft.clear()
+	tool = SELECT
+	pick("bridges", CityData.BRIDGES.size() - 1)
+	_bridge_note("Bridge added. Name it on the right")
+
+## Says what is wrong with the chosen bridge, or that all is well.
+func _bridge_note(fine := "") -> void:
+	var why := troubles.filter(func(t): return t[0] == "bridges" and t[1] == sel[1])
+	if not why.is_empty():
+		say(why[0][2])
+	elif fine != "":
+		say(fine)
+
+## The outline of a bridge's deck on the screen.
+func _deck(e: RoadGraph.Edge) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := maxi(2, ceili(e.length / 12.0))
+	for side: float in [-1.0, 1.0]:
+		for i in n + 1:
+			var s := e.length * (i if side < 0.0 else n - i) / n
+			var p := e.at(s, e.half * side)
+			out.append(map.to_map(p) if flat else map3.lift(p, e.top(s) - Terrain.h(p)))
+	return out
+
+# ---------------------------------------------------------------- the airport
+func _port_boxes() -> Array:
+	return [[Airport.at(Vector2(640, -501)), Airport.EAST, Vector2(82, 11), 12.0], [Airport.at(Vector2(752, -516)), Airport.EAST, Vector2(3.4, 3.4), 27.0]]
+
+func _port_ground(r := Airport.LAND) -> Array:
+	return [Airport.at(r.get_center()), Airport.EAST, r.size * 0.5]
+
+## The place beside the nearest street, facing it, or {} when there is none close by.
+func _port_by_road(c: Vector2) -> Dictionary:
+	var best := {}
+	var least := 90.0
+	for r in CityData.ROADS:
+		if r[1] == 0:
+			continue
+		var pts := points_of(r)
+		for k in pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(c, pts[k], pts[k + 1])
+			var d := q.distance_to(c)
+			if d < least and d > 0.1:
+				least = d
+				var out := (q - c) / d
+				var gap: float = Airport.LAND.end.y - Airport.HALL.y + RoadGraph.HALF[r[1]] + RoadGraph.WALK[r[1]] + 0.3
+				var at := q - out * gap
+				best = {"at": [snappedf(at.x, 0.1), snappedf(at.y, 0.1)], "turn": snappedf(rad_to_deg(atan2(-out.x, out.y)), 0.1)}
+	return best
+
+func _move_port(c: Vector2) -> void:
+	var there := {"at": [snappedf(c.x, 0.1), snappedf(c.y, 0.1)], "turn": CityData.AIRPORT.turn}
+	var by := _port_by_road(c) if snap else {}
+	if not by.is_empty():
+		CityData.put_airport(by)
+		_port_fits = CityData.airport_trouble().is_empty()
+		if _port_fits:
+			return
+	CityData.put_airport(there)
+	_port_fits = CityData.airport_trouble().is_empty()
+
+## Where it does not fit it goes back to where it came from.
+func _set_port() -> void:
+	var why := CityData.airport_trouble()
+	_port_fits = true
+	if why.is_empty() or hash(_before.get("airport", CityData.AIRPORT)) == hash(CityData.AIRPORT):
+		return
+	CityData.put_airport(_before.airport.duplicate(true))
+	say(why[0])
+
+func _find_port() -> void:
+	_use(SELECT)
+	pick("airport", 0)
+	map.focus = Airport.at(Airport.LAND.get_center())
+	map.zoom = minf(map.zoom, 2.6)
+	_moved()
+
 static func inside(p: Vector2) -> bool:
 	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS)) or p.x < 1000.0 and p.y < 800.0 and p.y > -880.0 and p.x > -60.0 and CityData.across(p) and FarBank.dry(p, 3.0)
 
@@ -532,8 +658,42 @@ func _sync() -> void:
 		var h := city.house_at(Vector2(p[0], p[1]))
 		if h >= 0:
 			houses[h] = true
+	for i in net.spans:
+		var k := FarBank.bridge_key(net.spans[i])
+		if not built.get(k, []).is_empty():
+			left.erase(built[k].pop_back())
+			continue
+		used[k] = true
+		if not _decks.has(k):
+			_decks[k] = city.sample_bridge(net, net.spans[i])
+			city.add_child(_decks[k])
+		for q in Riverside.shade(_decks[k], net.spans[i]):
+			_clear(houses, q)
+	for k in _decks.keys():
+		if not used.has(k):
+			_decks[k].queue_free()
+			_decks.erase(k)
+	var grounds := []
+	for k in _decks:
+		for i in net.spans:
+			if FarBank.bridge_key(net.spans[i]) == k:
+				var e: RoadGraph.Edge = net.spans[i]
+				grounds.append(PackedVector2Array([e.at(0, -5.0), e.at(e.length, -5.0), e.at(e.length, 5.0), e.at(0, 5.0)]))
+	var here: Array = built.get(Airport.key(), [])
+	if here.is_empty():
+		if _port == null:
+			_port = city.sample_airport()
+			_port_was = Airport.pose()
+			city.add_child(_port)
+		_port.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0.06, 0)) * Airport.pose() * _port_was.affine_inverse()
+		_clear(houses, _port_ground())
+		if _drag == "":
+			grounds.append(_ring_of(_port_ground()))
+	else:
+		left.erase(here.pop_back())
+	if _port != null:
+		_port.visible = not Airport.key() in city.items.map(func(i): return i.key)
 	var fresh := {}
-	var had := _plots.keys()
 	for i in CityData.LANDS.size():
 		var k := Lands.key(CityData.LANDS[i])
 		if not built.get(k, []).is_empty():
@@ -554,13 +714,20 @@ func _sync() -> void:
 		if not fresh.has(k):
 			_plots[k].queue_free()
 			_plots.erase(k)
-	if _plots.keys() != had:
-		city.mow(CityData.LANDS.filter(func(l): return _plots.has(Lands.key(l)) and Lands.sound(Lands.shape(l))).map(func(l): return Lands.shape(l)))
+	grounds.append_array(CityData.LANDS.filter(func(l): return _plots.has(Lands.key(l)) and Lands.sound(Lands.shape(l))).map(func(l): return Lands.shape(l)))
+	if hash(grounds) != _mowed:
+		_mowed = hash(grounds)
+		city.mow(grounds)
 	_lay_ribbons(houses)
-	_pending = _pending or not fresh.is_empty() or left.keys().any(func(i): return city.items[i].key.begins_with("land "))
+	_pending = _pending or not fresh.is_empty() or not _decks.is_empty() or left.keys().any(func(i): return ["land", "bridge", "airport"].has(city.items[i].key.get_slice(" ", 0)))
 	_hidden = houses
 	city.hide_things(houses, left)
 	queue_redraw()
+
+static func _ring_of(q: Array) -> PackedVector2Array:
+	var u: Vector2 = q[1] * q[2].x
+	var v: Vector2 = q[1].orthogonal() * q[2].y
+	return PackedVector2Array([q[0] - u - v, q[0] + u - v, q[0] + u + v, q[0] - u + v])
 
 func _clear(houses: Dictionary, q: Array) -> void:
 	for h in _grid().all_hits(q[0], q[1], q[2] - Vector2(0.1, 0.1)):
@@ -620,6 +787,12 @@ func _lay_ribbons(houses: Dictionary) -> void:
 						var d := pts[i + 1] - pts[i]
 						if d.length() > 0.1:
 							_clear(houses, [(pts[i] + pts[i + 1]) * 0.5, d.normalized(), Vector2(d.length() * 0.5, walk)])
+	for i in net.spans: # the way up to a new bridge
+		if _decks.has(FarBank.bridge_key(net.spans[i])):
+			for way in net.leads.get(i, []):
+				any = true
+				_strip(k, way[0], way[1], RoadGraph.HALF[1] + 0.3, 0.24, Color("c9c2b2"))
+				_strip(k, way[0], way[1], RoadGraph.HALF[1], 0.27, Color("55585e"))
 	if _ribbons == null:
 		_ribbons = MeshInstance3D.new()
 		var m := ShaderMaterial.new()
@@ -744,6 +917,11 @@ func turn_by(deg: float) -> void:
 		begin()
 		_item().turn = fposmod(_item().get("turn", 0.0) + deg + 180.0, 360.0) - 180.0
 		end()
+	elif not sel.is_empty() and sel[0] == "airport":
+		begin()
+		CityData.put_airport({"at": CityData.AIRPORT.at.duplicate(), "turn": fposmod(CityData.AIRPORT.turn + deg + 180.0, 360.0) - 180.0})
+		_set_port()
+		end()
 	elif not sel.is_empty() and sel[0] == "lands":
 		var mid := Lands.bounds(_ring()).get_center()
 		var line := []
@@ -796,6 +974,9 @@ func remove() -> void:
 			vtx = -1
 			end()
 			return
+	elif sel[0] == "airport":
+		say("The city needs its airport. Drag it somewhere else")
+		return
 	elif sel[0] == "warehouses" and it.id == "ga":
 		say("Every shift starts at this depot, so it has to stay")
 		return
@@ -879,6 +1060,8 @@ func finish_road() -> void:
 			n += 1
 		CityData.ROADS.append(["%s %d" % [["Ngõ Mới", "Phố Mới", "Đường Mới"][road_type], n], road_type, flat])
 		end()
+		if road_type == 0: # called after the street it opens onto
+			CityData.ROADS[-1][0] = CityData.alley_name(CityData.ROADS, CityData.ROADS.size() - 1)
 		draft.clear()
 		tool = SELECT
 		pick("roads", CityData.ROADS.size() - 1)
@@ -923,9 +1106,13 @@ func _gui_input(e: InputEvent) -> void:
 				else:
 					_press(_spot(mouse))
 			elif _drag != "":
+				if sel == ["airport", 0]:
+					_set_port()
 				_drag = ""
 				_late = true
 				end()
+				if not sel.is_empty() and sel[0] == "bridges":
+					_bridge_note()
 		MOUSE_BUTTON_RIGHT:
 			if e.pressed and tool == ROAD and not draft.is_empty():
 				finish_road()
@@ -951,6 +1138,14 @@ func _press(p: Vector2) -> void:
 			var q := _join(p)
 			if draft.is_empty() or draft[-1].distance_to(q) > 3.0:
 				draft.append(q)
+		BRIDGE:
+			var q := _dock(p)
+			if q == Vector2.INF:
+				say("A bridge starts and ends on a road")
+			elif draft.is_empty():
+				draft.append(q)
+			elif draft[0].distance_to(q) > 3.0:
+				_add_bridge(draft[0], q)
 		LAND:
 			var on := _handle(p)
 			if on != ["point"]:
@@ -1028,6 +1223,11 @@ func _handle(p: Vector2) -> Array:
 				CityData.reshape_lake(_item(), pts)
 				vtx = k + 1
 				return ["point"]
+	if not sel.is_empty() and sel[0] == "bridges":
+		for k in 2:
+			if map.to_map(Vector2(_item()[1 + k * 2], _item()[2 + k * 2])).distance_to(mouse) < 7.0:
+				vtx = k
+				return ["point"]
 	if not sel.is_empty() and sel[0] == "roads" and not locked(_item()):
 		var pts := points_of(_item())
 		for k in pts.size():
@@ -1068,6 +1268,8 @@ func _choose(hit: Array, p: Vector2) -> void:
 			begin()
 			_drag = "road"
 			_grab = p
+	elif sel[0] == "bridges":
+		pass # it moves by its ends
 	elif sel[0] == "lands":
 		if same:
 			begin()
@@ -1099,6 +1301,12 @@ func _dragging(p: Vector2) -> void:
 				ring[vtx * 2 + 1] = snappedf(p.y, 0.5)
 				if Lands.sound(Lands.shape([it[0], ring])) or not Lands.sound(Lands.shape(it)): # it stops before its sides cross
 					it[1] = ring
+		"point" when sel[0] == "bridges":
+			var q := _dock(p)
+			if q == Vector2.INF:
+				q = p.round()
+			it[1 + vtx * 2] = q.x
+			it[2 + vtx * 2] = q.y
 		"point" when sel[0] == "lakes":
 			if inside(p):
 				var pts := CityData.lake_corners(it)
@@ -1127,6 +1335,9 @@ func _dragging(p: Vector2) -> void:
 				_grab += d
 		"thing":
 			var c := p - _grab
+			if sel[0] == "airport":
+				_move_port(c)
+				return
 			if not inside(c):
 				return
 			if sel[0] == "buildings":
@@ -1355,6 +1566,19 @@ func _mark(what: Array, col: Color, wide: float) -> void:
 		"lakes":
 			var l: Array = CityData.LAKES[what[1]]
 			_outline(_edge(CityData.lake_shape(l)), col, wide)
+		"bridges":
+			var q: Array = CityData.BRIDGES[what[1]]
+			if _drag == "" and net.spans.has(what[1]):
+				_outline(_deck(net.spans[what[1]]), col, wide)
+			else:
+				_draw_street([q[0], 1, q.slice(1, 5)], col, wide)
+		"airport":
+			if not _port_fits:
+				col = RED
+			for r in [Airport.LAND, Airport.RUNWAY]:
+				_outline(_corners(_port_ground(r)), col, wide)
+			if not flat:
+				_draw_box(_port_boxes()[0], 12.0, col, wide)
 
 func _edge(p: PackedVector2Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -1369,7 +1593,8 @@ func called(what: Array) -> String:
 	match what[0]:
 		"house": return "House"
 		"buildings": return Landmarks.KINDS[CityData.BUILDINGS[what[1]].kind].name if Landmarks.KINDS.has(CityData.BUILDINGS[what[1]].kind) else "?"
-		"roads": return CityData.ROADS[what[1]][0]
+		"roads", "bridges": return _list(what[0])[what[1]][0]
+		"airport": return "Airport"
 		"lakes": return "Lake"
 		"lands": return Lands.KINDS[CityData.LANDS[what[1]][0]].name
 		"basins": return "Flood zone"
@@ -1432,12 +1657,14 @@ func _draw_map() -> void:
 				map.seg(self, pts[k], pts[k + 1], col, wide)
 				if k > 0 and wide > 4.0:
 					draw_circle(map.to_map(pts[k]), wide * 0.5, col)
-	for q in CityData.BRIDGES: # they come with the roads that lead to both ends
+	for i in CityData.BRIDGES.size():
+		var q: Array = CityData.BRIDGES[i]
 		var ends := [Vector2(q[1], q[2]), Vector2(q[3], q[4])]
-		if ends.all(func(p): return CityData.ROADS.any(func(r): return points_of(r).has(p))):
-			var broad := maxf(2.0, RoadGraph.HALF[1] * 2.0 * map.scale)
-			map.seg(self, ends[0], ends[1], INK, broad + 2.0)
-			map.seg(self, ends[0], ends[1], MapView.DECK, broad)
+		var broad := maxf(2.0, RoadGraph.HALF[1] * 2.0 * map.scale)
+		map.seg(self, ends[0], ends[1], INK, broad + 2.0)
+		map.seg(self, ends[0], ends[1], RED if _bad("bridges", i) else GOLD if sel == ["bridges", i] else MapView.DECK, broad)
+	if sel == ["airport", 0] or _bad("airport", 0):
+		_mark(["airport", 0], GOLD if not _bad("airport", 0) else RED, 2.0)
 	for way: PackedVector2Array in [Train.LINE, Train.branch()]:
 		for i in way.size() - 1:
 			map.seg(self, way[i], way[i + 1], INK, 3.0)
@@ -1485,6 +1712,11 @@ func _draw_handles() -> void:
 				draw_rect(Rect2(((e[k] + n) * 0.5).floor() - Vector2(2, 2), Vector2(4, 4)), TEXT, false, 1.0)
 			draw_rect(Rect2(e[k].floor() - Vector2(4, 4), Vector2(8, 8)), INK)
 			draw_rect(Rect2(e[k].floor() - Vector2(3, 3), Vector2(6, 6)), LIME if k == vtx else TEXT)
+	if not sel.is_empty() and sel[0] == "bridges":
+		for k in 2:
+			var p := map.to_map(Vector2(_item()[1 + k * 2], _item()[2 + k * 2])).floor()
+			draw_rect(Rect2(p - Vector2(5, 5), Vector2(10, 10)), INK)
+			draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), LIME if k == vtx else TEXT)
 	if not sel.is_empty() and sel[0] == "roads" and not locked(_item()):
 		var pts := points_of(_item())
 		for k in pts.size():
@@ -1512,6 +1744,14 @@ func _draw_new() -> void:
 			draw_rect(Rect2(map.to_map(p).floor() - Vector2(2, 2), Vector2(5, 5)), TEXT)
 		if draft.size() > 0:
 			shadow_text(mouse + Vector2(10, -14), "%d m" % draft[-1].distance_to(q), GOLD)
+	elif tool == BRIDGE:
+		var q := _dock(m)
+		var z := q if q != Vector2.INF else m
+		if not draft.is_empty():
+			_draw_street(["", 1, [draft[0].x, draft[0].y, z.x, z.y]], LIME if q != Vector2.INF else RED, 2.0)
+			draw_rect(Rect2(map.to_map(draft[0]).floor() - Vector2(3, 3), Vector2(7, 7)), LIME)
+			shadow_text(mouse + Vector2(10, -14), "%d m" % draft[0].distance_to(z), GOLD)
+		draw_rect(Rect2(map.to_map(z).floor() - Vector2(3, 3), Vector2(7, 7)), LIME if q != Vector2.INF else RED)
 	elif tool == LAND:
 		var near: bool = not sel.is_empty() and sel[0] == "lands" and Array(_edge(_ring())).any(func(q): return q.distance_to(mouse) < 8.0)
 		if _drag == "" and not near and land_at(m).is_empty():
@@ -1549,6 +1789,10 @@ func _labels(seen: Rect2) -> void:
 			var named: String = Landmarks.KINDS[b.kind].name
 			if seen.has_point(q[0]) and (sel == ["buildings", i] or q[2].x * 2.0 * map.scale > width(named) * 0.6):
 				put.call(map.to_map(q[0]), named, TEXT)
+	put.call(map.to_map(Airport.at(Airport.LAND.get_center())), "Airport", TEXT)
+	if map.zoom > 1.7:
+		for q in CityData.BRIDGES:
+			put.call(map.to_map((Vector2(q[1], q[2]) + Vector2(q[3], q[4])) * 0.5), q[0], TEXT)
 	for t in [2, 1, 0]:
 		if map.zoom < [6.0, 3.0, 1.7][t]:
 			continue
@@ -1619,9 +1863,10 @@ func _draw_panel() -> void:
 	draw_rect(Rect2(x, 0, SIDE, size.y), PANEL)
 	draw_line(Vector2(x, 0), Vector2(x, size.y), LINE)
 	hot.append([Rect2(x, 0, SIDE, size.y), func(): pass, null])
-	var w := floorf((SIDE - 8) / 3)
-	for i in 6:
-		button(Rect2(x + 5 + (i % 3) * w, 4 + (i / 3) * 19, w - 1, 18), TOOLS[i], _use.bind(i), true, GREEN if i == tool else GREY)
+	var w := floorf((SIDE - 8) / 4)
+	for i in TOOLS.size():
+		button(Rect2(x + 5 + (i % 4) * w, 4 + (i / 4) * 19, w - 1, 18), TOOLS[i][0], _use.bind(TOOLS[i][1]), true, GREEN if TOOLS[i][1] == tool and sel != ["airport", 0] else GREY)
+	button(Rect2(x + 5 + 3 * w, 23, w - 1, 18), "Airport", _find_port, true, GREEN if sel == ["airport", 0] else GREY)
 	var y := 46.0
 	match tool:
 		SELECT: _panel_select(x, y)
@@ -1633,6 +1878,10 @@ func _draw_panel() -> void:
 			if draft.size() >= 2:
 				button(Rect2(x + 8, y + 24, SIDE - 16, 18), "Finish road", finish_road)
 		BUILD: _panel_build(x, y)
+		BRIDGE:
+			text(Vector2(x + 8, y), "New bridge", GOLD)
+			y = _chips(STYLES, style, y + 18, func(i): style = i, 2)
+			_note(y, ["Click a road where it starts,", "then a road where it ends.", "It climbs from both, so", "leave room for roads below.", "Esc: start again."])
 		PLACE:
 			text(Vector2(x + 8, y), "New stop for riders", GOLD)
 			y = _chips(PLACES.map(func(p): return p[1]), place, y + 18, func(i): place = i, 1)
@@ -1799,6 +2048,30 @@ func _panel_select(x: float, y: float) -> void:
 			_snap_button(x, y + 24)
 			button(Rect2(x + 8, y + 44, wide, 18), "Copy  [Ctrl+D]", copy, true, GREY)
 			button(Rect2(x + 8, y + 64, wide, 18), "Delete  [Del]", remove, true, Color("d85545"))
+		"bridges":
+			var on := Vector2(it[1], it[2]).distance_to(Vector2(it[3], it[4]))
+			text(Vector2(x + 8, y), "Bridge, %d m" % on, GOLD)
+			text(Vector2(x + 8, y + 16), "Name", DIM)
+			y = _chips(STYLES, it[5], 104, func(i):
+				begin()
+				it[5] = i
+				end(), 2)
+			y = _note(y, ["Drag either end to another", "spot on a road."])
+			button(Rect2(x + 8, y, wide, 18), "Delete  [Del]", remove, true, Color("d85545"))
+		"airport":
+			text(Vector2(x + 8, y), "Airport", GOLD)
+			_step(y + 20, "Turn", "%d°" % roundi(it.turn), turn_by, 15.0)
+			button(Rect2(x + 8, y + 40, wide, 18), "Face the road", func():
+				begin()
+				var by := _port_by_road(at_of(CityData.AIRPORT))
+				if by.is_empty():
+					say("No street close enough")
+				else:
+					CityData.put_airport(by)
+					_set_port()
+				end(), true, GREY)
+			_snap_button(x, y + 60)
+			_note(y + 84, ["Drag it to open land over", "the river, beside a street.", "Houses, fields and lanes", "make way, streets do not."])
 		"lands":
 			_panel_land(x, y)
 		"lakes", "basins":

@@ -8,6 +8,7 @@ global uniform float wetness;
 varying vec3 w;
 uniform float gloss = 0.0;
 uniform bool keep_whole = false;
+uniform float low = 2.4;        // nothing is cut below this height above the rider's wheels
 uniform float sway = 0.0;       // trees: how far they bend in the wind
 global uniform vec2 wind;       // direction times strength
 varying vec3 v_col;
@@ -27,7 +28,9 @@ void vertex() {
 	}
 	vec3 c = COLOR.rgb;
 	v_glow = UV.y;
-	if (UV.x > 2.5) {
+	if (UV.x > 3.5) {
+		c = INSTANCE_CUSTOM.rgb * COLOR.rgb;
+	} else if (UV.x > 2.5) {
 		c = INSTANCE_CUSTOM.rgb;
 		v_glow = INSTANCE_CUSTOM.a;
 	} else if (UV.x > 1.5) {
@@ -39,7 +42,7 @@ void vertex() {
 }
 
 void fragment() {
-	if (!keep_whole && w.y > iso_focus.y + 2.4 && in_bubble(w, FRAGCOORD.xy, -1.5)) discard;
+	if (!keep_whole && w.y > iso_focus.y + low && in_bubble(w, FRAGCOORD.xy, -1.5)) discard;
 	ALBEDO = v_col * (1.0 - 0.18 * wetness);
 	ROUGHNESS = 0.9;
 	EMISSION = v_col * v_glow * (0.25 + 2.2 * night);

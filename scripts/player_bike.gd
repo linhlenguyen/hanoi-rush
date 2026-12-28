@@ -167,7 +167,7 @@ func _locate() -> Dictionary:
 	if deck < 0:
 		return graph.locate(pos)
 	var e := graph.edges[deck]
-	var lat := (pos - e.pa).dot(e.right)
+	var lat := e.lat_of(pos)
 	return {"edge": deck, "s": clampf((pos - e.pa).dot(e.dir), 0.0, e.length), "dist": absf(lat), "lat": lat}
 
 ## How high the road is here, and how steep ahead.
@@ -349,14 +349,14 @@ const WIND := 15.0                 ## how hard a full gale shoves the bike sidew
 
 ## The wind shoves you off your line: most on the bridges, hardly at all between alley walls.
 func _blow(side: Vector2, v: float, dt: float) -> void:
-	blown = GS.weather.gust(GS.minute, _age) * (1.5 if deck >= 0 else [0.25, 0.8, 1.0][graph.edges[loc.edge].type] if not loc.is_empty() else 1.0)
+	blown = GS.weather.gust(GS.minute, _age) * ((0.0 if graph.edges[deck].under else 1.5) if deck >= 0 else [0.25, 0.8, 1.0][graph.edges[loc.edge].type] if not loc.is_empty() else 1.0)
 	if blown.length() > 0.12 and not pushing:
 		vel += side * blown.dot(side) * WIND * clampf(v / 9.0, 0.0, 1.2) * dt
 
 ## The kerbs of a flyover: [position kept on the deck, normal of the side touched].
 func _parapet() -> Array:
 	var e := graph.edges[deck]
-	var lat := (pos - e.pa).dot(e.right)
+	var lat := e.lat_of(pos)
 	var most := e.half - maxf(RADIUS, wide)
 	var s := (pos - e.pa).dot(e.dir)
 	var side := int(lat > 0.0)

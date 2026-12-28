@@ -358,13 +358,13 @@ const BASE_BUILDINGS := [
 	["bach_thao", -488, -174.5, 0, 1], ["national_assembly", -249, -135, 90, 1], ["party_office", -249, -212, 90, 1],
 	["war_memorial", -249, -184, 0, 1], ["doan_mon", -195, -195, 90, 1], ["foreign_ministry", -195, -116, 0, 1],
 	# khu tập thể
-	["tap_the", -215.4, 471.5, 88.1, 1], ["tap_the", -311.5, 405, 93.3, 1], ["tap_the", -507.6, 146.4, -75.1, 1], ["tap_the", -342.1, 30.3, -90.9, 1],
-	["tap_the", -80, 456.5, 0, 1], ["tap_the", 37.4, 359.3, 87.1, 1], ["tap_the", -526, 426.5, 0, 1], ["tap_the", -450.2, 471.4, 87.6, 1], ["tap_the", -66, -398.2, -88.4, 1],
+	["tap_the_long", -215.4, 471.5, 88.1, 1], ["tap_the", -311.5, 405, 93.3, 1], ["tap_the_long", -507.6, 146.4, -75.1, 1], ["tap_the", -342.1, 30.3, -90.9, 1],
+	["tap_the", -80, 456.5, 0, 1], ["tap_the", 37.4, 359.3, 87.1, 1], ["tap_the", -526, 426.5, 0, 1], ["tap_the", -450.2, 471.4, 87.6, 1], ["tap_the_long", -66, -398.2, -88.4, 1],
 	# the rest of the city
 	["quan_thanh", -290, -315, 0, 1], ["cua_bac", -175, -274, 0, 1], ["water_tower", -2, -288, 0, 1], ["dong_xuan", 59, -238, 0, 1],
-	["history_museum", 218, 82, 0, 1], ["station", -150, 271, 0, 1], ["glass_tower", -440, -31, 0, 1], ["twin_towers", -540, 378, 0, 1],
+	["history_museum", 218, 82, 0, 1], ["station", -150, 271, 0, 1], ["stadium", -433.5, -31, 180, 1], ["twin_towers", -540, 378, 0, 1],
 	["hanoi_museum", -545, 500, 0, 1], ["dong_da_mound", -290, 500, 0, 1], ["bach_khoa", -40, 515, 0, 1], ["two_sisters", 210, 432, 0, 1],
-	["thong_nhat", -35, 395, 0, 1], ["tran_quoc", -372, -345, 0, 1], ["tay_ho_temple", -468, -478, 0, 1], ["thu_le", -545, 0, 0, 1],
+	["thong_nhat", -35, 395, 0, 1], ["tran_quoc", -372, -345, 0, 1], ["tay_ho_temple", -478, -471, 0, 1], ["thu_le", -545, 0, 0, 1],
 	# courts beside the big parks
 	["tennis", -511, -257, -85.8, 1], ["tennis", -481, -254, -85.8, 1], ["tennis", -548, 45, -88.6, 1], ["tennis", -287, 452, -87.8, 1],
 	["tennis", -95, 365, 0, 1], ["tennis", -182, -313, 87, 1],
@@ -400,11 +400,25 @@ const BASE_BASINS := [
 const RIVER := [278,-368, 262,-372, 163,-456, 5,-502, -130,-528, -255,-528, -335,-571, -430,-590, -560,-612, -760,-650]
 ## Everything the maps show, and the outline houses stay inside.
 const WORLD := Rect2(-672, -874, 1484, 1650)
-## The road bridges over the Red River: [name, x, y of the foot by the city, x, y of the other one].
-const BRIDGES := [["Cầu Chương Dương", 277.0, -290.0, 505.0, -290.0], ["Cầu Vĩnh Tuy", 271.0, 322.0, 505.0, 322.0],
-	["Cầu Nhật Tân", -48.3, -501.5, -23.5, -749.0], ["Cầu Đông Trù", 740.0, -364.0, 740.0, -456.0],
-	["Cầu Thanh Trì", 274.0, 557.0, 543.0, 557.0]]
-const FIELD_TRACKS := ["Đường Đồng Nam", "Đường Vườn Dâu", "Đường Cánh Đồng", "Đường Ra Đồng", "Đường Đê Quai"]
+## The road bridges: [name, x, y of one end, x, y of the other, how it is built]. An end lies on a road:
+## at a road's own end the bridge goes straight on, anywhere else a short piece of street leads up to it.
+const BASE_BRIDGES := [["Cầu Chương Dương", 277.0, -290.0, 505.0, -290.0, TRUSS], ["Cầu Vĩnh Tuy", 271.0, 322.0, 505.0, 322.0, PLAIN],
+	["Cầu Nhật Tân", -48.3, -501.5, -48.3, -749.0, CABLES], ["Cầu Đông Trù", 740.0, -364.0, 740.0, -456.0, ARCH],
+	["Cầu Thanh Trì", 274.0, 557.0, 543.0, 557.0, PLAIN]]
+enum {PLAIN, TRUSS, CABLES, ARCH}
+const BASE_AIRPORT := {"at": [582.6, -677.7], "turn": 28.3213}
+## The land in the middle of the river, as x, y of points its shore bends through, and what is on it: see Sandbank.
+const SANDBANK := [277,-514, 280,-470, 306,-442, 336,-418, 352,-376, 366,-335, 380,-300, 384,-280, 394,-267, 409,-264, 421,-272, 423,-286,
+	416,-310, 410,-345, 398,-385, 384,-420, 366,-458, 340,-491, 318,-508, 295,-520]
+const SANDBANK_BEDS := [[318, -478, 17, 13], [362, -398, 14, 15]]
+const SANDBANK_BOATS := [[336.0, -406.0, 0.7], [429.0, -330.0, 0.2], [378.0, -262.0, 1.1]]
+## The green bank under Cầu Nhật Tân, planted like the sandbank: west of the railway, between it and the road, and the land in front of the houses.
+const WOODS := [
+	[-182,-757, -160,-782, -105,-814, -91,-802, -89,-716, -120,-722, -152,-738],
+	[-75,-712, -62,-710, -56,-718, -56,-775, -58,-828, -75,-828],
+	[-62,-710, -42,-695, -15,-687, 22,-688, 60,-696, 100,-707, 126,-724, 148,-741, 60,-741, -10,-743, -40,-744, -56,-741],
+]
+const FIELD_TRACKS := ["Đường Bờ Đê", "Đường Đồng Nam", "Đường Vườn Dâu", "Đường Cánh Đồng", "Đường Ra Đồng", "Đường Đê Quai"]
 ## The shores across the Red River, as x, z of points the water bends through; see shoreline().
 ## Down the south bank of the Đuống, round the confluence, then down the Red River past the villages.
 const FAR := [1400,-270, 1250,-290, 1100,-368, 960,-414, 870,-402, 800,-383, 740,-373, 680,-378, 620,-394, 575,-396, 535,-382, 508,-358,
@@ -412,14 +426,15 @@ const FAR := [1400,-270, 1250,-290, 1100,-368, 960,-414, 870,-402, 800,-383, 740
 	522,520, 548,600, 580,700, 598,790, 585,880, 550,960, 530,1040, 550,1200, 560,1400]
 ## Down the north bank of the Đuống, round the airport, then up the Red River to the west.
 const FAR_NORTH := [1400,-330, 1250,-352, 1100,-430, 960,-478, 870,-462, 800,-441, 740,-434, 680,-438, 635,-447, 594,-455, 558,-468, 524,-491, 500,-522,
-	478,-566, 463,-609, 450,-648, 435,-682, 410,-710, 371,-729, 313,-740, 250,-745, 189,-745, 60,-739, -130,-745, -330,-796, -560,-846, -800,-896, -1300,-960]
+	478,-566, 463,-609, 450,-648, 435,-682, 410,-710, 371,-729, 313,-740, 250,-745, 189,-745, 152,-741, 126,-724, 100,-707,
+	60,-696, 22,-688, -15,-687, -42,-695, -64,-711, -90,-715, -122,-722, -152,-737, -186,-757, -330,-796, -560,-846, -800,-896, -1300,-960]
 ## The city's side, south of where anyone can ride.
 const NEAR_SOUTH := [288,578, 294,620, 315,690, 338,770, 332,860, 305,940, 288,1020, 300,1200, 300,1400]
 ## Roads that came after the first version of the map; saved maps from before get them when
 ## they are read, in place of any of LAID_BEFORE (version 4 moved the airport and its bridge).
 const NEW_ROADS := [
 	["Cầu Nhật Tân", 1, [-50, -484.6, -48.3, -501.5]],
-	["Võ Nguyên Giáp", 1, [-23.5, -749, -12, -768]], # as wide as the bridges at either end, and an avenue between them
+	["Võ Nguyên Giáp", 1, [-48.3, -749, -43, -762, -12, -768]], # as wide as the bridges at either end, and an avenue between them
 	["Võ Nguyên Giáp", 2, [-12, -768, 165, -767, 212, -776, 239, -776, 290, -769, 352, -756, 414, -739, 451, -713, 484, -695, 660, -600, 710, -566, 732, -539, 738, -515, 740, -474]],
 	["Võ Nguyên Giáp", 1, [740, -474, 740, -456]],
 	["Đê Sông Đuống", 1, [740, -364, 740, -346, 690, -341, 620, -344, 521, -338, 521, -290]],
@@ -457,6 +472,29 @@ const SOUTH_PLACES := {
 	"garages": [{"id": "g7", "name": "Sửa Xe Đa Tốn", "at": [715, 573]}],
 	"fuels": [{"id": "f11", "name": "Xăng Đông Dư", "at": [560, 497]}],
 }
+## With version 13: a village road to Cầu Đông Trù, and somewhere to fill up and mend a bike by the airport.
+const DYKE_LANE := ["Đường Bờ Đê", 0, [740,-346, 742,-326, 741.5,-313, 738.5,-305, 736,-292, 733,-279, 731,-267, 729,-253.4]]
+const AIRPORT_PLACES := {
+	"garages": [{"id": "g_airport", "name": "Sửa Xe Sân Bay", "at": [585, -622]}],
+	"fuels": [{"id": "f_airport", "name": "Xăng Sân Bay", "at": [548, -643]}],
+}
+## And with version 12: the old lanes between West Lake and the dyke, and the isle of the Tây Hồ temple.
+const LAKE_ROADS := [
+	["Xuân Diệu", 1, [-450, -561.3, -444, -546, -400, -525, -351, -498, -316, -474, -285, -455]],
+	["Ngõ 28 Xuân Diệu", 0, [-388, -518.4, -378.5, -535]],
+	["Ngõ 52 Xuân Diệu", 0, [-367, -506.8, -355.5, -527.5]],
+	["Ngõ 76 Xuân Diệu", 0, [-343, -492.5, -331.5, -509.5]],
+	["Đặng Thai Mai", 1, [-478, -560.3, -480, -535, -478, -512, -478, -493]],
+	["Ngõ 36 Đặng Thai Mai", 0, [-478, -493, -496, -489, -501, -470, -496, -452, -478, -446]],
+	["Ngõ 42 Đặng Thai Mai", 0, [-478, -493, -460, -489, -455, -470, -460, -452, -478, -446]],
+]
+const HOTELS := [
+	{"kind": "lake_hotel", "label": "SEN HỒ TÂY", "at": [-315.8, -451.9], "turn": -148.5, "scale": 1},
+	{"kind": "lake_hotel", "label": "HOA ĐÀO", "at": [-298.2, -485.1], "turn": 31.5, "scale": 1},
+]
+## West Lake as it was, and the shore round the isle from west to east, measured from the middle of the lake.
+const WEST_LAKE := [-478, -395, 140, 125]
+const ISLE := [-60,-113, -41,-117, -25,-111, -23,-104, -34,-96, -46,-79, -45,-55, -28,-37, 0,-31, 28,-37, 45,-55, 46,-79, 34,-96, 23,-104, 25,-111, 41,-117, 60,-113]
 const LAID_BEFORE := ["Cầu Nhật Tân", "Võ Nguyên Giáp", "Đê Sông Đuống"]
 ## What gave way when the railway moved behind the station (version 3), as [before, after].
 ## Saved maps get the same when they are read, unless somebody had moved the thing.
@@ -486,7 +524,6 @@ const GREENS := [
 	["flower_garden", "Vườn hoa Con Cóc", 183.4, 61.1, 91.2, 45, 26],
 	["park", "Công viên Thủ Lệ", -507.5, -44.4, 178, 28, 13],
 	["park", "Công viên Láng", -575.9, 261.6, 83.3, 78, 34],
-	["park", "Công viên Hồ Tây", -336.0, -483.0, 206.6, 36, 35, 26],
 	["park", "Công viên Tuổi Trẻ", 103.5, 345.5, 180, 36, 20],
 	["park", "Công viên Thống Nhất", -53, 342, 180, 118, 14],
 	["park", "Công viên Thống Nhất", -100.4, 433.0, 91.5, 29, 28],
@@ -515,8 +552,42 @@ static func greens() -> Array:
 			it.lane = g[7]
 		return it)
 
-## Gives a map from before version 7 its parks and temples.
-static func _plant(m: Dictionary) -> void:
+## Collective housing that came with version 8: [kind, estate, x, y, turn].
+const ESTATES := [
+	["tap_the_great", "HÀO NAM", -300.4, 157.9, 90.9], ["tap_the_great", "NGỌC KHÁNH", -489.2, 36.6, -92.7], ["tap_the_great", "VĂN CHƯƠNG", -210.7, 357.4, 89.5],
+	["tap_the_great", "QUỲNH MAI", 144.0, 414.3, -178.2], ["tap_the_great", "NGHĨA TÂN", -603.3, -91.9, 91.2], ["tap_the_great", "LÁNG TRUNG", -517.0, 280.9, 99.1],
+	["tap_the_great", "NGUYỄN CÔNG TRỨ", 185.6, 493.6, 88.8],
+	["tap_the_long", "HOÀNG CẦU", -342.4, 222.3, -89.1], ["tap_the_long", "LÁNG HẠ", -603.7, 101.2, 88.8], ["tap_the_long", "PHÚC XÁ", 151.2, -345.3, -1.9], ["tap_the_long", "TRÚC BẠCH", -128.5, -455.5, -86.5],
+	["tap_the_small", "ĐẶNG VĂN NGỮ", -243.4, 457.1, -91.9], ["tap_the_small", "THỊNH QUANG", -442.7, 369.3, 1.7], ["tap_the_small", "MAI HƯƠNG", 94.9, 483.0, 177.4],
+	["tap_the_small", "YÊN PHỤ", 71.9, -347.3, -92.3], ["tap_the_small", "LINH QUANG", -207.5, 294.5, 159.9],
+]
+
+static func estates() -> Array:
+	return ESTATES.map(func(e): return {"kind": e[0], "at": [e[2], e[3]], "turn": e[4], "scale": 1})
+
+## Gives a map from before version 8 its new collective housing, and the three old blocks that are low and yellow now.
+static func _settle(m: Dictionary) -> void:
+	for was in BASE_BUILDINGS:
+		if was[0] == "tap_the_long":
+			for b in m.buildings:
+				if b.kind == "tap_the" and _same(b.at, [was[1], was[2]]):
+					b.kind = was[0]
+	_plant(m, estates())
+
+## A map from before version 10 had a skyscraper where the stadium is. One that somebody moved stays.
+static func _kick_off(m: Dictionary) -> void:
+	for b in m.buildings:
+		if b.kind == "glass_tower" and _same(b.at, [-440, -31]):
+			var had: int = m.buildings.size()
+			var others: Array = m.buildings.filter(func(o): return not is_same(o, b))
+			var trial := {"buildings": others.duplicate(), "lands": m.get("lands", []), "lakes": m.lakes}
+			_plant(trial, [{"kind": "stadium", "at": [-433.5, -31], "turn": 180, "scale": 1}])
+			if trial.buildings.size() == had: # there is room for it
+				b.merge(trial.buildings[-1], true)
+			return
+
+## Gives a map from before version 7 its parks and temples, or whatever else came later.
+static func _plant(m: Dictionary, new := greens()) -> void:
 	var taken := CollisionGrid.new()
 	for b in m.buildings:
 		if Landmarks.KINDS.has(b.kind):
@@ -525,12 +596,98 @@ static func _plant(m: Dictionary) -> void:
 	for l in m.get("lands", []):
 		var box := Lands.bounds(Lands.shape(l))
 		taken.add(box.get_center(), Vector2.RIGHT, box.size * 0.5)
-	for g in greens():
+	for g in new:
 		var q := Landmarks.plot(g)
 		if not taken.overlaps(q[0], q[1], q[2]) and not m.lakes.any(func(l): return in_lake(l, q[0], 4.0)):
 			m.buildings.append(g)
 
-const VERSION := 7
+## Version 12: both northern bridges run the same way, West Lake gets its isle and its old lanes, and
+## alleys nobody had named are called after the street they open onto.
+static func _lakeside(m: Dictionary) -> void:
+	for r in m.roads:
+		if r[0] == "Võ Nguyên Giáp" and r[2].size() >= 4 and _same(r[2].slice(0, 2), [-23.5, -749]):
+			r[2] = [-48.3, -749, -43, -762] + r[2].slice(2)
+	m.buildings = m.buildings.filter(func(b): return not (b.kind == "park" and b.get("label", "") == "Công viên Hồ Tây" and _same(b.at, [-336, -483])))
+	var isle := false
+	for l in m.lakes:
+		if l.size() < 6 and _same(l.slice(0, 4), WEST_LAKE):
+			_raise_isle(l)
+			isle = true
+	for r in LAKE_ROADS:
+		if (isle or not "Đặng Thai Mai" in r[0]) and not m.roads.any(func(q): return q[0] == r[0]):
+			m.roads.append(r.duplicate(true))
+	if isle:
+		for b in m.buildings: # its gate looks up the road
+			if b.kind == "tay_ho_temple" and Vector2(b.at[0], b.at[1]).distance_to(Vector2(-478, -471)) < 14.0:
+				b.at = [-478, -471]
+				b.turn = 180.0
+	_plant(m, HOTELS.duplicate(true))
+	name_alleys(m.roads)
+
+static func _by_the_airport(m: Dictionary) -> void:
+	if not m.roads.any(func(r): return r[0] == DYKE_LANE[0]):
+		m.roads.append(DYKE_LANE.duplicate(true))
+	for k in AIRPORT_PLACES:
+		for p in AIRPORT_PLACES[k]:
+			if not m[k].any(func(q): return q.id == p.id):
+				m[k].append(p.duplicate(true))
+
+static func _raise_isle(l: Array) -> void:
+	var c := Vector2(l[0], l[1])
+	var p := PackedVector2Array()
+	for a in [0, 30, 60, 90, 120, 150, 180, 210, 235]:
+		p.append(c + Vector2.from_angle(deg_to_rad(a)) * Vector2(l[2], l[3]))
+	for i in range(0, ISLE.size(), 2):
+		p.append(c + Vector2(ISLE[i], ISLE[i + 1]))
+	for a in [305, 330]:
+		p.append(c + Vector2.from_angle(deg_to_rad(a)) * Vector2(l[2], l[3]))
+	reshape_lake(l, p)
+
+## "Ngõ Mới 3" and the like become "Ngõ 41 Khâm Thiên".
+static func name_alleys(roads: Array) -> void:
+	for i in roads.size():
+		var n: String = roads[i][0]
+		if int(roads[i][1]) == ALLEY and (n == "Ngõ Mới" or n.begins_with("Ngõ Mới ") and n.trim_prefix("Ngõ Mới ").is_valid_int()):
+			roads[i][0] = alley_name(roads, i)
+
+## What an alley is called: the street it opens onto, over other alleys if need be, and a house number there.
+static func alley_name(roads: Array, i: int) -> String:
+	var seen := {i: true}
+	var now := [i]
+	while not now.is_empty():
+		var next := []
+		for a in now:
+			for j in roads.size():
+				if seen.has(j):
+					continue
+				var at := _meets(roads[a][2], roads[j][2])
+				if at < 0.0:
+					continue
+				seen[j] = true
+				if int(roads[j][1]) == ALLEY:
+					next.append(j)
+				elif not roads[j][0].begins_with("Cầu "):
+					var no := maxi(1, int(at / 4.0)) * 2 + i % 2
+					while roads.any(func(r): return r[0] == "Ngõ %d %s" % [no, roads[j][0]]):
+						no += 2
+					return "Ngõ %d %s" % [no, roads[j][0]]
+		now = next
+	return roads[i][0]
+
+## How far along `b` the road `a` meets it, or -1.
+static func _meets(a: Array, b: Array) -> float:
+	var far := 0.0
+	for j in range(0, b.size() - 2, 2):
+		var p := Vector2(b[j], b[j + 1])
+		var q := Vector2(b[j + 2], b[j + 3])
+		for i in range(0, a.size() - 2, 2):
+			var on := Geometry2D.get_closest_points_between_segments(Vector2(a[i], a[i + 1]), Vector2(a[i + 2], a[i + 3]), p, q)
+			if on[0].distance_to(on[1]) < 1.0:
+				return far + p.distance_to(on[1])
+		far += p.distance_to(q)
+	return -1.0
+
+const VERSION := 14
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
 const BANK := [262,-366, 292,-346, 326,-326, 342,-296, 344,-254, 343,-216, 338,-180, 338,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 338,201, 339,250, 338,322, 336,360, 340,400, 336,440, 333,472, 326,504, 318,536, 304,562, 288,578]
 ## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses].
@@ -538,6 +695,16 @@ const FLYOVERS := [
 	["Trường Chinh|Cầu vượt Ngã Tư Sở", -330, 556],
 	["Giảng Võ, Tây Sơn|Cầu vượt Thái Hà", -325, 318],
 	["Lê Duẩn, Giải Phóng|Cầu vượt Kim Liên", -125, 322],
+	["Nghi Tàm, Yên Phụ|Cầu vượt An Dương", -250, -500],
+]
+## Streets with a barrier at either end, as [name, x, y of a spot on the stretch]: nothing drives there.
+const CLOSED := [["Hùng Vương", -365, -168]]
+## Underpasses, in the same way.
+const TUNNELS := [
+	["Đường Láng, Đường Bưởi|Hầm chui Kim Mã", -626, -60],
+	["Nguyễn Chí Thanh, Liễu Giai|Hầm chui Ngọc Khánh", -469, -2],
+	["Giảng Võ|Hầm chui Huỳnh Thúc Kháng", -323, 186],
+	["Đường Láng|Hầm chui Chùa Láng", -622, 130],
 ]
 const DYKE := [240,-360, 262,-290, 250,-200, 236,-60, 240,60, 252,180, 256,322, 253,440, 256,562]
 const LIMITS := [-645,-255, -672,-385, -645,-512, -548,-582, -430,-584, -334,-563, -252,-517, -130,-517, 4,-492,
@@ -652,6 +819,7 @@ const HOMES := [
 	{"id": "vuon", "name": "Nhà Vườn Long Biên", "at": [470, 30], "rent": 50, "price": 1700, "rest": 1.15, "floors": 1, "wall": "efe3c2", "roof": "tile", "text": "Quiet garden, long way to work."},
 	{"id": "phoco", "name": "Nhà Ống Phố Cổ", "at": [70, -190], "rent": 110, "price": 3800, "rest": 1.1, "floors": 4, "wall": "e9c46a", "roof": "tile", "text": "In the middle of everything."},
 	{"id": "hotay", "name": "Biệt Thự Hồ Tây", "at": [-290, -330], "rent": 150, "price": 5200, "rest": 1.25, "floors": 3, "wall": "f4efe2", "roof": "tile", "text": "Lake breeze, and you sleep like a log."},
+	{"id": "sanbay", "name": "Nhà Nghỉ Sân Bay", "at": [512, -662], "rent": 45, "price": 1500, "rest": 1.0, "floors": 4, "wall": "bcd6de", "roof": "flat", "text": "By the airport road, planes overhead."},
 ]
 const FIRST_HOME := "ngatuso"          ## free, for as long as you like, so there is always a bed
 
@@ -666,6 +834,8 @@ static var BASINS: Array = []
 static var BUILDINGS: Array = []       ## {kind, at, turn, scale} and, for houses, {w, d, floors}
 static var CLEARED: Array = []         ## [x, y] of ordinary houses taken away in the editor
 static var LANDS: Array = []           ## [kind, [x, y, ...]] of ground drawn in the editor, see lands.gd
+static var BRIDGES: Array = []         ## as BASE_BRIDGES
+static var AIRPORT := {}               ## {at, turn}, see airport.gd
 static var custom := false
 static var file := FILE                 ## tests point this elsewhere
 static var original := ORIGINAL         ## and this
@@ -705,12 +875,15 @@ static func built_in() -> Dictionary:
 	var things := []
 	for b in BASE_BUILDINGS:
 		things.append({"kind": b[0], "at": [b[1], b[2]], "turn": b[3], "scale": b[4]})
-	things.append_array(greens())
-	return {"version": VERSION, "cleared": [], "lands": [], "roads": (BASE_ROADS + NEW_ROADS + SOUTH_ROADS).duplicate(true), "lakes": BASE_LAKES.duplicate(true), "basins": BASE_BASINS.duplicate(true), "buildings": things,
+	things.append_array(greens() + estates() + Civic.places() + [BusGarage.place()])
+	var m := {"version": VERSION, "cleared": [], "lands": [], "bridges": BASE_BRIDGES.duplicate(true), "airport": BASE_AIRPORT.duplicate(true), "roads": (BASE_ROADS + NEW_ROADS + SOUTH_ROADS).duplicate(true), "lakes": BASE_LAKES.duplicate(true), "basins": BASE_BASINS.duplicate(true), "buildings": things,
 		"warehouses": BASE_WAREHOUSES.duplicate(true), "garages": (BASE_GARAGES + SOUTH_PLACES.garages).duplicate(true), "fuels": (BASE_FUELS + SOUTH_PLACES.fuels).duplicate(true)}
+	_lakeside(m)
+	_by_the_airport(m)
+	return m
 
 static func current() -> Dictionary:
-	return {"version": VERSION, "cleared": CLEARED.duplicate(true), "lands": LANDS.duplicate(true), "roads": ROADS.duplicate(true), "lakes": LAKES.duplicate(true), "basins": BASINS.duplicate(true), "buildings": BUILDINGS.duplicate(true),
+	return {"version": VERSION, "bridges": BRIDGES.duplicate(true), "airport": AIRPORT.duplicate(true), "cleared": CLEARED.duplicate(true), "lands": LANDS.duplicate(true), "roads": ROADS.duplicate(true), "lakes": LAKES.duplicate(true), "basins": BASINS.duplicate(true), "buildings": BUILDINGS.duplicate(true),
 		"warehouses": WAREHOUSES.duplicate(true), "garages": GARAGES.duplicate(true), "fuels": FUELS.duplicate(true)}
 
 static func apply(m: Dictionary) -> void:
@@ -725,6 +898,14 @@ static func apply(m: Dictionary) -> void:
 	FUELS = m.fuels
 	CLEARED = m.get("cleared", []) # maps from before houses could be removed
 	LANDS = m.get("lands", [])
+	BRIDGES = m.get("bridges", BASE_BRIDGES.duplicate(true))
+	for r in BRIDGES:
+		r[5] = int(r[5])
+	put_airport(m.get("airport", BASE_AIRPORT).duplicate(true))
+
+static func put_airport(a: Dictionary) -> void:
+	AIRPORT = a
+	Airport.put(Vector2(a.at[0], a.at[1]), deg_to_rad(a.turn))
 
 ## Reads a saved map; {} when the file is broken, so the game falls back to the built-in one.
 static func read(path: String) -> Dictionary:
@@ -745,6 +926,22 @@ static func read(path: String) -> Dictionary:
 				_widen(m)
 			if m.get("version", 1) < 7:
 				_plant(m)
+			if m.get("version", 1) < 8:
+				_settle(m)
+			if m.get("version", 1) < 9:
+				_plant(m, Civic.places())
+			if m.get("version", 1) < 10:
+				_kick_off(m)
+			if m.get("version", 1) < 11:
+				_plant(m, [BusGarage.place()])
+			if m.get("version", 1) < 12:
+				_lakeside(m)
+			if m.get("version", 1) < 13:
+				_by_the_airport(m)
+			if not m.get("bridges") is Array: # version 14: before that they could not be changed
+				m.bridges = BASE_BRIDGES.duplicate(true)
+			if not m.get("airport") is Dictionary:
+				m.airport = BASE_AIRPORT.duplicate(true)
 			if m.get("version", 1) < 3:
 				_move_railway(m)
 			m.version = VERSION
@@ -784,7 +981,8 @@ static func write(m: Dictionary, path := file) -> bool:
 	if FileAccess.file_exists(path):
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(path + ".bak"))
 	var parts := PackedStringArray(["\"version\": %d" % VERSION])
-	for k in ["roads", "lakes", "basins", "buildings", "warehouses", "garages", "fuels", "cleared", "lands"]:
+	parts.append("\"airport\": " + JSON.stringify(m.get("airport", BASE_AIRPORT)))
+	for k in ["roads", "bridges", "lakes", "basins", "buildings", "warehouses", "garages", "fuels", "cleared", "lands"]:
 		var rows: Array = m.get(k, []).map(func(x): return "  " + JSON.stringify(x))
 		parts.append("\"%s\": [\n%s\n ]" % [k, ",\n".join(PackedStringArray(rows))])
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -913,6 +1111,78 @@ class Shore:
 static func shore_of(l: Array) -> Shore:
 	return Shore.new(Vector2(l[0], l[1]), Vector2(l[2], l[3]), lake_shape(l) if l.size() > 5 else PackedVector2Array())
 
+## The old lanes by West Lake.
+static func old_lane(name: String) -> bool:
+	return name.ends_with("Xuân Diệu") or name.ends_with("Đặng Thai Mai")
+
+const HEADROOM := [3.9, 4.4, 4.4]      ## metres from an alley, a street or an avenue up to a bridge over it
+## What a bridge gets in the way of, as [text, where], or [].
+static func too_low(g: RoadGraph, d: RoadGraph.Edge) -> Array:
+	for e in g.edges:
+		if e.id == d.id:
+			continue
+		if e.a in [d.a, d.b] or e.b in [d.a, d.b]: # they meet at a junction: two decks must part at once
+			var n := e.a if e.a in [d.a, d.b] else e.b
+			if e.deck and not e.under and (e.dir if e.a == n else -e.dir).dot(d.dir if d.a == n else -d.dir) > 0.9:
+				return ["%s runs into %s" % [d.name, e.name], g.nodes[n]]
+			continue
+		if e.deck and not e.under:
+			var q := Geometry2D.get_closest_points_between_segments(d.pa, d.pb, e.pa, e.pb)
+			if q[0].distance_to(q[1]) < d.half + e.half + 1.0:
+				return ["%s runs into %s" % [d.name, e.name], q[0]]
+			continue
+		var x = Geometry2D.segment_intersects_segment(d.pa, d.pb, e.pa, e.pb)
+		if x != null and d.lift((x - d.pa).dot(d.dir)) - Terrain.h(x) < HEADROOM[e.type]:
+			return ["%s is too low over %s" % [d.name, e.name], x]
+	for line: PackedVector2Array in [Train.LINE, Train.branch()]:
+		for i in line.size() - 1:
+			var q := Geometry2D.get_closest_points_between_segments(d.pa, d.pb, line[i], line[i + 1])
+			if q[0].distance_to(q[1]) < d.half + 3.0:
+				return ["%s runs into the railway" % d.name, q[0]]
+	return []
+
+## Why the airport cannot stand where it is, as [text, where], or [].
+static func airport_trouble() -> Array:
+	var c := Airport.at(Airport.LAND.get_center())
+	var half := Airport.LAND.size * 0.5
+	var ring := PackedVector2Array([c - Airport.EAST * half.x - Airport.SOUTH * half.y, c + Airport.EAST * half.x - Airport.SOUTH * half.y, c + Airport.EAST * half.x + Airport.SOUTH * half.y, c - Airport.EAST * half.x + Airport.SOUTH * half.y])
+	for i in 4:
+		for j in 8:
+			var p := ring[i].lerp(ring[(i + 1) % 4], j / 8.0)
+			if not across(p) or not FarBank.dry(p, 1.0) or p.x > 1180.0 or absf(p.y) > 1150.0 or p.x < -55.0: # the runway may reach past the edge of the map
+				return ["The airport needs dry land over the river", p]
+	var land := CollisionGrid.new()
+	land.add(c, Airport.EAST, half - Vector2.ONE * 0.2)
+	var near := false
+	var door := Airport.at(Vector2(Airport.HALL.x, Airport.LAND.end.y))
+	if not WORLD.grow(-8.0).has_point(door):
+		return ["The airport's front is off the map", door]
+	for r in ROADS + BRIDGES.map(func(q): return [q[0], STREET, q.slice(1, 5)]):
+		var pts := CityBuilder.points(r[2])
+		for i in pts.size() - 1:
+			var d := pts[i + 1] - pts[i]
+			if d.length() < 0.1:
+				continue
+			if r[1] > ALLEY and land.overlaps((pts[i] + pts[i + 1]) * 0.5, d.normalized(), Vector2(d.length() * 0.5, RoadGraph.HALF[r[1]])): # lanes end at its fence, see RoadGraph.build
+				return ["%s runs through the airport" % r[0], Geometry2D.get_closest_point_to_segment(c, pts[i], pts[i + 1])]
+			near = near or r[1] > ALLEY and Geometry2D.get_closest_point_to_segment(door, pts[i], pts[i + 1]).distance_to(door) < RoadGraph.HALF[r[1]] + 14.0
+	for line: PackedVector2Array in [Train.LINE, Train.branch()]:
+		for i in line.size() - 1:
+			var d := line[i + 1] - line[i]
+			if land.overlaps((line[i] + line[i + 1]) * 0.5, d.normalized(), Vector2(d.length() * 0.5, 6.0)):
+				return ["The railway runs through the airport", c]
+	for b in BUILDINGS:
+		if Landmarks.KINDS.has(b.kind):
+			var q := Landmarks.plot(b, true)
+			if land.overlaps(q[0], q[1], q[2]):
+				return ["%s stands on the airport" % Landmarks.KINDS[b.kind].name, q[0]]
+	for ground: PackedVector2Array in LANDS.map(func(l): return Lands.shape(l)) + LAKES.map(func(l): return lake_shape(l)):
+		if not Geometry2D.intersect_polygons(ground, ring).is_empty():
+			return ["A field or lake lies on the airport", Lands.bounds(ground).get_center()]
+	if not near:
+		return ["The airport's front needs a street", door]
+	return []
+
 ## What does not fit, as [list, index, text, where]. The game leaves these out rather than break.
 static func problems(g: RoadGraph) -> Array:
 	var out := []
@@ -925,6 +1195,15 @@ static func problems(g: RoadGraph) -> Array:
 			tar.add((line[i] + line[i + 1]) * 0.5, d.normalized(), Vector2(d.length() * 0.5, 2.2 if line == Train.LINE else 3.6), -1)
 	for x in g.islands:
 		out.append(["roads", x[0], "%s is not joined to the rest" % ROADS[x[0]][0], x[1]])
+	out.append_array(g.unbuilt)
+	for i in BRIDGES.size():
+		if g.spans.has(i):
+			var low := too_low(g, g.spans[i])
+			if not low.is_empty():
+				out.append(["bridges", i, low[0], low[1]])
+	var why := airport_trouble()
+	if not why.is_empty():
+		out.append(["airport", 0, why[0], why[1]])
 	for i in BUILDINGS.size():
 		var b: Dictionary = BUILDINGS[i]
 		if not Landmarks.KINDS.has(b.kind):
@@ -945,14 +1224,14 @@ static func problems(g: RoadGraph) -> Array:
 			if not Lands.sound(shore):
 				out.append(["lakes", i, "The lake's shore crosses itself", c])
 				continue
-			for e in g.edges:
+			for e in g.streets:
 				var p := _wet(shore, e.pa, e.pb, e.half + 0.4)
 				if p.is_finite():
 					out.append(["lakes", i, "%s runs into the water" % e.name, p])
 					break
 			continue
 		var r := Vector2(l[2], l[3])
-		for e in g.edges:
+		for e in g.streets:
 			var swell := r + Vector2.ONE * (e.half + 0.4)
 			var p := Geometry2D.get_closest_point_to_segment(Vector2.ZERO, (e.pa - c) / swell, (e.pb - c) / swell)
 			if p.length() < 1.0:

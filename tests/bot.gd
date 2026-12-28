@@ -52,6 +52,12 @@ func _ready() -> void:
 	seed(7)
 	game.player.crashed.connect(func(f): if f > 5.0: crashes += 1)
 
+## Long enough for the next tap to count as one of its own.
+func _later() -> void:
+	var from := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - from <= Fares.DOUBLE:
+		await get_tree().process_frame
+
 func _snap(tag: String) -> void:
 	if shots == "":
 		return
@@ -102,6 +108,14 @@ func _process(_dt: float) -> void:
 				await _open()
 				print("open ground done")
 				get_tree().quit()
+			elif args.has("--civic"):
+				_civic()
+			elif args.has("--pits"):
+				await _pits()
+				print("done pits")
+				get_tree().quit()
+			elif args.has("--flats"):
+				_flats()
 			elif args.has("--greens"):
 				_greens()
 			elif args.has("--corners"):
@@ -125,7 +139,7 @@ func _process(_dt: float) -> void:
 			elif args.has("--pages"):
 				_pages()
 		return
-	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends"):
+	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends") or args.has("--flats") or args.has("--civic") or args.has("--pits"):
 		return
 	match game.state:
 		game.SUMMARY:
@@ -154,7 +168,7 @@ func _shop() -> void:
 			GS.buy(id)
 
 func _physics_process(dt: float) -> void:
-	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends"):
+	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends") or args.has("--flats") or args.has("--civic") or args.has("--pits"):
 		return
 	if opt("sky", "") != "" and GS.weather.plan.size() > 1:
 		GS.weather.force(opt("sky", ""), float(opt("water", "0")))
@@ -674,7 +688,14 @@ func _touch() -> void:
 	await _touch_at(P.map.to_map(w.spot.stop) + Vector2(4, 3))
 	_expect(game.fares.is_booked(w), "a tap on a face takes the job")
 	await _snap("ask")
-	GS.toggle_poi(GS.route[0].poi)
+	await _later()
+	await _touch_at(P.map.to_map(w.spot.stop) + Vector2(4, 3))
+	_expect(not game.fares.is_booked(w) and GS.route.is_empty(), "another tap drops it")
+	await _touch_at(P.map.to_map(w.spot.stop) + Vector2(4, 3))
+	await _frames(3)
+	await _later()
+	await _touch_at(P.labels["Cancel job"].get_center())
+	_expect(not game.fares.is_booked(w) and GS.route.is_empty(), "so does the x in their details")
 	P.show_tab(1)
 	await _frames(4)
 	await _snap("company")
@@ -820,7 +841,9 @@ func _upright() -> void:
 			_expect(game.fares.is_booked(w), "a tap on a face takes the job")
 			_expect(P._right_rect().encloses(P._route_card) and P._left_rect().size == P._right_rect().size, "with the details in the route panel, as wide as the cargo")
 			await _within(P, "ask")
-			GS.toggle_poi(GS.route[0].poi)
+			await _later()
+			await _touch_at(P.map.to_map(w.spot.stop) + Vector2(3, 2))
+			_expect(not game.fares.is_booked(w) and GS.route.is_empty(), "another tap drops it")
 		var at_depot := P.wid
 		P.wid = GS.city.pois.filter(func(q): return q.kind == "warehouse")[0].id
 		var more: Array = GS.offers[P.wid].duplicate()
@@ -1034,7 +1057,7 @@ func _sights() -> void:
 				var xf: Transform3D = node.global_transform * mm.get_instance_transform(i)
 				var along := Vector2(xf.basis.x.x, xf.basis.x.z).normalized()
 				hung.append([names[id], Vector2(xf.origin.x, xf.origin.z)])
-				across += int(not g.edges.any(func(e): return e.name == names[id] and absf(e.dir.dot(along)) > 0.99))
+				across += int(not g.edges.any(func(e): return e.name == names[id] and (e.under or absf(e.way(5.0).dot(along)) > 0.99 or absf(e.way(e.length - 5.0).dot(along)) > 0.99)))
 	var extra := 0
 	for n in g.nodes.size():
 		var meet: Array = Array(g.node_edges[n]).map(func(k): return g.edges[k])
@@ -1077,7 +1100,7 @@ func _sights() -> void:
 	_expect(game._open > 0.95, "behind a tree: open %.2f" % game._open)
 	await _snap("behind_tree")
 	for deck in g.decks:
-		if deck.bridge:
+		if deck.bridge or deck.under:
 			continue
 		await stand.call(deck.at(deck.length * 0.5) + deck.right * 4.0, deck.right, 60)
 		await _frames(50)
@@ -1677,8 +1700,26 @@ func _people() -> void:
 	await _snap("planner_job_taken")
 	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
 	await _frames(3)
+	await _later()
+	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
+	await _frames(3)
+	_expect(not fares.is_booked(pick) and fares.booked == null and GS.route.is_empty() and GS.pickups.is_empty(), "another click drops it, and it is off the route")
+	_expect(game.planner.chosen == null and pick in fares.on_offer(), "they still wait there")
+	await _snap("planner_job_dropped")
+	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
+	_expect(fares.is_booked(pick) and GS.route.size() == 1, "and can be taken again")
+	fares._asked_at = Time.get_ticks_msec()
+	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
 	_expect(fares.is_booked(pick) and GS.route.size() == 1, "a double click does no harm")
-	GS.toggle_poi(GS.route[0].poi)
+	await _frames(3)
+	await _later()
+	await _mouse(game.planner.labels["Cancel job"].get_center())
+	await _frames(3)
+	_expect(game.planner.who == pick, "their details stay when the pointer leaves the face")
+	await _snap("planner_cancel")
+	await _mouse(game.planner.labels["Cancel job"].get_center(), true, true)
+	await _frames(3)
+	_expect(not fares.is_booked(pick) and GS.route.is_empty() and game.planner.who == null and not game.planner.labels.has("Cancel job"), "the x in their details calls it off")
 	await _tap(KEY_TAB)
 	await _ticks(3)
 	_expect(not fares.is_booked(pick) and GS.route.is_empty(), "off the route, off the job")
@@ -1690,8 +1731,10 @@ func _people() -> void:
 	await _ticks(4)
 	_expect(fares.is_booked(pick) and fares.request == null and GS.route.size() == 1, "tapping a face on the phone takes the job")
 	await _snap("phone_asked")
-	GS.toggle_poi(GS.route[0].poi)
-	await _ticks(3)
+	await _later()
+	await _mouse(game.hud._mini.position + game.hud._mini.spot(pick.spot.stop), true, true)
+	await _ticks(4)
+	_expect(not fares.is_booked(pick) and GS.route.is_empty() and GS.pickups.is_empty(), "tapping it again drops the job")
 	# or anywhere at all on it
 	var mini: Control = game.hud._mini
 	var free := Vector2.ZERO
@@ -1798,7 +1841,7 @@ func _people() -> void:
 	fares._next_talk = 0.0
 	pl.place(av.at(av.length * 0.3, 4.0), av.dir)
 	var heard := {}
-	for i in 60 * 40:
+	for i in 60 * 100: # they do not talk often
 		if heard.size() >= 3:
 			break
 		game.traffic.agents.clear()
@@ -2231,6 +2274,11 @@ func _papers() -> void:
 			await _within(game.menus, "paper_%d" % d)
 		else:
 			await _snap("paper_%d" % d)
+		await RenderingServer.frame_post_draw
+		var shot := get_viewport().get_texture().get_image()
+		var corner: Vector2 = get_viewport().get_screen_transform() * (((game.menus.size - (Vector2(284, 522) if up else Vector2(600, 344))) * 0.5).floor() + Vector2(24, 24))
+		var tone := shot.get_pixelv(Vector2i(corner))
+		_expect(tone.r - tone.b > 0.12 and tone.r > 0.5, "on yellowed paper (%s)" % tone.to_html(false))
 		var was: float = GS.minute
 		await _frames(10)
 		_expect(GS.minute == was, "the clock waits")
@@ -2605,6 +2653,51 @@ func _ui() -> void:
 		pl.vel = over.right * 5.0
 		await _ticks(1)
 	_expect((pl.pos - over.pa).dot(over.right) > 8.0 and pl.height < 0.1 and pl.down <= 0.0, "and the street below runs underneath")
+	# a bent one, both ways: it holds you on, and the camera stays above it
+	var bent: RoadGraph.Edge = GS.graph.decks.filter(func(d): return d.bow != 0.0)[0]
+	for back in [false, true]:
+		var way := -1.0 if back else 1.0
+		var foot := bent.length + 6.0 if back else -6.0
+		pl.place(bent.at(foot, 1.6 * way), bent.way(foot) * way)
+		var most := 0.0
+		var dip := INF
+		var fell := false
+		for i in 900:
+			game.traffic.agents.clear()
+			var on := (pl.pos - bent.pa).dot(bent.dir)
+			pl.heading = atan2(bent.way(on).x * way, -bent.way(on).y * way)
+			pl.vel = pl.forward() * 9.0
+			await _ticks(1)
+			most = maxf(most, pl.height - bent.base)
+			fell = fell or pl.down > 0.0 or pl.deck < 0 and on > 8.0 and on < bent.length - 8.0
+			dip = minf(dip, game.cam.global_position.y - pl.height)
+			if absf(on - bent.length * 0.5) < 0.08 or absf(on - 20.0) < 0.08:
+				await _snap("bent_flyover")
+			if on < -3.0 if back else on > bent.length + 3.0:
+				break
+		_expect(most > 4.8 and not fell and pl.deck == -1 and absf(pl.height - bent.base) < 0.1, "a bent flyover carries you round and down again (%.1f m)" % most)
+		_expect(dip > 0.5, "with the camera above the rider (%.1f m)" % dip)
+	pl.place(bent.at(bent.length * 0.5) + bent.right * 6.0, -bent.dir)
+	for i in 240:
+		game.traffic.agents.clear()
+		pl.vel = -bent.dir * 5.0
+		await _ticks(1)
+	_expect(pl.deck == -1 and pl.down <= 0.0 and pl.height < bent.base + 0.1, "and you can ride below it")
+	await _snap("below_bent_flyover")
+	var riders := {}
+	var stray := 0
+	pl.place(bent.at(bent.length * 0.5) + bent.right * 13.0, bent.right) # on the pavement, watching
+	for i in 1800:
+		pl.vel = Vector2.ZERO
+		pl.grace = 9.0
+		await _ticks(1)
+		for a in game.traffic.agents:
+			if a.edge == bent and not a.turning:
+				riders[a] = true
+				stray += int(absf(bent.lat_of(a.pos)) > bent.half or a.dir.dot(bent.way(a.s) * (1.0 if a.fwd else -1.0)) < 0.99)
+		if i == 1500:
+			await _snap("traffic_on_bent_flyover")
+	_expect(riders.size() > 3 and stray == 0, "traffic rides over it round the bend (%d of them)" % riders.size())
 	# a heavy, wide load: over in a sharp bend, fine in a gentle one, and it catches on things
 	var was_cargo := GS.cargo
 	var was_route := GS.route
@@ -3112,11 +3205,23 @@ func _ends() -> void:
 		await _pose(p, Vector2.UP, 0.0)
 		game.hud.visible = false
 		game.traffic.agents.clear()
-		eye.position = Vector3(p.x, Terrain.h(p) + 24.0, p.y + 17.0)
+		game.city.far_sight(true)
+		var far := float(at.get_slice(",", 2)) if at.count(",") > 1 else 1.0 # x,y,times as far away
+		var from := Vector2.DOWN.rotated(deg_to_rad(float(at.get_slice(",", 3)))) if at.count(",") > 2 else Vector2.DOWN # and from which side
+		eye.position = Vector3(p.x + from.x * 17.0 * far, Terrain.h(p) + 24.0 * far, p.y + from.y * 17.0 * far)
 		eye.look_at(Vector3(p.x, Terrain.h(p), p.y))
 		eye.make_current()
 		await _frames(4)
 		await _snap("spot")
+	if opt("maps", "") != "": # and the drawn map round some, as x,y,zoom: --maps=355,-400,3
+		game.hud.visible = true
+		game.open_planner()
+		for at in opt("maps", "").split(";", false):
+			await _frames(4)
+			game.planner.map.zoom = float(at.get_slice(",", 2))
+			game.planner.map.focus = Vector2(float(at.get_slice(",", 0)), float(at.get_slice(",", 1)))
+			await _frames(4)
+			await _snap("map")
 	if opt("spots", "") != "":
 		get_tree().quit()
 		return
@@ -3171,6 +3276,207 @@ func _greens() -> void:
 		eye.make_current()
 		await _frames(4)
 		await _snap("green_road")
+	get_tree().quit()
+
+## Collective housing from the air in front and behind, from the street, and at night: --flats [--each=2]
+func _flats() -> void:
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	var eye := Camera3D.new()
+	eye.fov = 55.0
+	game.world.add_child(eye)
+	for e in game.world.find_children("*", "WorldEnvironment", true, false):
+		e.environment.fog_enabled = false
+	var seen := {}
+	for b in CityData.BUILDINGS:
+		if not Landmarks.KINDS[b.kind].has("flats") or seen.get(b.kind, 0) >= int(opt("each", "2")):
+			continue
+		seen[b.kind] = seen.get(b.kind, 0) + 1
+		var q := Landmarks.plot(b)
+		var d := Vector2.DOWN.rotated(deg_to_rad(b.get("turn", 0.0)))
+		var at := Vector2(b.at[0], b.at[1])
+		await _pose(at + d * (q[2].y + 5.0), d.orthogonal(), 0.0)
+		game.hud.visible = false
+		game.traffic.agents.clear()
+		var far: float = q[2].x * 0.9 + 14.0
+		for view in [[d * 1.0 + d.orthogonal() * 0.75, 0.75, 4.0], [-d * 1.0 - d.orthogonal() * 0.75, 0.75, 4.0], [d * 0.55 + d.orthogonal() * 0.9, 0.06, 7.0]]:
+			var p: Vector2 = at + view[0] * far
+			eye.position = Vector3(p.x, Terrain.h(at) + maxf(2.2, far * view[1] * 1.3), p.y)
+			eye.look_at(Vector3(at.x, Terrain.h(at) + view[2], at.y))
+			eye.make_current()
+			await _frames(4)
+			await _snap(b.kind)
+		if seen[b.kind] == 1:
+			GS.minute = 1200.0
+			await _ticks(5)
+			await _snap(b.kind + "_night")
+	eye.clear_current()
+	get_tree().quit()
+
+## Rides down through the tunnels with each camera, and looks at them from the street: --pits [--first=N] [--each=N]
+func _pits() -> void:
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	var eye := Camera3D.new()
+	eye.fov = 60.0
+	game.world.add_child(eye)
+	var pl = game.player
+	var most := int(opt("each", "9"))
+	for e in GS.graph.decks.filter(func(d): return d.under).slice(int(opt("first", "0")), int(opt("first", "0")) + most):
+		print("PIT %s %s, %.0f m long, roof %.0f m" % [e.name, e.at(e.length * 0.5).round(), e.length, e.cover * 2.0])
+		for view in [0, 1, 2]:
+			game.iso = view > 0
+			game.still = view == 2
+			game._apply_view()
+			pl.place(e.at(-14.0, 2.0), e.dir)
+			pl.grace = 0.0
+			var marks := [2.0, e.length * 0.25, e.length * 0.5 - e.cover - 5.0, e.length * 0.5, e.length * 0.5 + e.cover + 4.0, e.length * 0.8]
+			var deep := 0.0
+			var worst := 9.0
+			var jolt := 0.0
+			var was := INF
+			for i in 1500:
+				game.traffic.agents = game.traffic.agents.filter(func(a): return a.pos.distance_to(pl.pos) > 14.0)
+				Input.action_press("throttle", 0.6)
+				await _ticks(1)
+				deep = minf(deep, pl.height)
+				var s: float = (pl.pos - e.pa).dot(e.dir)
+				if view == 0 and i > 40:
+					var c: Vector3 = game.cam.position
+					var at := Vector2(c.x, c.z)
+					var q: float = (at - e.pa).dot(e.dir)
+					if q > 0.0 and q < e.length:
+						worst = minf(worst, c.y - e.lift(q))
+						if absf(q - e.length * 0.5) < e.cover:
+							worst = minf(worst, -Tunnel.SOFFIT - c.y)
+						worst = minf(worst, e.half - absf((at - e.pa).dot(e.right)))
+					if was < INF and i > 40:
+						jolt = maxf(jolt, absf(c.y - was))
+					was = c.y
+				if not marks.is_empty() and s > marks[0]:
+					marks.pop_front()
+					await _snap("ride%d" % view)
+				if s > e.length + 5.0:
+					break
+			Input.action_release("throttle")
+			_expect(deep < -4.8 and pl.deck == -1 and absf(pl.height) < 0.1, "%s takes you under the junction (%.1f m), view %d" % [e.name, deep, view])
+			if view == 0:
+				_expect(worst > 0.25, "the street camera stays inside: %.2f m to spare, at most %.2f m a step" % [worst, jolt])
+		# across the top
+		pl.place(e.at(e.length * 0.5) - e.right * 9.0, e.right)
+		for i in 240:
+			game.traffic.agents.clear()
+			pl.vel = e.right * 5.0
+			await _ticks(1)
+		_expect((pl.pos - e.pa).dot(e.right) > 8.0 and absf(pl.height) < 0.1 and pl.down <= 0.0, "the street above runs across it")
+		# and nobody falls in from the side
+		pl.place(e.at(e.length * 0.5 - e.cover - 6.0, e.half + 2.5), -e.right)
+		for i in 60:
+			game.traffic.agents.clear()
+			pl.vel = -e.right * 3.0
+			await _ticks(1)
+		_expect((pl.pos - e.pa).dot(e.right) > e.half and pl.deck == -1, "the parapet keeps you out of the opening")
+		await _pose(e.at(-30.0, e.half + 6.0), e.dir, 0.0)
+		game.hud.visible = false
+		for view in [[e.at(-14.0, 1.5), 4.0, e.at(e.length * 0.5), -3.0], [e.at(e.length * 0.5 - e.cover - 22.0, 9.0), 9.0, e.at(e.length * 0.5 - e.cover, 0.0), -2.0], [e.at(-10.0, 30.0), 38.0, e.at(e.length * 0.5), 0.0]]:
+			eye.position = Vector3(view[0].x, view[1], view[0].y)
+			eye.look_at(Vector3(view[2].x, view[3], view[2].y))
+			eye.make_current()
+			await _frames(6)
+			await _snap("pit")
+		eye.clear_current()
+		game.cam.make_current()
+		game.hud.visible = true
+
+## Schools before, at and after the bell, hospitals by day and at night, and the villa streets: --civic [--only=school|hospital|stadium|bus_garage|villas]
+func _civic() -> void:
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	var eye := Camera3D.new()
+	eye.fov = 55.0
+	game.world.add_child(eye)
+	for e in game.world.find_children("*", "WorldEnvironment", true, false):
+		e.environment.fog_enabled = false
+	var only := opt("only", "")
+	var most := int(opt("each", "9"))
+	for b in CityData.BUILDINGS:
+		if not Landmarks.KINDS[b.kind].has("civic") or only != "" and b.kind != only or most <= 0:
+			continue
+		most -= 1
+		var q := Landmarks.plot(b)
+		var d := Vector2.DOWN.rotated(deg_to_rad(b.get("turn", 0.0)))
+		var at := Vector2(b.at[0], b.at[1])
+		for hour in [[560.0, "class"], [692.0, "bell"], [700.0, "out"]] if b.kind == "school" else [[600.0, "day"], [1330.0, "night"]]:
+			await _pose(at + d * (q[2].y + 5.0), d.orthogonal(), 0.0)
+			GS.minute = hour[0]
+			game.city.school_run(GS.minute, Vector2.INF, Vector2.UP, true)
+			game.leisure.groups.map(func(g): g.near = false)
+			game.hud.visible = false
+			for view in [[d * 1.0 + d.orthogonal() * 0.55, 0.8, 1.0], [d * 0.72 + d.orthogonal() * 0.45, 0.12, 3.0]]:
+				if view[1] < 0.5 and hour[1] in ["class", "night"]:
+					continue
+				var p: Vector2 = at + view[0] * 34.0
+				eye.position = Vector3(p.x, Terrain.h(at) + 34.0 * view[1], p.y)
+				eye.look_at(Vector3(at.x, Terrain.h(at) + view[2], at.y))
+				eye.make_current()
+				await _frames(6)
+				await _snap("%s_%s" % [b.kind, hour[1]])
+	for what in ["stadium", "bus_garage"]:
+		for b in CityData.BUILDINGS.filter(func(q): return q.kind == what and only in ["", what]):
+			var k := 1.0 if what == "stadium" else 0.56
+			var at := Vector2(b.at[0], b.at[1])
+			var d := Vector2.DOWN.rotated(deg_to_rad(b.turn))
+			var r := d.orthogonal()
+			await _pose(at + d * 33.0 * k, r, 0.0)
+			game.hud.visible = false
+			for view in [[d * 58 + r * 34, 34.0, 4.0, 560.0], [-d * 50 - r * 40, 42.0, 2.0, 560.0], [d * 36 + r * 34, 2.6, 6.0, 560.0], [d * 40, 3.0, 6.0, 560.0], [-d * 34 + r * 36, 2.6, 6.0, 560.0], [d * 3 + r * 10, 2.2, 3.0, 560.0], [d * 58 + r * 34, 34.0, 4.0, 1200.0], [d * 36 + r * 34, 2.6, 6.0, 1200.0]]:
+				GS.minute = view[3]
+				eye.position = Vector3(at.x + view[0].x * k, view[1] * (k if view[1] > 9.0 else 1.0), at.y + view[0].y * k)
+				eye.look_at(Vector3(at.x, view[2] * k, at.y) if view[1] > 2.3 else Vector3((at + d * 16.0 - r * 6.0).x, 5.0, (at + d * 16.0 - r * 6.0).y))
+				eye.make_current()
+				await _frames(8)
+				await _snap(what)
+			game.hud.visible = true
+			eye.clear_current()
+			game.cam.make_current()
+			GS.minute = 560.0
+			for view in [0, 1, 2]:
+				game.iso = view > 0
+				game.still = view == 2
+				game._apply_view()
+				await _pose(at + d * 30.0 * k - r * 10.0, r, 0.0)
+				await _frames(40)
+				await _snap("ride%d" % view)
+	if only in ["", "villas"]:
+		for n in ["Điện Biên Phủ", "Hoàng Diệu", "Độc Lập", "Hùng Vương", "Nguyễn Tri Phương", "Phan Đình Phùng", "Lê Hồng Phong"]:
+			var e: RoadGraph.Edge = null
+			for x in GS.graph.streets:
+				if x.name == n and Villas.QUARTER.has_point((x.pa + x.pb) * 0.5) and (e == null or x.length > e.length):
+					e = x
+			await _pose(e.at(e.length * 0.5, e.half * 0.5), e.dir, 0.0)
+			game.hud.visible = false
+			game.traffic.agents.clear()
+			for view in [[0.1, 20.0, 0.6], [0.25, 2.6, 0.75]]:
+				eye.position = Vector3(e.at(e.length * view[0]).x, view[1], e.at(e.length * view[0]).y)
+				eye.look_at(Vector3(e.at(e.length * view[2], 9.0).x, 3.0, e.at(e.length * view[2], 9.0).y))
+				eye.make_current()
+				await _frames(4)
+				await _snap("villas")
+		var seen := 0
+		for i in GS.city._houses.size(): # and a few from close by
+			var h: Array = GS.city._houses[i]
+			if h.size() == 6 and Villas.QUARTER.has_point(h[0]) and absf(h[4] - 6.6) < 0.1 and i % 5 == 0 and seen < 6:
+				seen += 1
+				var p: Vector2 = h[0] + h[1] * (h[3] + 15.0) + h[1].orthogonal() * 7.0
+				await _pose(p, h[1], 0.0)
+				game.hud.visible = false
+				game.traffic.agents.clear()
+				eye.position = Vector3(p.x, 6.0, p.y)
+				eye.look_at(Vector3(h[0].x, 3.6, h[0].y))
+				eye.make_current()
+				await _frames(4)
+				await _snap("villa")
+	eye.clear_current()
 	get_tree().quit()
 
 ## Corner houses, seen from across the corner: --corners

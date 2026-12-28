@@ -54,8 +54,8 @@ func _draw() -> void:
 	var up := tall()
 	var wide := 232.0 if not up else size.x - 16
 	for h in CityData.HOMES:
-		_row(Rect2(8, y, wide, 33 if not up else 31), h)
-		y += 35 if not up else 32
+		_row(Rect2(8, y, wide, 31 if not up else 28), h)
+		y += 32 if not up else 29
 	var lost := 0
 	for p in GS.cargo:
 		lost += int(p.fee * 0.4)
@@ -66,7 +66,7 @@ func _draw() -> void:
 		text(Vector2(10, y), words[0] if lost == 0 else words[2], DIM if lost == 0 else RED)
 	else:
 		for i in words.size():
-			text(Vector2(10, y + 2 + i * 14), words[i], DIM if i < 2 else RED)
+			text(Vector2(10, y + i * 13), words[i], DIM if i < 2 else RED)
 	var r := Rect2(248, top, size.x - 256, size.y - top - 32)
 	if up:
 		r = Rect2(8, y + 16, size.x - 16, size.y - y - 66)
@@ -86,8 +86,9 @@ func _row(r: Rect2, h: Dictionary) -> void:
 	text(r.position + Vector2(30, 1), h.name, TEXT)
 	var own := GS.mine(h.id)
 	text_right(Vector2(r.end.x - 6, r.position.y + 1), "yours" if own else GS.cash(h.rent) + " a night", LIME if own else GOLD)
-	text(r.position + Vector2(30, 16), CityData.DISTRICTS[CityData.district_of(Vector2(h.at[0], h.at[1]))], DIM)
-	text_right(Vector2(r.end.x - 6, r.position.y + 16), _stamina(h), DIM)
+	var low := 16 if not tall() else 13
+	text(r.position + Vector2(30, low), CityData.DISTRICTS[CityData.district_of(Vector2(h.at[0], h.at[1]))], DIM)
+	text_right(Vector2(r.end.x - 6, r.position.y + low), _stamina(h), DIM)
 
 func _stamina(h: Dictionary) -> String:
 	var n := roundi((h.rest - 1.0) * 100.0)

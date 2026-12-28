@@ -114,7 +114,7 @@ static func _bank(b: CityBuilder) -> void:
 			b._reserved.add((a + z) * 0.5 + out * 8.0, dir, Vector2(half * n, 8.0)) # nothing stands in the water
 			for j in n:
 				var mid := a.lerp(z, (j + 0.5) / n) - out
-				if b.graph.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(mid, e.pa, e.pb).distance_to(mid) < e.half + 0.4 + half):
+				if b.graph.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(mid, e.pa, e.pb).distance_to(mid) < e.half + 0.4 + half and e.lift(clampf((mid - e.pa).dot(e.dir), 0.0, e.length)) < 4.0): # further out it passes over the wall
 					continue
 				b.solid.add(mid, dir, Vector2(half + 0.1, 0.3), 0.8)
 				if side == 0 and absf(mid.y - Train.EAST[-1].y) < 2.6 + half: # the railway comes ashore, see Train._rail_gate
@@ -142,13 +142,44 @@ static func _wall_from(b: CityBuilder, e: RoadGraph.Edge, far: bool, side: float
 		s += 0.25
 	return from
 
+static func bridge_key(e: RoadGraph.Edge) -> String:
+	return "bridge %s %d %s %s" % [e.name, e.style, e.pa.snappedf(0.1), e.pb.snappedf(0.1)]
+
+## Where its piers stand, in metres from its foot: none on a road.
+static func piers(g: RoadGraph, e: RoadGraph.Edge) -> Array:
+	var out := []
+	var s := 12.0
+	while s < e.length - 8.0:
+		for shift: float in [0.0, 3.0, -3.0, 6.0, -6.0, 9.0]:
+			var t := s + shift
+			if t < e.length - 8.0 and [-2.6, 2.6].all(func(lat): return g.streets.all(func(r): return r.a in [e.a, e.b] or r.b in [e.a, e.b] or Geometry2D.get_closest_point_to_segment(e.at(t, lat), r.pa, r.pb).distance_to(e.at(t, lat)) > r.half + 1.2)):
+				out.append(t)
+				break
+		s += 27.0
+	return out
+
+## An item like any building, so that the editor can take it out of sight.
 static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
+	var nodes := b.get_child_count()
+	CityBuilder.Batch.item = b.items.size()
+	raise_bridge(b, e)
+	CityBuilder.Batch.item = -1
+	b.items.append({"key": bridge_key(e), "tall": 0.0, "houses": [], "sights": [], "nodes": b.get_children().slice(nodes)})
+
+static func raise_bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
+	var shore_at := [0.0, 0.0, 0.0, 0.0] # how far each wall stands on dry land, where it goes down to the ground
 	for i in 4:
-		e.gaps[i] = _wall_from(b, e, i > 1, 1.0 if i % 2 else -1.0, 5.5)
+		var far := i > 1
+		var side := 1.0 if i % 2 else -1.0
+		# in the city it reaches back to the wall on the dyke; over here it begins with the bridge
+		e.gaps[i] = _wall_from(b, e, far, side, 0.0 if CityData.across(e.pb if far else e.pa) else 5.5)
+		shore_at[i] = 3.5
+		while shore_at[i] < 40.0 and dry(e.at(e.length - shore_at[i] if far else shore_at[i], e.half * side)):
+			shore_at[i] += 1.0
 	var k := MeshKit.new()
-	var truss: bool = e.name == "Cầu Chương Dương"
-	var cables: bool = e.name == "Cầu Nhật Tân"
-	var arch: bool = e.name == "Cầu Đông Trù"
+	var truss := e.style == CityData.TRUSS
+	var cables := e.style == CityData.CABLES
+	var arch := e.style == CityData.ARCH
 	var w := e.half
 	var n := ceili(e.length / 3.0)
 	var step := e.length / n
@@ -179,12 +210,18 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 				k.quad(Flyover._v(c, h1), Flyover._v(q, h1), Flyover._v(q, h1) + up, Flyover._v(c, h1) + up, Vector3(e.dir.x, 0, e.dir.y), Color("c9c4b8"))
 			k.quad(Flyover._v(a, h0), Flyover._v(c, h1), Flyover._v(c, h1) + up, Flyover._v(a, h0) + up, -out, Color("c9c4b8"))
 			k.quad(Flyover._v(a, h0) + up, Flyover._v(c, h1) + up, Flyover._v(q, h1) + up, Flyover._v(o, h0) + up, Vector3.UP, Color("dad5c8"))
-			k.quad(Flyover._v(o, h0 - 1.3), Flyover._v(q, h1 - 1.3), Flyover._v(q, h1) + up, Flyover._v(o, h0) + up, out, STEEL if truss else Color("b9b4a8"))
+			var f0 := h0 - 1.3
+			var f1 := h1 - 1.3
+			if t0 < shore_at[int(side > 0.0)] or e.length - t1 < shore_at[2 + int(side > 0.0)]:
+				f0 = minf(f0, Terrain.h(o) - 0.3)
+				f1 = minf(f1, Terrain.h(q) - 0.3)
+			k.quad(Flyover._v(o, f0), Flyover._v(q, f1), Flyover._v(q, h1) + up, Flyover._v(o, h0) + up, out, STEEL if truss else Color("b9b4a8"))
 		k.quad(Flyover._v(e.at(s0, -w - 0.35), y0 - 1.3), Flyover._v(e.at(s1, -w - 0.35), y1 - 1.3), Flyover._v(e.at(s1, w + 0.35), y1 - 1.3), Flyover._v(e.at(s0, w + 0.35), y0 - 1.3), Vector3.DOWN, STEEL.darkened(0.4))
 	var bay := 9.0
-	var s := 30.0
+	var short := e.length < 120.0 and not arch
+	var s := 8.0 if short else 30.0
 	var i := 0
-	while s < e.length - 45.0:
+	while s < e.length - (17.0 if short else 45.0):
 		var y := e.lift(s) + 0.7
 		var y2 := e.lift(s + bay) + 0.7
 		if truss: # Chương Dương: a cage of steel to ride through
@@ -207,8 +244,9 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 		s += bay
 		i += 1
 	if cables: # five towers for the five old gates of Hà Nội
-		for t in 5:
-			var c := e.length * (t + 0.75) / 5.5
+		var towers := maxi(1, roundi(e.length / 50.0))
+		for t in towers:
+			var c := e.length * (t + 0.75) / (towers + 0.5)
 			var y := e.lift(c)
 			var top := y + 25.0
 			for side: float in [-1.0, 1.0]:
@@ -221,40 +259,44 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 			k.box(Flyover._v(e.at(c), top + 0.4), Vector3(1.6, 1.8, 1.6), Color("e4e2da"), Vector2(0, 0.3))
 	if arch: # two green steel bows
 		for side: float in [-1.0, 1.0]:
+			var bows := maxi(1, roundi(e.length / 110.0)) # a long one has several, one after another
+			var wide := (e.length - 24.0) / bows
 			var last := Vector3.INF
-			for j in 13:
+			for q in 13 * bows:
+				var j := q % 13
 				var u := j / 12.0
-				var on := lerpf(12.0, e.length - 12.0, u)
+				if j == 0:
+					last = Vector3.INF
+				var on := 12.0 + (q / 13 + u) * wide
 				var foot := Flyover._v(e.at(on, (w + 0.3) * side), e.lift(on) + 0.6)
-				var p := foot + Vector3(0, 13.0 * 4.0 * u * (1.0 - u), 0)
+				var p := foot + Vector3(0, minf(13.0, wide * 0.19) * 4.0 * u * (1.0 - u), 0)
 				if last != Vector3.INF:
 					Models._bar(k, last, p, 0.6, Color("4f8a68"))
 				if j > 0 and j < 12:
 					Models._bar(k, foot, p, 0.12, Color("d8dcd8"))
 				last = p
-	s = 12.0
-	while s < e.length - 8.0: # piers in the river
+	for at: float in piers(b.graph, e):
+		s = at
 		var y := e.lift(s) - 1.2
 		for side: float in [-1.0, 1.0]:
 			k.box(Flyover._v(e.at(s, 2.6 * side), y * 0.5 - 2.0), Vector3(1.5, y + 4.0, 1.5), Color("a9a498"))
 		k.box(Flyover._v(e.at(s), y - 0.4), Vector3(1.9, 0.9, w * 2.0 + 0.4), Color("b8b3a6"))
 		k.box(Flyover._v(e.at(s), -0.6), Vector3(3.6, 1.6, w * 2.0 + 1.0), Color("8f8a7e"))
-		s += 27.0
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.build()
 	b.sheet(b.begin_deck(e.pa, e.dir, e.length, w + 0.35, e), mi)
 	b.end_sight()
 	b.add_child(mi)
-	for end: float in [1.0, -1.0]: # rails from the river wall to the deck, and the name
+	for end: float in [1.0, -1.0]: # what keeps riders from under the deck, the wall back to the dyke, and the name
 		var at := 0.0 if end > 0.0 else e.length
 		for side: float in [-1.0, 1.0]:
-			var reach := 3.5 # across the river as far as the water, so that nobody rides in under the deck
-			while reach < 40.0 and dry(e.at(at + end * reach, w * side)):
-				reach += 1.0
-			var from := e.gaps[int(side > 0.0) + (0 if end > 0.0 else 2)]
+			var i_end := int(side > 0.0) + (0 if end > 0.0 else 2)
+			var reach: float = shore_at[i_end]
+			var from := e.gaps[i_end]
 			var mid := e.at(at + end * (reach + from) * 0.5, (w + 0.55) * side)
 			b.solid.add(mid, e.dir, Vector2((reach - from) * 0.5, 0.25), 1.2)
-			b.landmark(mid, 0.45 + (Terrain.h(mid)), Vector3(0.4, 0.9, reach - from), e.dir, Color("c9c4b8"))
+			if from < 0.0:
+				b.landmark(e.at(at + end * from * 0.5, (w + 0.375) * side), 0.2, Vector3(0.75, 1.17, -from), e.dir, Color("c9c4b8"))
 		var p := e.at(at + end * 6.0, (w + 0.15) * end)
 		var up := e.lift(at + end * 6.0)
 		CityBuilder.Batch.level = 0.0
@@ -278,7 +320,7 @@ static func frontage(b: CityBuilder, e: RoadGraph.Edge, side: int) -> void:
 		var placed := false
 		for depth: float in [rng.randf_range(16.0, 22.0), 13.0, 9.5]:
 			var c := e.at(s + w * 0.5, (line + depth * 0.5) * side)
-			if not dry(c, ceilf(depth * 0.6) + 2.0) or b._reserved.overlaps(c, e.dir, Vector2(w * 0.5 - 0.05, depth * 0.5 - 0.05)):
+			if not dry(c, ceilf(depth * 0.6) + 2.0) or Sandbank.in_woods(c, ceilf(depth * 0.6)) or b._reserved.overlaps(c, e.dir, Vector2(w * 0.5 - 0.05, depth * 0.5 - 0.05)):
 				continue
 			var gone := Lands.covers(c) # land was drawn over this garden
 			var boxes := b.solid.c.size()
@@ -444,7 +486,8 @@ static func pool(b: CityBuilder, p: Vector2, along: Vector2, half: Vector2, lotu
 	b.block(p, 0.05, Vector3(half.x * 2.0, 0.1, half.y * 2.0), out, Color("8a6a52"))
 	var x := along * (half.x - 0.25)
 	var y := out * (half.y - 0.25)
-	b.pools.quad(b.v3(p - x - y, 0.13), b.v3(p + x - y, 0.13), b.v3(p + x + y, 0.13), b.v3(p - x + y, 0.13), Vector3.UP, Color.WHITE)
+	var f := CityBuilder.Batch.frame # all ponds share one sheet, so those inside a temple or park are put in place here
+	b.pools.quad(f * b.v3(p - x - y, 0.13), f * b.v3(p + x - y, 0.13), f * b.v3(p + x + y, 0.13), f * b.v3(p - x + y, 0.13), Vector3.UP, Color.WHITE)
 	b.solid.add(p, along, half, 0.4)
 	for i in lotus:
 		var at := p + along * b.rng.randf_range(-0.7, 0.7) * half.x + out * b.rng.randf_range(-0.65, 0.65) * half.y
@@ -676,6 +719,8 @@ static func _fit(b: CityBuilder, p: PackedVector2Array, which := 0) -> Array:
 	for l in CityData.LANDS:
 		if Lands.bounds(Lands.shape(l)).intersects(box):
 			things.append(Lands.shape(l))
+	for w in CityData.WOODS:
+		things.append(CityBuilder.points(w))
 	var seen: CollisionGrid = b._reserved
 	for id in seen._near(box.position, box.end):
 		var x := seen.ax[id] * (seen.h[id].x + 0.5)

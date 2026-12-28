@@ -4,7 +4,7 @@ class_name Leisure extends Node3D
 ## the way of a motorbike. The spots come from CityBuilder.activities and loops.
 
 const SIGHT := 130.0             ## nothing further off is moved or drawn
-const LOOKS := ["jogger", "person", "hat", "dancer", "racket", "bicycle", "ball", "shuttle", "attendant", "paddle", "lime_ball"]
+const LOOKS := ["jogger", "person", "hat", "dancer", "racket", "bicycle", "ball", "shuttle", "attendant", "paddle", "lime_ball", "pupil", "nurse"]
 const MAX := 500
 ## How the ball travels: reach either side of the net, lowest and extra height, speed, sideways.
 const RALLY := {"badminton": [3.2, 1.7, 2.4, 0.8, 1.6], "pavement_badminton": [2.7, 1.7, 1.9, 0.85, 0.5], "tennis": [9.0, 0.8, 1.3, 0.5, 2.6], "pickleball": [4.6, 0.6, 0.9, 0.85, 1.4]}
@@ -16,12 +16,15 @@ class Actor:
 	var beat: float               ## phase, so that nobody moves in step unless they should
 	var cloth: float
 	var move: String
+	var due := 0.0                ## at a school or a hospital: there while more than this share of them is
+	var here := true
 
 class Group:
 	var kind: String
 	var at: Vector2
 	var out: Vector2
 	var cast: Array[Actor] = []
+	var near := false             ## drawn just now
 
 class Runner:
 	var way: CityData.Shore
@@ -37,6 +40,7 @@ class Runner:
 var groups: Array[Group] = []
 var runners: Array[Runner] = []
 var player_pos := Vector2.INF
+var player_dir := Vector2.UP
 var shown := 0
 var asleep := false              ## late at night only the pump staff are up
 var _mm: Array[MultiMesh] = []
@@ -142,6 +146,39 @@ func _group(kind: String, at: Vector2, out: Vector2) -> void:
 		"pumps":
 			_add(g, "attendant", 0.75, 0.15, PI - 0.5, "watch")
 			_add(g, "attendant", -0.75, 0.15, PI + 0.5, "watch")
+		"parents": # in front of the gate, looking at it; a few stroll up and down
+			for i in 30:
+				if i % 5 == 4:
+					_add(g, "person", rng.randf_range(-8.0, 3.0), rng.randf_range(12.2, 13.8), -PI / 2, "stroll")
+				else:
+					var by := rng.randf_range(-2.4, 2.4) if i % 3 == 0 else rng.randf_range(-13.0, 13.0)
+					_add(g, "hat" if i % 6 == 1 else "person", by, rng.randf_range(7.4, 13.6) if absf(by) < 2.5 else rng.randf_range(12.0, 13.8), rng.randf_range(-0.7, 0.7), "watch")
+				g.cast[-1].due = (i + 0.5) / 31.0
+		"pupils": # out of the gate and round their parents
+			for i in 34:
+				var out_far := i % 2 == 0
+				_add(g, "pupil", rng.randf_range(-1.6, 1.6) if not out_far else rng.randf_range(-11.0, 11.0), rng.randf_range(4.5, 11.5) if not out_far else rng.randf_range(12.2, 13.7), 0.0, "mill")
+				g.cast[-1].due = (i + 0.5) / 35.0
+		"recess":
+			for i in 9:
+				_add(g, "pupil", 0, 0, 0, "chase", i * TAU / 9.0)
+			_add(g, "ball", 0, 0, 0, "ball", 0.0)
+		"depot": # mechanics round the pit and the tyres, drivers and passengers in the yard
+			for q in [["attendant", 6.4, -8.6, 0.4, "watch"], ["attendant", 9.6, -5.0, -PI / 2, "watch"], ["attendant", 11.4, 7.6, PI / 2, "watch"], ["person", -4.0, 1.0, 0.0, "stroll"], ["person", -9.6, 2.6, PI / 2, "watch"], ["person", -9.0, 3.8, PI, "watch"], ["hat", 2.0, 6.0, PI, "stroll"], ["hat", -7.6, -3.4, PI, "watch"], ["person", -6.6, -3.2, PI, "watch"]]:
+				_add(g, q[0], q[1], q[2], q[3], q[4])
+				g.cast[-1].due = (g.cast.size() - 0.5) / 10.0
+		"clinic": # people wait, come and go, and look for someone to take them home
+			for i in 40:
+				var k := i % 8
+				if k == 0:
+					_add(g, "nurse", rng.randf_range(-5.0, 5.0), rng.randf_range(-2.0, 2.4), PI, "stroll")
+				elif k < 4: # through both gates in the fence
+					_add(g, "person" if k < 3 else "hat", (7.9 + rng.randf_range(-2.4, 2.4)) * (1.0 if k == 2 else -1.0), rng.randf_range(6.6, 7.4), PI, "stroll")
+				elif k < 6:
+					_add(g, "person", rng.randf_range(-4.0, 4.0), rng.randf_range(5.0, 9.0), rng.randf() * TAU, "watch")
+				else:
+					_add(g, "hat" if k == 7 else "person", rng.randf_range(-13.0, 13.0), rng.randf_range(13.0, 14.2), PI + rng.randf_range(-0.8, 0.8), "watch")
+				g.cast[-1].due = (i * 7 % 40 + 0.5) / 41.0
 		"gym":
 			for i in 3:
 				_add(g, "person", (i - 1) * 2.2, 0.0, PI, ["walk", "dip", "walk"][i])
@@ -170,14 +207,30 @@ func step(dt: float) -> void:
 		var d := (Vector2(-u.y, u.x) * ring).normalized() * signf(w.speed)
 		_run(w, p, d)
 	for g in groups:
-		if asleep and g.kind != "pumps" or g.at.distance_squared_to(player_pos) > SIGHT * SIGHT:
+		if asleep and not g.kind in ["pumps", "clinic", "depot"] or g.at.distance_squared_to(player_pos) > SIGHT * SIGHT:
+			g.near = false
 			continue
+		var share := _share(g.kind)
+		var fresh := not g.near
+		g.near = true
 		var turn := atan2(g.out.x, g.out.y)
 		var side := Vector2(g.out.y, -g.out.x)
 		for a in g.cast:
-			_act(g, a, turn, side)
+			if a.here != (share > a.due) and (fresh or CityBuilder.unseen(g.at + side * a.home.x + g.out * a.home.y, player_pos, player_dir)):
+				a.here = not a.here
+			if a.here:
+				_act(g, a, turn, side)
 	for i in LOOKS.size():
 		_mm[i].visible_instance_count = _n[i]
+
+## How many of a group are there at this hour, 0 to 1.
+func _share(kind: String) -> float:
+	match kind:
+		"parents": return Civic.waiting(GS.minute)
+		"pupils": return Civic.let_out(GS.minute)
+		"recess": return 1.0 if Civic.in_class(GS.minute) else 0.0
+		"clinic", "depot": return 0.5 if asleep else 1.0
+	return 1.0
 
 func _run(w: Runner, p: Vector2, d: Vector2) -> void:
 	var bob := absf(sin(_time * absf(w.speed) * 3.2 + w.cloth * 9.0)) * (0.0 if w.look == 5 else 0.05 if w.look > 0 else 0.13)
@@ -239,6 +292,15 @@ func _act(g: Group, a: Actor, turn: float, side: Vector2) -> void:
 			lean = Basis(Vector3.RIGHT, sin(t * 2.8 + a.beat) * 0.12)
 		"dip":
 			y = 0.35 + absf(sin(t * 1.4 + a.beat)) * 0.4
+		"stroll": # seven metres one way and back
+			var on := fposmod(t * 1.1 + a.beat * 5.0, 14.0)
+			at += Vector2(-sin(a.yaw), -cos(a.yaw)) * pingpong(on, 7.0)
+			yaw += PI if on > 7.0 else 0.0
+			y = absf(sin(t * 5.0 + a.beat)) * 0.04
+		"mill":
+			at += Vector2(sin(t * 0.7 + a.beat) * 0.9, cos(t * 0.9 + a.beat * 2.0) * 0.6)
+			yaw = atan2(-cos(t * 0.7 + a.beat), sin(t * 0.9 + a.beat * 2.0))
+			y = absf(sin(t * 6.0 + a.beat)) * 0.09
 		"watch":
 			yaw += sin(t * 0.4 + a.beat) * 0.25
 	var p := g.at + side * at.x + g.out * at.y

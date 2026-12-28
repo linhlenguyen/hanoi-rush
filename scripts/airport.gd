@@ -2,11 +2,12 @@ class_name Airport extends Node3D
 ## Nội Bài, in the north-east corner beyond the Red River and the Đuống: a terminal
 ## along the road between two bridges, parked planes, and now and then one that lands or
 ## takes off. The roads and bridges are in CityData; the buildings are fixed scenery.
-## It is laid out square to the axes here, and at() turns it into place on the map.
+## It is laid out square to the axes here, and at() turns it into place on the map. Where that is
+## comes with the map: see CityData.AIRPORT.
 
 const HALL := Vector2(640, -501)                ## the middle of the terminal as laid out,
-const PLACE := Vector2(582.6, -677.7)          ## where that is on the map,
-const TURN := 0.4943                           ## and how far all of it is turned
+static var PLACE := Vector2(582.6, -677.7)     ## where that is on the map,
+static var TURN := 0.4943                      ## and how far all of it is turned
 const LAND := Rect2(512, -652, 298, 170.5)     ## nothing else is built here
 const RUNWAY := Rect2(516, -628, 284, 32)      ## its long side runs west to east
 const APRON := Rect2(540, -574, 190, 52)
@@ -15,6 +16,19 @@ const FACE := -490.0                           ## front of the terminal, towards
 static var EAST := Vector2.RIGHT.rotated(TURN) ## along the runway
 static var SOUTH := Vector2.DOWN.rotated(TURN) ## from the terminal to the road
 const PAINT := ["1f6f8b", "d8432e", "e0a92e", "3f9a5a", "2c5b9b"]
+
+static func put(place: Vector2, turn: float) -> void:
+	PLACE = place
+	TURN = turn
+	EAST = Vector2.RIGHT.rotated(turn)
+	SOUTH = Vector2.DOWN.rotated(turn)
+
+## Where it stands now, as a transform from one place to the next: see MapEditor.
+static func pose() -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, -TURN), Vector3(PLACE.x, 0, PLACE.y))
+
+static func key() -> String:
+	return "airport %.2f %.2f %.4f" % [PLACE.x, PLACE.y, wrapf(TURN, 0.0, TAU)]
 
 static func at(p: Vector2) -> Vector2:
 	return PLACE + (p - HALL).rotated(TURN)
@@ -30,10 +44,15 @@ static func holds(p: Vector2, margin := 0.0) -> bool:
 static func reserve(b: CityBuilder) -> void:
 	b._reserved.add(at(LAND.get_center()), EAST, LAND.size * 0.5)
 
+## An item like any building, so that the editor can take it out of sight.
 static func build(b: CityBuilder) -> void:
+	var nodes := b.get_child_count()
+	CityBuilder.Batch.item = b.items.size()
 	_field(b)
 	_terminal(b)
 	_yard(b)
+	CityBuilder.Batch.item = -1
+	b.items.append({"key": key(), "tall": 0.0, "houses": [], "sights": [], "nodes": b.get_children().slice(nodes)})
 
 static func _rect(k: MeshKit, r: Rect2, y: float, col: Color, tag := MeshKit.PLAIN) -> void:
 	k.quad(at3(r.position.x, y, r.position.y), at3(r.end.x, y, r.position.y), at3(r.end.x, y, r.end.y), at3(r.position.x, y, r.end.y), Vector3.UP, col, tag)
@@ -130,7 +149,7 @@ static func _yard(b: CityBuilder) -> void:
 		b.landmark(at(p + Vector2(0.75, 0)), 7.2, Vector3(1.4, 0.95, 0.05), SOUTH, Color("da251d") if i % 2 == 0 else Color("2c6bb0"), 0.2)
 	for i in 30: # across the road, where nobody has built
 		var p := at(Vector2(530 + i * 8.2, b.rng.randf_range(-454, -452)))
-		if not b._reserved.overlaps(p, EAST, Vector2(1.2, 1.2)) and b._off_road(p, 2.5):
+		if not b._reserved.overlaps(p, EAST, Vector2(1.2, 1.2)) and b._off_road(p, 2.5) and FarBank.dry(p, 1.0):
 			FarBank.tree(b, "areca" if i % 2 else "longan", p, 0.9)
 	var w := Vector2(514, -486)
 	var e := Vector2(808, -486)

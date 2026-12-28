@@ -29,18 +29,29 @@ static func build(b: CityBuilder) -> void:
 ## Piers stand on dry land here.
 static func _under_bridges(b: CityBuilder) -> void:
 	for e in b.graph.decks:
-		if not e.bridge or absf(e.dir.y) > 0.1:
+		if not e.bridge:
 			continue
-		var s := 12.0
-		while e.at(s).x < shore(e.pa.y) + 3.0:
-			for side: float in [-1.0, 1.0]:
-				b.solid.add(e.at(s, 2.6 * side), e.dir, Vector2(0.8, 0.8), 4.0)
-				b._reserved.add(e.at(s, 2.6 * side), e.dir, Vector2(1.1, 1.1))
-			s += 27.0
-		s = 0.0
-		while room(b, e.at(s + 1.0)) < 2.9: # where it is too low to live
-			b._reserved.add(e.at(s + 1.0), e.dir, Vector2(1.0, e.half + 0.5))
-			s += 2.0
+		for s: float in FarBank.piers(b.graph, e):
+			var p := e.at(s)
+			if not CityData.across(p) and p.x < shore(p.y) + 3.0 and not CityData.in_river(p) or FarBank.dry(p) and minf(s, e.length - s) > 40.0:
+				for side: float in [-1.0, 1.0]:
+					b.solid.add(e.at(s, 2.6 * side), e.dir, Vector2(0.8, 0.8), 4.0)
+					b._reserved.add(e.at(s, 2.6 * side), e.dir, Vector2(1.1, 1.1))
+		for q in shade(b, e):
+			b._reserved.add(q[0], q[1], q[2])
+
+## The ground under a bridge where nothing can be built: all of it, but on the river bank only
+## what is too low to live beneath. As [middle, axis, half size].
+static func shade(b: CityBuilder, e: RoadGraph.Edge) -> Array:
+	var out := []
+	for i in int(e.length / 2.0):
+		var s := i * 2.0 + 1.0
+		var p := e.at(s)
+		var bank := CityData.district_of(p) == DISTRICT
+		if CityData.in_river(p) or bank and (p.x > shore(p.y) or room(b, p) >= 2.9):
+			continue
+		out.append([p, e.dir, Vector2(1.0, e.half + (0.5 if bank else 1.0))])
+	return out
 
 const LONG_BIEN := -232.0
 ## How high something at p may be before it touches a bridge.
@@ -48,8 +59,9 @@ static func room(b: CityBuilder, p: Vector2, margin := 0.0) -> float:
 	if absf(p.y - LONG_BIEN) < 3.8 + margin and p.x > 266.0:
 		return Train.TOP - Rails.THICK - Terrain.h(p)
 	for e in b.graph.decks:
-		if e.bridge and absf(e.dir.y) < 0.1 and absf(p.y - e.pa.y) < e.half + 0.5 + margin and p.x > e.pa.x - 2.0:
-			return e.lift(maxf(0.0, p.x - e.pa.x - margin)) - 1.3 - Terrain.h(p)
+		var s := (p - e.pa).dot(e.dir)
+		if e.bridge and absf((p - e.pa).dot(e.right)) < e.half + 0.5 + margin and s > -2.0 and s < e.length + 2.0:
+			return minf(e.lift(maxf(0.0, s - margin)), e.lift(minf(e.length, s + margin))) - 1.3 - Terrain.h(p)
 	return 99.0
 
 ## How wide the strip of grass by the water is.

@@ -21,6 +21,9 @@ const KINDS := {
 	"villa": {"name": "French villa", "group": "Houses", "style": 1, "w": 9.0, "d": 11.0, "floors": 2},
 	"block": {"name": "Collective block", "group": "Houses", "style": 4, "w": 18.0, "d": 9.0, "floors": 5},
 	"tap_the": {"name": "Khu tập thể", "group": "Houses", "flats": true, "plots": [[0, 0, 23.4, 6.2]]},
+	"tap_the_long": {"name": "Old yellow row", "group": "Houses", "flats": true, "plots": [[0, 0, 23.4, 6.2]]},
+	"tap_the_great": {"name": "Great caged block", "group": "Houses", "flats": true, "plots": [[0, 0, 14.4, 9.3]]},
+	"tap_the_small": {"name": "Small caged block", "group": "Houses", "flats": true, "plots": [[0, 0, 8.4, 6.3]]},
 	"office": {"name": "Office building", "group": "Houses", "style": 2, "w": 14.0, "d": 14.0, "floors": 8},
 	"apartments": {"name": "Apartment tower", "group": "Houses", "style": 9, "w": 18.0, "d": 15.0, "floors": 15},
 	"ba_dinh_square": {"open": true, "name": "Ba Đình square", "group": "Ba Đình", "plots": [[0, 0, 30.5, 57]]},
@@ -37,15 +40,20 @@ const KINDS := {
 	"foreign_ministry": {"name": "Foreign ministry", "group": "Ba Đình", "plots": [[0, 0, 12, 9.5]]},
 	"cathedral": {"name": "St Joseph's cathedral", "group": "Sights", "plots": [[2, 0, 17, 11]], "foot": [0, 0, 14, 8]},
 	"flag_tower": {"name": "Flag tower", "group": "Sights", "plots": [[0, 0, 15, 15]], "foot": [0, 0, 12, 12]},
-	"opera": {"name": "Opera house", "group": "Sights", "plots": [[0, 0, 17, 16]], "foot": [0, 0, 14, 11]},
+	"opera": {"open": true, "name": "Opera house", "group": "Sights", "plots": [[0, 0, 17, 16]], "foot": [0, 0, 14, 11]},
 	"temple_of_literature": {"name": "Temple of Literature", "group": "Sights", "plots": [[0, 0, 30, 36]]},
 	"dong_xuan": {"name": "Đồng Xuân market", "group": "Sights", "plots": [[0, 0, 9, 17]]},
 	"water_tower": {"name": "Hàng Đậu water tower", "group": "Sights", "plots": [[0, 0, 10, 10]]},
 	"history_museum": {"name": "History museum", "group": "Sights", "plots": [[0, 0, 11, 14]]},
 	"station": {"name": "Hanoi station", "group": "Sights", "plots": [[0, 0, 10, 24]]},
 	"glass_tower": {"name": "Glass skyscraper", "group": "Sights", "plots": [[0, 0, 15, 19], [0, -21, 12, 3]]},
+	"stadium": {"open": true, "name": "Hàng Đẫy stadium", "group": "Sights", "plots": [[0, 0, 26, 22]]},
+	"bus_garage": {"open": true, "name": "Bus garage", "group": "Sights", "plots": [[0, 0, 15, 12]]},
+	"lake_hotel": {"open": true, "name": "Lakeside hotel", "group": "Sights", "plots": [[0, 0, 13, 10]]},
 	"twin_towers": {"name": "Three glass towers", "group": "Sights", "plots": [[0, 0, 28, 24], [0, -37, 26, 13]]},
 	"hanoi_museum": {"name": "Hanoi museum", "group": "Sights", "plots": [[0, 0, 28, 28], [36, 5, 6, 20], [0, 37, 20, 9]]},
+	"school": {"name": "School", "group": "Sights", "civic": true, "plots": [[0, 0, 17.4, 14.4]]},
+	"hospital": {"name": "Hospital", "group": "Sights", "civic": true, "plots": [[0, 0, 18.4, 14.4]]},
 	"bach_khoa": {"name": "Bách Khoa university", "group": "Sights", "plots": [[0, 0, 42, 27], [0, -33, 26, 6]]},
 	"cua_bac": {"name": "Cửa Bắc church", "group": "Temples", "plots": [[0, 0, 10, 14]]},
 	"quan_thanh": {"name": "Quán Thánh temple", "group": "Temples", "plots": [[0, 0, 14, 13]]},
@@ -119,6 +127,9 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 	if k.has("flats"):
 		TapThe.raise(b, it)
 		return
+	if k.has("civic"):
+		Civic.raise(b, it)
+		return
 	var turn: float = it.get("turn", 0.0)
 	if k.has("stall"):
 		b._reserved.add(at, Vector2.RIGHT.rotated(deg_to_rad(turn)), Vector2(k.plots[0][2], k.plots[0][3]))
@@ -133,11 +144,14 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 	if k.has("open") and k.has("plots"):
 		b.vistas.add(at, Vector2.RIGHT.rotated(deg_to_rad(turn)), (Vector2(k.plots[0][2], k.plots[0][3]) + Vector2(8, 13)) * it.get("scale", 1.0))
 	var o := Vector2.ZERO
+	var dry: bool = k.get("water", false) and not CityData.LAKES.any(func(l): return CityData.in_lake(l, at)) # on an isle
 	if k.has("area"):
 		b._reserved.add(o, Vector2.RIGHT, Vector2(it.get("w", k.w), it.get("d", k.d)) * 0.5)
-	elif not k.get("water", false):
+	elif not k.get("water", false) or dry:
 		for p in k.plots:
 			b._reserved.add(Vector2(p[0], p[1]), Vector2.RIGHT, Vector2(p[2], p[3]))
+	if dry and it.kind == "tay_ho_temple": # nothing between the gate and the road
+		b._reserved.add(Vector2(0, 15.0), Vector2.RIGHT, Vector2(13, 4))
 	var boxes := b.solid.c.size()
 	var sight := b.begin_sight(at, CityBuilder.Batch.level) if (not k.has("area") or it.kind == "chua") and not it.kind in ["tree", "sau", "flame_tree", "willow"] else -1
 	match it.kind:
@@ -145,7 +159,8 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		"park", "flower_garden", "square", "chua": Gardens.raise(b, it, Vector2(it.get("w", k.w), it.get("d", k.d)) * 0.5)
 		"cathedral": b._cathedral(o)
 		"flag_tower": b._flag_tower(o)
-		"opera": b._opera(o)
+		"opera": Opera.raise(b)
+		"lake_hotel": LakeHotel.raise(b, it.get("label", "HỒ TÂY"))
 		"temple_of_literature": Gardens.literature(b)
 		"turtle_tower": b._turtle_tower(o)
 		"ngoc_son": b._ngoc_son(o)
@@ -157,6 +172,8 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		"history_museum": _museum(b, o)
 		"station": _station(b, o)
 		"glass_tower": _glass_tower(b, o, Vector2(20, 24), 92.0, Color("7fa3b5"))
+		"stadium": Stadium.raise(b)
+		"bus_garage": BusGarage.raise(b)
 		"twin_towers": _twins(b, o)
 		"hanoi_museum": _pyramid(b, o)
 		"dong_da_mound": _mound(b, o)
@@ -165,7 +182,7 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		"thong_nhat": _park(b, o)
 		"thu_le": _zoo(b, o)
 		"tran_quoc": Gardens.tran_quoc(b)
-		"tay_ho_temple": Gardens.tay_ho(b)
+		"tay_ho_temple": Gardens.tay_ho(b, dry)
 		"statue": BaDinh.statue(b)
 		"fountain": BaDinh.fountain(b)
 		"pavilion": BaDinh.pavilion(b, o)
@@ -183,6 +200,15 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		for i in range(boxes, b.solid.c.size()):
 			b._sight_of[i] = sight
 	b.clear_frame()
+	if it.kind == "stadium":
+		var out := D.rotated(deg_to_rad(turn))
+		var size: float = it.get("scale", 1.0)
+		b.activities.append(["football", at + Stadium.MID.rotated(deg_to_rad(turn)) * size, out])
+		b.give_address(at, at + out * (Stadium.HALF.y + 0.4) * size, out, "Sân vận động Hàng Đẫy")
+	elif it.kind == "bus_garage":
+		var out := D.rotated(deg_to_rad(turn))
+		b.activities.append(["depot", at, out])
+		b.give_address(at, at + out * (BusGarage.HALF.y + 0.4) * it.get("scale", 1.0), out, "Gara xe buýt")
 
 ## Street furniture that can be put anywhere.
 static func _object(b: CityBuilder, kind: String) -> void:
@@ -223,8 +249,13 @@ static func scenery(b: CityBuilder) -> void:
 	_shores(b)
 	for l in CityData.LAKES:
 		var c := Vector2(l[0], l[1])
-		if l[2] > 60 and range(8).all(func(i): return CityData.in_lake(l, c + Vector2.from_angle(TAU * i / 8.0) * (minf(l[2], l[3]) * 0.4 + 3.0))):
-			_boats(b, c, minf(l[2], l[3]) * 0.4, 6)
+		if l[2] > 60:
+			var ring := minf(l[2], l[3]) * 0.4
+			for off: float in [0.0, 0.2, 0.35]: # further from the north shore where an isle is in the way
+				var mid := c + Vector2(0, off * l[3])
+				if range(12).all(func(i): return CityData.in_lake(l, mid + Vector2.from_angle(TAU * i / 12.0) * (ring + 3.0))):
+					_boats(b, mid, ring, 6)
+					break
 		if l[2] > 100:
 			for i in 60: # lotus beds along the shore
 				var a := b.rng.randf_range(0.3, 1.5)
@@ -478,6 +509,15 @@ static func _boats(b: CityBuilder, c: Vector2, r: float, n: int) -> void:
 		b.landmark(p + f * 1.6, 2.3, Vector3(0.35, 0.35, 0.9), f, Color("f08a3c"))
 		b.landmark(p, 1.9, Vector3(1.7, 0.12, 2.0), f, Color("d85545"))
 
+## Whether old houses stand here instead: the lanes by the lake, on the same side of the road.
+static func _lanes(b: CityBuilder, e: RoadGraph.Edge, p: Vector2, side: int) -> bool:
+	for o in b.graph.streets:
+		if CityData.old_lane(o.name):
+			var q := Geometry2D.get_closest_point_to_segment(p, o.pa, o.pb)
+			if q.distance_to(p) < 26.0 and (q - e.pa).dot(e.right) * side > e.half + 1.0:
+				return true
+	return false
+
 ## Lakeside promenades: no houses between the road and the water.
 static func _shores(b: CityBuilder) -> void:
 	for e in b.graph.streets:
@@ -489,9 +529,13 @@ static func _shores(b: CityBuilder) -> void:
 			sides = [1 if e.right.dot(Vector2(-478, -395) - mid) > 0.0 else -1]
 		for s in sides:
 			var lat: float = e.half + RoadGraph.WALK[e.type]
-			b._reserved.add(e.at(e.length * 0.5, (lat + 14.0) * s), e.dir, Vector2(e.length * 0.5, 14.0))
-			for i in int(e.length / 9.0):
-				var p := e.at(6.0 + i * 9.0, (lat + 3.0) * s)
+			var n := maxi(1, roundi(e.length / 9.0))
+			var half := e.length / n * 0.5
+			for i in n:
+				if _lanes(b, e, e.at((i * 2 + 1) * half, (lat + 14.0) * s), s):
+					continue
+				b._reserved.add(e.at((i * 2 + 1) * half, (lat + 14.0) * s), e.dir, Vector2(half + 0.05, 14.0))
+				var p := e.at((i * 2 + 1) * half, (lat + 3.0) * s)
 				b.landmark(p, 0.45, Vector3(0.5, 0.12, 2.0), e.dir, Color("8a5a3a")) # benches facing the water
 				b.landmark(p, 0.2, Vector3(0.4, 0.4, 1.4), e.dir, STONE)
 

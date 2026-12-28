@@ -126,11 +126,16 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"truck": _truck(k)
 			"person": _person(k, false)
 			"hat": _person(k, true)
+			"pupil": _pupil(k)
+			"nurse": _nurse(k)
+			"ambulance": _ambulance(k)
 			"tree": _tree(k)
 			"sau": Grove.sau(k)
 			"swept": Grove.swept(k, Vector3.ZERO, Gardens.SWEPT, Gardens.ROOF)
 			"palm": _willow(k)
-			"cage_bars", "cage_belly", "cage_tin", "cage_open": TapThe.cage(k, id)
+			"cage_bars", "cage_belly", "cage_tin", "cage_open", "cage_room", "cage_half", "cage_glass", "cage_cloth", "cage_window": TapThe.cage(k, id)
+			"tin_sheet": TapThe.tin_sheet(k)
+			"roof_panel": TapThe.roof_panel(k)
 			"stools": _stools(k)
 			"vendor": _vendor(k)
 			"bicycle": _bicycle(k, false)
@@ -487,6 +492,49 @@ static func _person(k: MeshKit, hat: bool) -> void:
 		k.cyl(Vector3(0, 1.76, 0), 0.42, 0.3, Color("e2cd8f"), 8, 0.02)
 	else:
 		k.box(Vector3(0, 1.68, 0.02), Vector3(0.26, 0.13, 0.28), Color("201c1c"))
+
+## White shirt, red scarf and a satchel.
+static func _pupil(k: MeshKit) -> void:
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.08 * s, 0.3, 0.04 * s), Vector3(0.12, 0.6, 0.14), Color("24365e"))
+		k.box(Vector3(0.21 * s, 0.82, -0.03 * s), Vector3(0.09, 0.4, 0.1), Color("f7f6f0"))
+	k.box(Vector3(0, 0.82, 0), Vector3(0.33, 0.46, 0.2), Color("f7f6f0"))
+	k.box(Vector3(0, 0.98, -0.02), Vector3(0.24, 0.1, 0.23), Color("d2231f"))
+	k.box(Vector3(0, 0.88, -0.12), Vector3(0.08, 0.2, 0.03), Color("d2231f"))
+	k.box(Vector3(0, 0.84, 0.18), Vector3(0.3, 0.36, 0.16), Color.WHITE, MeshKit.CLOTH)
+	k.box(Vector3(0, 1.17, 0), Vector3(0.2, 0.23, 0.2), SKIN)
+	k.box(Vector3(0, 1.28, 0.02), Vector3(0.24, 0.12, 0.25), Color("201c1c"))
+
+## A long white coat and a cap.
+static func _nurse(k: MeshKit) -> void:
+	var white := Color("f7f8f6")
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.1 * s, 0.3, 0.05 * s), Vector3(0.14, 0.6, 0.16), Color("5f8f9c"))
+		k.box(Vector3(0.27 * s, 1.08, -0.04 * s), Vector3(0.11, 0.56, 0.13), white)
+	k.box(Vector3(0, 0.98, 0), Vector3(0.42, 0.86, 0.26), white)
+	k.box(Vector3(0, 1.55, 0), Vector3(0.22, 0.26, 0.23), SKIN)
+	k.box(Vector3(0, 1.66, 0.03), Vector3(0.26, 0.12, 0.27), Color("201c1c"))
+	k.box(Vector3(0, 1.75, 0), Vector3(0.24, 0.08, 0.24), white)
+	k.box(Vector3(0, 1.49, -0.11), Vector3(0.18, 0.1, 0.04), Color("a9d3e0"))
+
+static func _ambulance(k: MeshKit) -> void:
+	var white := Color("f4f5f2")
+	var red := Color("d2231f")
+	for sx in [-0.82, 0.82]:
+		for z in [-1.5, 1.45]:
+			_wheel(k, Vector3(sx, 0.36, z), 0.36)
+	k.box(Vector3(0, 0.86, 0.0), Vector3(1.86, 0.9, 4.7), white)
+	k.box(Vector3(0, 1.72, 0.45), Vector3(1.8, 0.9, 3.7), white)
+	k.box(Vector3(0, 1.66, -1.5), Vector3(1.62, 0.66, 0.5), Color("232a33"), MeshKit.PLAIN, Basis(Vector3.RIGHT, 0.3))
+	k.box(Vector3(0, 1.0, 0.0), Vector3(1.9, 0.2, 4.74), red)
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.91 * s, 1.78, -0.85), Vector3(0.04, 0.5, 0.8), Color("232a33"))
+		k.box(Vector3(0.91 * s, 1.72, 0.9), Vector3(0.05, 0.62, 0.2), red)
+		k.box(Vector3(0.91 * s, 1.72, 0.9), Vector3(0.05, 0.2, 0.62), red)
+		k.box(Vector3(0.7 * s, 0.8, -2.36), Vector3(0.34, 0.18, 0.05), Color("fff3c8"), Vector2(0, 2.0))
+		k.box(Vector3(0.75 * s, 0.9, 2.36), Vector3(0.24, 0.3, 0.05), Color("d8261c"), Vector2(0, 1.4))
+		k.box(Vector3(0.45 * s, 2.28, -0.9), Vector3(0.6, 0.2, 0.3), Color("2f7fe0") if s > 0.0 else red, Vector2(0, 2.2))
+	k.box(Vector3(0, 1.72, 2.31), Vector3(1.4, 0.5, 0.05), Color("232a33"))
 
 ## Honour guard in white, rifle at the shoulder.
 static func _guard(k: MeshKit) -> void:

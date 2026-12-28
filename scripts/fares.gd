@@ -122,7 +122,7 @@ func _survey() -> void:
 		var best: RoadGraph.Edge = null
 		var least := 95.0
 		for e in graph.edges: # the nearest proper street
-			if e.type == CityData.ALLEY or e.deck or e.bridge or e.rail or e.length < 24.0:
+			if e.type == CityData.ALLEY or e.deck or e.bridge or e.rail or e.closed or e.length < 24.0:
 				continue
 			var d := Geometry2D.get_closest_point_to_segment(c, e.pa, e.pb).distance_to(c)
 			if d < least:
@@ -202,12 +202,19 @@ func _phone_calls(dt: float) -> void:
 	ringing = CALL_TIME
 	Sfx.play("ring")
 
-## You tapped their face on a map: the job is yours at once. Tapped again they are the next stop, so a double tap does no harm.
+const DOUBLE := 300                    ## ms: a second tap this soon belongs to the first
+var _asked_at := -DOUBLE
+
+## You tapped their face on a map: the job is yours at once. Tapped again it is off, and off the route.
 func ask(w: Waiting) -> void:
 	if is_booked(w):
-		GS.move_stop(GS.route.find(_stop_of(w)), 0)
+		if Time.get_ticks_msec() - _asked_at < DOUBLE:
+			return
+		_unbook()
+		_refused.append(w) # they will not ring you about it, but their face can be tapped again
 		Sfx.play("click")
 	elif GS.cargo.is_empty():
+		_asked_at = Time.get_ticks_msec()
 		book(w)
 	else:
 		Sfx.play("deny")
@@ -455,7 +462,7 @@ func _about(p: Dictionary, v: float) -> Array:
 		out.append("evening")
 	elif h > 21.0 or h < 5.0:
 		out.append("night")
-	if player.deck >= 0:
+	if player.deck >= 0 and not player.graph.edges[player.deck].under:
 		out.append("bridge")
 	elif e.type == CityData.ALLEY:
 		out.append("alley")

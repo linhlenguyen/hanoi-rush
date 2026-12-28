@@ -264,7 +264,7 @@ func _watch(dt: float) -> void:
 		var inside := s > graph.node_trim[e.a] + 3.0 and s < e.length - graph.node_trim[e.b] - 3.0
 		var along := player.vel.dot(e.dir)
 		var lat: float = player.loc.lat * signf(along)
-		doing.walk = inside and e.shut and v > 2.6 and player.loc.dist < e.half
+		doing.walk = inside and e.shut and not e.closed and v > 2.6 and player.loc.dist < e.half
 		doing.wrong = not e.shut and inside and absf(along) > 3.0 and lat < -0.9 and lat > -e.half - 0.2
 		if v > 2.6 and player.loc.dist > e.half + 0.45 and player.loc.dist < e.half + RoadGraph.WALK[e.type] + 0.3: # further out is open ground, where anyone may ride
 			doing.pavement = true

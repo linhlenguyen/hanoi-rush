@@ -623,16 +623,26 @@ static func tran_quoc(b: CityBuilder) -> void:
 	b.plant(Vector2(11.0, -11.4), 0.9, Color("d8432e"))
 
 ## Phủ Tây Hồ on its spit: the mother goddess's hall between banyans, with shrines at its sides.
-static func tay_ho(b: CityBuilder) -> void:
-	_box(b, Vector2.ZERO, 0.2, Vector3(30, 0.6, 22), Color("6b8a45"))
-	_box(b, Vector2.ZERO, 0.1, Vector3(30.8, 0.6, 22.8), Color("a9a294"))
-	_box(b, Vector2(0, 5.2), 0.1, Vector3(13, 0.9, 10), Color("b08468"))
+static func tay_ho(b: CityBuilder, dry := false) -> void:
+	if dry: # level with the ground, to walk about in
+		b._flat(Vector2.ZERO, Vector2(15, 11), 0.03, Color("6b8a45"))
+		b._flat(Vector2(0, 5.2), Vector2(6.5, 5.6), 0.05, Color("b08468"))
+		b._flat(Vector2(0, 15.0), Vector2(13, 4), 0.03, Color("b9ad98"))
+		for s: float in [-1.0, 1.0]:
+			_lanterns(b, Vector2(5.0 * s, 13.0), Vector2(12.0 * s, 13.0), 4)
+			_grown(b, "areca", Vector2(12.0 * s, 17.4), 0.95, 0.15)
+			_grown(b, "areca", Vector2(7.6 * s, 17.4), 0.9, 0.15)
+	else:
+		_box(b, Vector2.ZERO, 0.2, Vector3(30, 0.6, 22), Color("6b8a45"))
+		_box(b, Vector2.ZERO, 0.1, Vector3(30.8, 0.6, 22.8), Color("a9a294"))
+		_box(b, Vector2(0, 5.2), 0.1, Vector3(13, 0.9, 10), Color("b08468"))
 	hall(b, Vector2(0, -4.6), 15.0, 7.0, 3.8, 3.8, Color("c23b2c"))
 	tam_quan(b, Vector2(0, 9.6), 9.0)
 	urn(b, Vector2(0, 3.8))
 	_lanterns(b, Vector2(-6, -0.6), Vector2(6, -0.6), 6)
 	for s: float in [-1.0, 1.0]:
-		_box(b, Vector2(11.8 * s, -5.6), 1.6, Vector3(3.6, 2.6, 4.0), Color("c23b2c"))
+		_box(b, Vector2(11.8 * s, -5.6), 1.4, Vector3(3.6, 2.8, 4.0), Color("c23b2c"))
+		b.solid.add(Vector2(11.8 * s, -5.6), Vector2.RIGHT, Vector2(1.8, 2.0), 4.0)
 		swept(b, Vector2(11.8 * s, -5.6), 2.8, Vector3(5.6, 1.7, 6.0))
 		_grown(b, "banyan", Vector2(10.6 * s, 4.8), 0.8, 0.9)
 		_dai(b, Vector2(5.6 * s, 6.4))

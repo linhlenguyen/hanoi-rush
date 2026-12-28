@@ -244,7 +244,22 @@ void fragment() {
 		// 12: khu tap the: limewash gone black with forty years of rain. Balcony cages are real, see tap_the.gd
 		vec3 mould = lin(vec3(0.24, 0.24, 0.21));
 		col = wall * (0.72 + 0.4 * grime);
-		if (!side && W < 6.0) { // the staircase: pierced concrete blocks
+		if (style > 12.5) { // 13: the low yellow ones, with green shutters
+			float bw = W / max(1.0, floor(W / 3.4 + 0.1));
+			float bi = floor(x / bw);
+			float d = abs(x - bi * bw - bw * 0.5);
+			float r = h2(vec2(bi + seed + ln.x * 3.0 + ln.z * 7.0, fl * 3.1));
+			if (d < 0.8 && fy > 0.82 && fy < 2.52) col = wall * 1.25;
+			if (d < 0.66 && fy > 0.95 && fy < 2.4) {
+				col = lin(mix(vec3(0.17, 0.44, 0.39), vec3(0.25, 0.50, 0.47), r)) * (0.65 + 0.4 * step(0.4, fract(fy * 6.0)));
+				if (d < 0.03 || abs(d - 0.62) < 0.03) col *= 0.5;
+				if (r > 0.55 && d < 0.4) {
+					col = lin(vec3(0.12, 0.15, 0.17));
+					if (fract(x * 5.0) < 0.15) col = lin(vec3(0.5, 0.52, 0.5));
+					else glow = lin(vec3(1.0, 0.82, 0.5)) * night * step(0.68, r) * 1.5;
+				}
+			}
+		} else if (!side && W < 6.0) { // the staircase: pierced concrete blocks
 			if (fl < 0.5) {
 				if (abs(x - W * 0.5) < 0.95 && y < 2.4) {
 					col = lin(vec3(0.08, 0.08, 0.08));
@@ -257,12 +272,12 @@ void fragment() {
 					glow = lin(vec3(1.0, 0.82, 0.5)) * night * 0.7;
 				}
 			}
-		} else if (!side) {
+		} else if (!side || turn) {
 			float n = max(1.0, floor(W / 3.4 + 0.1));
 			float bw = W / n;
 			float bi = floor(x / bw);
 			float bx = x - bi * bw;
-			float r = h2(vec2(bi + seed * (front ? 1.0 : 2.3), fl * 3.1));
+			float r = h2(vec2(bi + seed * (front ? 1.0 : 2.3) + ln.x * 5.0, fl * 3.1));
 			if (fl < 0.5) {
 				if (front && bx > 0.14 && bx < bw - 0.14 && y < 2.6) col = shop(bx, y, bw, r * 97.0 + bi, glow);
 			} else {

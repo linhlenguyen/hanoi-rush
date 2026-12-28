@@ -53,6 +53,11 @@ func _combo(code: Key) -> void:
 func _on(p: Vector2, y := 0.0) -> Vector2:
 	return game.editor.map3.lift(p, y)
 
+## The middle of the new bridge on the screen, up on its deck.
+func map3_mid(ed: MapEditor) -> Vector2:
+	var e: RoadGraph.Edge = ed.net.spans[5]
+	return ed.map3.lift(e.at(e.length * 0.5), e.lift(e.length * 0.5))
+
 func _drawn(h: int) -> bool: # whether a house is in the city right now
 	return not game.city._away.has(h)
 
@@ -131,7 +136,19 @@ func _city() -> void:
 	await _press(ed, "Build")
 	await _press(ed, "Objects")
 	ed._choose_kind("office")
-	var spot: Vector2 = h[0] + h[1].orthogonal() * 9.0
+	var spot := Vector2.INF
+	var most := 0.0
+	for i in range(0, city._houses.size(), 3): # among the houses, as far from any road or sight as can be
+		var p: Vector2 = city._houses[i][0]
+		if p.distance_to(h[0]) > 250.0 or CityData.BUILDINGS.any(func(b): return MapEditor.at_of(b).distance_to(p) < 45.0) or city.lot_houses.keys().any(func(l): return city._houses[l][0].distance_to(p) < 45.0):
+			continue
+		var room := INF
+		for e in city.graph.streets:
+			room = minf(room, Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) - e.half)
+		if room > most:
+			most = room
+			spot = p
+	await _look(spot, 12.0)
 	await _mouse(_on(spot))
 	await _snap("city_ghost")
 	await _mouse(_on(spot), true, true)
@@ -260,6 +277,66 @@ func _city() -> void:
 	city.mow([])
 	_expect(_crop() == crop, "and the old rice stands as it did")
 	city.mow(kept.map(func(l): return Lands.shape(l)))
+	# a bridge: click two roads, choose how it is built, move an end
+	await _look(Vector2(380, -100), 2.6)
+	await _press(ed, "Bridge")
+	await _press(ed, "Arch")
+	await _mouse(_on(Vector2(400, -60)), true, true)
+	_expect(ed.draft.is_empty(), "a bridge cannot start in the water")
+	await _mouse(_on(Vector2(240, -100)), true, true)
+	await _mouse(_on(Vector2(520, -102)))
+	await _snap("bridge_draw")
+	await _mouse(_on(Vector2(524, -100)), true, true)
+	await _frames(3)
+	_expect(CityData.BRIDGES.size() == 6 and ed.sel == ["bridges", 5] and ed.troubles.is_empty(), "two clicks draw a bridge (%s)" % [ed.troubles])
+	_expect(ed._decks.size() == 1 and ed._pending, "and it stands at once")
+	await _snap("bridge_new")
+	await _press(ed, "Cables")
+	await _frames(3)
+	_expect(CityData.BRIDGES[5][5] == CityData.CABLES and ed._decks.size() == 1, "it can be built another way")
+	await _snap("bridge_cables")
+	var end := Vector2(CityData.BRIDGES[5][3], CityData.BRIDGES[5][4])
+	await _mouse(_on(end), true)
+	await _mouse(_on(Vector2(470, -100)), false)
+	await _snap("bridge_drag")
+	await _mouse(_on(Vector2(470, -100)), false, true)
+	await _frames(3)
+	_expect(ed.troubles.size() == 1 and ed.message.contains("does not reach"), "an end in the water is a problem (%s)" % ed.message)
+	await _combo(KEY_Z)
+	_expect(ed.troubles.is_empty() and Vector2(CityData.BRIDGES[5][3], CityData.BRIDGES[5][4]) == end, "and undo puts it back")
+	await _frames(3)
+	ed.mouse = map3_mid(ed)
+	_expect(ed.pointed() == ["bridges", 5], "a bridge can be pointed at (%s)" % [ed.pointed()])
+	# an old one goes, and comes back
+	ed.pick("bridges", 3)
+	await _tap(KEY_DELETE)
+	await _frames(3)
+	_expect(CityData.BRIDGES.size() == 5 and ed._pending, "Del takes a bridge away")
+	await _combo(KEY_Z)
+	# the airport
+	await _press(ed, "Airport")
+	_expect(ed.sel == ["airport", 0], "a button finds the airport")
+	await _frames(3)
+	await _snap("airport")
+	var stood := Airport.PLACE
+	await _look(Vector2(460, -720), 1.6)
+	await _mouse(_on(stood), true)
+	await _mouse(_on(Vector2(400, -730)), false)
+	await _mouse(_on(Vector2(328, -790)), false)
+	await _frames(3)
+	await _snap("airport_drag")
+	await _mouse(_on(Vector2(328, -790)), false, true)
+	await _frames(3)
+	_expect(Airport.PLACE.distance_to(Vector2(328, -794)) < 25.0 and ed.troubles.is_empty() and ed._port.visible, "it can be dragged along the road, and faces it (%s)" % Airport.PLACE)
+	await _snap("airport_moved")
+	var now := Airport.PLACE
+	await _mouse(_on(now), true)
+	await _mouse(_on(Vector2(300, -560)), false)
+	await _snap("airport_red")
+	await _mouse(_on(Vector2(300, -560)), false, true)
+	_expect(Airport.PLACE == now and ed.message.contains("dry land"), "in the river it goes back (%s)" % ed.message)
+	await _tap(KEY_DELETE)
+	_expect(ed.sel == ["airport", 0] and Airport.PLACE == now, "it cannot be deleted")
 	await _press(ed, "Select")
 	await _look(Vector2(0, 0), 1.0)
 	await _frames(30)
@@ -305,6 +382,23 @@ func _rebuilt() -> void:
 	_expect(city.fields.all(func(f): return FarBank._is_field(f) and f.size() <= FarBank.CORNERS), "and the fields of the countryside are large and plain")
 	await _look(Vector2(100, 300), 7.0)
 	await _snap("city_wood_built")
+	_expect(ed._decks.is_empty() and not (ed._port != null and ed._port.visible) and game.graph.spans.has(5), "the bridge and the airport are part of the city now")
+	await _look(Vector2(380, -100), 2.6)
+	await _snap("bridge_built")
+	await _look(Vector2(290, -100), 8.0)
+	await _snap("bridge_way_up")
+	await _look(Vector2(350, -100), 8.0)
+	await _snap("bridge_foot")
+	await _look(Vector2(515, -100), 8.0)
+	await _snap("bridge_far")
+	await _look(Vector2(328, -760), 2.6)
+	await _snap("airport_built")
+	await _look(Vector2(328, -765), 6.0)
+	await _snap("airport_front")
+	await _press(ed, "Flat map")
+	await _look(Vector2(330, -400), 1.2)
+	await _snap("flat_moved")
+	await _press(ed, "Real city")
 	await _look(Vector2(720, 20), 6.0)
 	await _snap("city_rice_built")
 	ed.pick("lands", 1)

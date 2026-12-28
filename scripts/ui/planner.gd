@@ -226,6 +226,7 @@ func give_back(p: Dictionary) -> void:
 
 ## The parcel whose dot on the map is nearest the mouse, or null.
 func _dot_under(m: Vector2):
+	caller = null
 	if not _map_rect().grow(-3).has_point(m):
 		return null
 	map.layout(_map_rect().grow(-3))
@@ -266,10 +267,10 @@ func _choose(w: Fares.Waiting) -> void:
 	Sfx.play("click")
 	queue_redraw()
 
-## A click on a face takes the job. The cross in the route panel drops it again.
+## A click on a face takes the job, another drops it, as the cross in the route panel does.
 func _fetch(w: Fares.Waiting) -> void:
-	chosen = w
 	game.fares.ask(w)
+	chosen = w if game.fares.is_booked(w) else null
 	replan()
 
 func _due_col(p: Dictionary, eta: float) -> Color:
@@ -496,7 +497,13 @@ func _job_card(q: Rect2, w: Fares.Waiting) -> void:
 	Glyphs.put(self, "face", at + Vector2(6, 7), 2)
 	text(at + Vector2(29, 3), fit("%s (%s)" % [w.name, Fares.TEMPERS[w.temper].tag], q.size.x - 34), TEXT)
 	text(at + Vector2(29, 17), "taken" if mine else "until " + GS.clock_text(w.until), LIME if mine else DIM)
-	text_right(Vector2(q.end.x - 6, at.y + 17), GS.cash(w.fee), GOLD)
+	text_right(Vector2(q.end.x - (26 if mine else 6), at.y + 17), GS.cash(w.fee), GOLD)
+	if mine: # the cross that calls it off
+		var x := Rect2(q.end.x - 21, at.y + 18, 17, 15)
+		box(x, RED.darkened(0.45) if x.has_point(mouse) else RED.darkened(0.7), RED)
+		text_mid(Vector2(x.get_center().x + 1, x.position.y - 1), "x", TEXT)
+		hit(x, _fetch.bind(w), "Cancel job")
+		labels["Cancel job"] = x
 	var y := at.y + 35
 	if w.trip != "":
 		Glyphs.put(self, Fares.TRIPS[w.trip].icon, Vector2(at.x + 10, y + 1))

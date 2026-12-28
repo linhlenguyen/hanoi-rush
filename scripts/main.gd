@@ -583,6 +583,7 @@ func begin_day(evening := false) -> void:
 	_stop_eating()
 	GS.start_day(evening)
 	city.keep_hours(GS.minute, Vector2.INF, true)
+	city.school_run(GS.minute, Vector2.INF, Vector2.UP, true)
 	var bed := GS.poi(GS.bed)
 	if bed.is_empty(): # an edited map may have no room for it
 		for p in city.pois:
@@ -1052,6 +1053,7 @@ func _physics_process(dt: float) -> void:
 		_red_lights()
 		GS.tick(dt)
 		city.keep_hours(GS.minute, player.pos)
+		city.school_run(GS.minute, player.pos, player.forward())
 	elif state == TITLE:
 		traffic.player_vel = Vector2.ZERO
 		traffic.step(dt, GS.minute)
@@ -1194,6 +1196,7 @@ func _process(dt: float) -> void:
 			GS.toast.emit("Your eyes are closing: coffee keeps you steady", GS.BAD)
 		leisure.asleep = GS.minute > 1320.0
 		leisure.player_pos = player.pos
+		leisure.player_dir = player.forward()
 		leisure.step(dt)
 	_signal_wait -= dt
 	if _signal_wait <= 0.0:
@@ -1217,6 +1220,7 @@ func _process(dt: float) -> void:
 	_set_rain(GS.weather.rain(GS.minute))
 	_storm(dt)
 	rain.position = Vector3(player.pos.x, 13 + player.height, player.pos.y) if _iso_on else cam.position + Vector3(0, 6, 0) - cam.global_basis.z * 5.0
+	rain.visible = _pit() == null or absf((player.pos - _pit().pa).dot(_pit().dir) - _pit().length * 0.5) > _pit().cover + 3.0
 	Sfx.radio.on_air = state != TITLE and state != EDIT
 	var out_there := state != TITLE and state != EDIT
 	Sfx.ride(player.vel.length() if state == RIDE else 0.0, player.in_throttle if state == RIDE else 0.0, GS.weather.rain(GS.minute) if state != TITLE else 0.0, state == RIDE and not player.pushing, out_there and state != SUMMARY and not player.pushing)
@@ -1287,6 +1291,7 @@ func _apply_view() -> void:
 	RenderingServer.global_shader_parameter_set("iso", 1.0 if on else 0.0)
 	city.far_sight(on)
 
+var _narrow := 1.0
 const TURN := 1.7               ## radians a second while Q or E is held
 
 const AHEAD := 3.8              ## metres in front of the rider, about two bike lengths, that should be in view too
@@ -1329,6 +1334,8 @@ func _hidden_at(at: Vector2, ground: float, deck: int) -> float:
 				if absf(q.dot(ax)) < half.x + 0.4 and absf(q.dot(ax.orthogonal())) < half.y + 0.4 and city.top_of(id) > y:
 					return d
 		d += 0.8
+	if deck >= 0 and graph.edges[deck].under and _roofed(graph.edges[deck], at, ground, toward):
+		return 0.0
 	if city.covered(at, ground, toward, tan(ISO_PITCH), deck):
 		return 0.0
 	if city.behind_tree(at, ground + 1.0, Vector3(toward.x * cos(ISO_PITCH), sin(ISO_PITCH), toward.y * cos(ISO_PITCH))):
@@ -1383,7 +1390,8 @@ func _iso_camera(dt: float) -> void:
 	if absf(seen) > 0.15:
 		player.near_side = -signf(seen)
 	RenderingServer.global_shader_parameter_set("iso_scroll", Vector2(posmod(roundi(p.dot(b.x) / px), 4), posmod(-roundi(p.dot(b.y) / px), 4)))
-	RenderingServer.global_shader_parameter_set("iso_bubble", maxf(BUBBLE[0], cam.size * minf(1.0, float(world.size.x) / world.size.y) * BUBBLE[1]))
+	_narrow = move_toward(_narrow, 0.5 if player.deck >= 0 and player.height < -1.0 else 1.0, dt * 1.5) # only a peephole through the street
+	RenderingServer.global_shader_parameter_set("iso_bubble", _narrow * maxf(BUBBLE[0], cam.size * minf(1.0, float(world.size.x) / world.size.y) * BUBBLE[1]))
 
 ## Where a spot in the world shows on screen, 0..1, or INF when out of view.
 func on_screen(p: Vector2, y: float) -> Vector2:
@@ -1463,6 +1471,12 @@ func _camera(dt: float) -> void:
 	var dist: float = (4.6 + v * 0.07) * _zoom[0]
 	var free := 1.0 if player.deck >= 0 else city.solid.ray(player.pos, player.pos - d * (dist + 0.5), 1.9 if _zoom[0] < 1.05 else 2.1) # from further out, look past poles and trunks
 	var fresh := not _cam_pos.is_finite() or back
+	var pit := _pit()
+	if pit: # between the walls of a tunnel
+		var lat := (player.pos - pit.pa).dot(pit.right)
+		var by := (-d * (dist + 0.5)).dot(pit.right)
+		if absf(lat + by) > pit.half - 0.5:
+			free = clampf((signf(by) * (pit.half - 0.5) - lat) / by, 0.0, 1.0)
 	# a wall behind: come in at once, but back off slowly, and always at the same height. Between
 	# close walls that keeps it still.
 	var room := clampf(free * (dist + 0.5) - 0.5, minf(2.2, dist), dist)
@@ -1471,7 +1485,7 @@ func _camera(dt: float) -> void:
 	_back = dist * _room
 	var up := lerpf(2.9, 2.45, clampf(dist / 5.0, 0.0, 1.0)) + maxf(0.0, dist - 6.0) * 0.4
 	var spot := player.pos - d * _back
-	var rest := maxf(player.height, Terrain.h(spot) - 1.0)
+	var rest := maxf(player.height, _floor(spot) - 1.0)
 	# small ups and downs pass under the camera, a real climb takes it along
 	_eye = player.height if fresh else lerpf(_eye, rest, 1.0 - exp(-(1.6 + 9.0 * clampf(absf(rest - _eye) - 0.25, 0.0, 1.0)) * dt))
 	_tilt = lerpf(_tilt, clampf(player.slope * d.dot(player.forward()), -0.4, 0.4), 1.0 - exp(-4.0 * dt))
@@ -1483,6 +1497,8 @@ func _camera(dt: float) -> void:
 	var level := lerpf(_cam_pos.y, want.y, 1.0 - exp(-(6.0 if want.y < _cam_pos.y else 4.0) * dt)) # never in one jump
 	_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-14.0 * dt))
 	_cam_pos.y = want.y if fresh else maxf(level, _ground(Vector2(_cam_pos.x, _cam_pos.z)) + 0.9)
+	if pit and absf((Vector2(_cam_pos.x, _cam_pos.z) - pit.pa).dot(pit.dir) - pit.length * 0.5) < pit.cover + 0.6:
+		_cam_pos.y = minf(_cam_pos.y, -Tunnel.SOFFIT - 0.35)
 	_shake = maxf(0.0, _shake - dt * 1.8)
 	var j := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.5
 	cam.position = _cam_pos + j
@@ -1498,49 +1514,65 @@ func _camera(dt: float) -> void:
 		cam.rotate_object_local(Vector3.RIGHT, -_nod[0])
 	cam.fov = lerpf(cam.fov, (UPRIGHT_FOV if upright else 66.0) + v * 0.8, 1.0 - exp(-4.0 * dt))
 
+## The tunnel the rider is in, or null.
+func _pit() -> RoadGraph.Edge:
+	return graph.edges[player.deck] if player.deck >= 0 and graph.edges[player.deck].under else null
+
+## The street, or the road through the tunnel when the rider is down there.
+func _floor(p: Vector2) -> float:
+	var e := _pit()
+	return e.lift(clampf((p - e.pa).dot(e.dir), 0.0, e.length)) if e else Terrain.h(p)
+
 ## How high the street camera may be at `want`: over the ramps and flyovers it is above, and under
 ## the one the rider has gone beneath. Both limits come on little by little, or the view would jump.
 func _between_decks(want: Vector3) -> float:
 	var y := want.y
-	var least := Terrain.h(Vector2(want.x, want.z)) + 1.4
 	var spot := Vector2(want.x, want.z)
+	var least := _floor(spot) + 1.4
 	var head := player.height + 1.2
+	var pit := _pit()
+	if pit: # its line of sight stays under the roof
+		for i in range(1, 17):
+			var at := (player.pos.lerp(spot, i / 16.0) - pit.pa).dot(pit.dir)
+			if absf(at - pit.length * 0.5) < pit.cover + 0.3:
+				y = minf(y, head + maxf(0.5, -Tunnel.SOFFIT - 0.45 - head) * 16.0 / i)
+		return maxf(y, least)
 	for e in graph.decks:
 		var mine := player.pos - e.pa
 		var on := mine.dot(e.dir)
-		var here := absf(mine.dot(e.right)) < e.half and on > 0.0 and on < e.length
-		if here and e.id != player.deck and e.lift(on) - player.height > Flyover.CLEAR - 0.6: # bridges start up on the dyke, so what counts is the room above the rider
+		var here := absf(e.lat_of(player.pos)) < e.half and on > 0.0 and on < e.length
+		if here and e.id != player.deck and e.top(on) - player.height > Flyover.CLEAR - 0.6: # bridges start up on the dyke, so what counts is the room above the rider
 			_beneath = e.id
 		var q := spot - e.pa
 		var s := clampf(q.dot(e.dir), 0.0, e.length)
-		var out := Vector2(q.dot(e.dir) - s, maxf(0.0, absf(q.dot(e.right)) - e.half - 0.6)).length()
+		var out := Vector2(q.dot(e.dir) - s, maxf(0.0, absf(e.lat_of(spot)) - e.half - 0.6)).length()
 		if e.id == _beneath and e.id != player.deck:
 			var crossed := here
 			for i in range(1, 17): # what the line of sight passes under
-				var p := player.pos.lerp(spot, i / 16.0) - e.pa
-				var at := p.dot(e.dir)
-				if at > 0.0 and at < e.length and absf(p.dot(e.right)) < e.half + 0.6 and e.lift(at) > head:
+				var p := player.pos.lerp(spot, i / 16.0)
+				var at := (p - e.pa).dot(e.dir)
+				if at > 0.0 and at < e.length and absf(e.lat_of(p)) < e.half + 0.6 and e.top(at) > head:
 					crossed = true
-					y = minf(y, head + maxf(0.6, e.lift(at) - Flyover.THICK - 0.35 - head) * 16.0 / i)
+					y = minf(y, head + maxf(0.6, e.top(at) - Flyover.THICK - 0.35 - head) * 16.0 / i)
 			if not crossed:
 				_beneath = -1
 		elif out < 6.0 and _over(e, s):
-			least = maxf(least, e.lift(s) + 1.4 - out * 0.7)
+			least = maxf(least, e.top(s) + 1.4 - out * 0.7)
 	return maxf(y, least)
 
 ## Whether the camera is above this ramp or flyover at `s`, rather than below it.
 func _over(e: RoadGraph.Edge, s: float) -> bool:
-	var up := e.lift(s)
-	return e.id == player.deck or up - Terrain.h(e.pa + e.dir * s) <= Flyover.CLEAR or e.id != _beneath and _cam_pos.y > up - 0.25
+	var up := e.top(s)
+	return e.id == player.deck or up - Terrain.h(e.at(s)) <= Flyover.CLEAR or e.id != _beneath and _cam_pos.y > up - 0.25
 
 ## The ground under the street camera, ramps included.
 func _ground(p: Vector2) -> float:
-	var y := Terrain.h(p)
+	var y := _floor(p)
 	for e in graph.decks:
 		var q := p - e.pa
 		var s := q.dot(e.dir)
-		if s > 0.0 and s < e.length and absf(q.dot(e.right)) < e.half and _over(e, s):
-			y = maxf(y, e.lift(s))
+		if s > 0.0 and s < e.length and absf(e.lat_of(p)) < e.half and _over(e, s):
+			y = maxf(y, e.top(s))
 	return y
 
 func _path_clear() -> void:
@@ -1623,6 +1655,22 @@ func _navigate() -> void:
 	_hint(path)
 	_draw_ribbon(to.stop)
 
+## Whether the street, or the roof over the tunnel, is between the high cameras and someone down there.
+func _roofed(e: RoadGraph.Edge, at: Vector2, ground: float, toward: Vector2) -> bool:
+	var y := ground + 1.0
+	var p := at - e.pa
+	while y < 0.4:
+		var s := p.dot(e.dir)
+		if absf(p.dot(e.right)) > e.half or y > -Tunnel.SOFFIT and absf(s - e.length * 0.5) < e.cover or y < e.lift(clampf(s, 0.0, e.length)):
+			return true
+		p += toward * 0.3
+		y += 0.3 * tan(ISO_PITCH)
+	return false
+
+## Whether the ramp in the middle of this road goes down into a tunnel.
+func _dives(e: RoadGraph.Edge) -> bool:
+	return graph.decks.any(func(d): return d.under and Geometry2D.get_closest_point_to_segment((e.pa + e.pb) * 0.5, d.pa, d.pb).distance_to((e.pa + e.pb) * 0.5) < 4.0)
+
 func _hint(path: Dictionary) -> void:
 	var pts: PackedVector2Array = path.points
 	var dest: String = GS.stop_loc(GS.route[0]).get("label", GS.stop_loc(GS.route[0]).get("name", ""))
@@ -1631,10 +1679,10 @@ func _hint(path: Dictionary) -> void:
 	if graph.edges[ids[0]].deck == false:
 		var ahead := pts[0].distance_to(pts[1]) if pts.size() > 1 else INF
 		if ids.size() > 1 and graph.edges[ids[1]].deck and ahead < 160.0:
-			turn_hint = {"angle": 0.0, "dist": "%d m" % (roundi(ahead / 5.0) * 5), "text": "Up " + graph.edges[ids[1]].name}
+			turn_hint = {"angle": 0.0, "dist": "%d m" % (roundi(ahead / 5.0) * 5), "text": ("Down " if graph.edges[ids[1]].under else "Up ") + graph.edges[ids[1]].name}
 			return
 		if ids.size() > 1 and graph.edges[ids[1]].inner > 0.0 and graph.edges[ids[0]].inner == 0.0 and ahead < 60.0 and graph.edges[ids[0]].dir.dot(graph.edges[ids[1]].dir) > 0.9:
-			turn_hint = {"angle": 0.0, "dist": "%d m" % (roundi(ahead / 5.0) * 5), "text": "Stay below, keep right"}
+			turn_hint = {"angle": 0.0, "dist": "%d m" % (roundi(ahead / 5.0) * 5), "text": "Stay %s, keep right" % ("above" if _dives(graph.edges[ids[1]]) else "below")}
 			return
 	for i in range(1, pts.size() - 1):
 		run += pts[i].distance_to(pts[i - 1])

@@ -46,6 +46,13 @@ class Minimap extends PixelUI:
 				if minf(a.length(), b.length()) > sight + e.length:
 					continue
 				var col: Color = MapView.ROAD[t] if t < 3 else MapView.DECK
+				if e.bow != 0.0:
+					var curve := PackedVector2Array()
+					for i in 9:
+						curve.append(c + (e.at(e.length * i / 8.0) - pl.pos) * k)
+					draw_polyline(curve, INK, 5.0 * thick)
+					draw_polyline(curve, col, maxf(1.0, 3.0 * thick))
+					continue
 				if t == 3:
 					draw_line(c + a * k, c + b * k, INK, 5.0 * thick)
 				if live and t > 0 and t < 3:
@@ -53,7 +60,7 @@ class Minimap extends PixelUI:
 				if g.flooded(e, GS.minute) > 0.04:
 					col = MapView.WATER
 				if e.shut:
-					col = Color("ff9ec4")
+					col = Color("4a4e58") if e.closed else Color("ff9ec4")
 				draw_line(c + a * k, c + b * k, col, maxf(1.0, [2.0, 3.0, 5.0, 3.0][t] * thick))
 		var path: PackedVector2Array = hud.game.path_points
 		for i in path.size() - 1:

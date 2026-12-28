@@ -115,6 +115,7 @@ static func river() -> PackedVector2Array:
 
 ## The land beyond the river, and the airport on it.
 func country(ui: PixelUI, col: Color) -> void:
+	_area(ui, Sandbank.shape(), Color("2f4a2a"))
 	for land in CityData.far_lands().slice(0, 2):
 		_area(ui, land, col)
 	for r: Rect2 in [Airport.RUNWAY, Airport.APRON, Rect2(558, -512, 164, 22)]:
@@ -151,7 +152,7 @@ func base(ui: PixelUI) -> void:
 	var g := GS.graph
 	var live := GS.live_traffic()
 	for e in g.streets: # walking streets
-		if e.shut:
+		if e.shut and not e.closed:
 			seg(ui, e.pa, e.pb, Color("ff9ec4"), 5.0)
 	for t in 3:
 		for e in g.streets:
@@ -160,13 +161,20 @@ func base(ui: PixelUI) -> void:
 			var col: Color = ROAD[t]
 			if t > 0:
 				col = col.lerp(jam_color(g.congestion(e, GS.minute, live)), 0.75 if live else 0.35)
+			if e.closed: # a dead grey, with a red bar at both ends
+				seg(ui, e.pa, e.pb, Color("4a4e58"), 3.0)
+				for s: float in [10.0, e.length - 10.0]:
+					seg(ui, e.at(s, -e.half - 3.0), e.at(s, e.half + 3.0), Color("ff4a3c"), 2.0)
+				continue
 			if g.flooded(e, GS.minute) > 0.04:
 				seg(ui, e.pa, e.pb, WATER, [2.0, 3.0, 4.0][t])
 				continue
 			seg(ui, e.pa, e.pb, col, [1.0, 2.0, 3.0][t])
 	for e in g.decks:
-		seg(ui, e.pa, e.pb, PixelUI.INK, 4.0)
-		seg(ui, e.pa, e.pb, DECK, 2.0)
+		var parts := 8 if e.bow != 0.0 else 1
+		for pass_ in 2:
+			for i in parts:
+				seg(ui, e.at(e.length * i / parts), e.at(e.length * (i + 1) / parts), [PixelUI.INK, DECK][pass_], [4.0, 2.0][pass_])
 	for way: PackedVector2Array in [Train.LINE, Train.branch()]: # the railway, drawn as black and white dashes
 		for i in way.size() - 1:
 			var a := way[i]

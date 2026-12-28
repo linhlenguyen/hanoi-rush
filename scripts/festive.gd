@@ -56,7 +56,7 @@ func _close_roads() -> void:
 	var bars := []
 	var turn := 0
 	for e in graph.streets:
-		if not e.shut:
+		if not e.shut or e.closed:
 			continue
 		for n in [e.a, e.b]:
 			var inside := true # between two closed stretches
