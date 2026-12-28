@@ -52,19 +52,24 @@ const KINDS := {
 	"two_sisters": {"name": "Hai Bà Trưng temple", "group": "Temples", "plots": [[0, 0, 21, 19], [0, 23, 17, 5]]},
 	"tran_quoc": {"name": "Trấn Quốc pagoda", "group": "Temples", "plots": [[0, 0, 12, 13]], "water": true},
 	"tay_ho_temple": {"name": "Tây Hồ temple", "group": "Temples", "plots": [[0, 0, 15, 11]], "water": true},
+	"chua": {"name": "Pagoda and garden", "group": "Temples", "area": true, "w": 28.0, "d": 32.0},
 	"turtle_tower": {"name": "Turtle Tower", "group": "Temples", "plots": [[0, 0, 6, 4.5]], "water": true},
 	"ngoc_son": {"name": "Ngọc Sơn and Húc bridge", "group": "Temples", "plots": [[0, 0, 8, 9]], "water": true},
-	"garden": {"name": "Garden with trees", "group": "Parks", "area": true, "w": 24.0, "d": 18.0},
+	"garden": {"name": "Small garden", "group": "Parks", "area": true, "w": 24.0, "d": 18.0},
 	"plaza": {"name": "Paved plaza", "group": "Parks", "area": true, "w": 24.0, "d": 18.0},
+	"park": {"name": "Park", "group": "Parks", "area": true, "w": 40.0, "d": 34.0},
+	"flower_garden": {"name": "Flower garden", "group": "Parks", "area": true, "w": 28.0, "d": 20.0},
+	"square": {"name": "City square", "group": "Parks", "area": true, "open": true, "w": 40.0, "d": 34.0},
 	"dong_da_mound": {"name": "Đống Đa mound", "group": "Parks", "plots": [[0, 0, 25, 26]]},
-	"thong_nhat": {"name": "Park ring, big wheel", "group": "Parks", "plots": [[0, 0, 49, 45]], "water": true},
+	"thong_nhat": {"name": "Big wheel park", "group": "Parks", "plots": [[0, 0, 49, 45]], "water": true},
 	"thu_le": {"name": "Thủ Lệ island", "group": "Parks", "plots": [[0, 0, 20, 9]], "water": true},
 	"tennis": {"name": "Tennis court", "group": "Parks", "life": true, "plots": [[0, 0, 6.6, 12.6]]},
-	"pickleball": {"name": "Two pickleball courts", "group": "Parks", "life": true, "plots": [[0, 0, 7.4, 7.4]]},
+	"pickleball": {"name": "Pickleball", "group": "Parks", "life": true, "plots": [[0, 0, 7.4, 7.4]]},
 	"statue": {"name": "Statue", "group": "Parks", "plots": [[0, 0, 3, 3]]},
 	"fountain": {"name": "Fountain", "group": "Parks", "plots": [[0, 0, 5, 5]]},
 	"pavilion": {"name": "Pavilion", "group": "Parks", "plots": [[0, 0, 3.5, 3.5]]},
 	"tree": {"name": "Tree", "group": "Parks", "plots": [[0, 0, 0.4, 0.4]]},
+	"sau": {"name": "Tall tree", "group": "Parks", "plots": [[0, 0, 0.5, 0.5]]},
 	"flame_tree": {"name": "Flame tree", "group": "Parks", "plots": [[0, 0, 0.4, 0.4]]},
 	"willow": {"name": "Willow", "group": "Parks", "plots": [[0, 0, 0.4, 0.4]]},
 	"aerobics": {"name": "Aerobics class", "group": "Street life", "life": true, "plots": [[0, 0, 4.6, 4.4]]},
@@ -125,7 +130,7 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		b.activity(it.kind, at, D.rotated(deg_to_rad(turn)))
 		return
 	b.set_frame(at, turn, it.get("scale", 1.0))
-	if k.has("open"):
+	if k.has("open") and k.has("plots"):
 		b.vistas.add(at, Vector2.RIGHT.rotated(deg_to_rad(turn)), (Vector2(k.plots[0][2], k.plots[0][3]) + Vector2(8, 13)) * it.get("scale", 1.0))
 	var o := Vector2.ZERO
 	if k.has("area"):
@@ -134,17 +139,18 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		for p in k.plots:
 			b._reserved.add(Vector2(p[0], p[1]), Vector2.RIGHT, Vector2(p[2], p[3]))
 	var boxes := b.solid.c.size()
-	var sight := b.begin_sight(at, CityBuilder.Batch.level) if not k.has("area") and not it.kind in ["tree", "flame_tree", "willow"] else -1
+	var sight := b.begin_sight(at, CityBuilder.Batch.level) if (not k.has("area") or it.kind == "chua") and not it.kind in ["tree", "sau", "flame_tree", "willow"] else -1
 	match it.kind:
 		"garden", "plaza": BaDinh.patch(b, Vector2(it.get("w", k.w), it.get("d", k.d)) * 0.5, it.kind == "garden")
+		"park", "flower_garden", "square", "chua": Gardens.raise(b, it, Vector2(it.get("w", k.w), it.get("d", k.d)) * 0.5)
 		"cathedral": b._cathedral(o)
 		"flag_tower": b._flag_tower(o)
 		"opera": b._opera(o)
-		"temple_of_literature": b._temple(o)
+		"temple_of_literature": Gardens.literature(b)
 		"turtle_tower": b._turtle_tower(o)
 		"ngoc_son": b._ngoc_son(o)
 		"one_pillar": _one_pillar(b, o)
-		"quan_thanh": _quan_thanh(b, o)
+		"quan_thanh": Gardens.quan_thanh(b)
 		"cua_bac": _church(b, o)
 		"water_tower": _water_tower(b, o)
 		"dong_xuan": _market(b, o)
@@ -155,15 +161,16 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		"hanoi_museum": _pyramid(b, o)
 		"dong_da_mound": _mound(b, o)
 		"bach_khoa": _university(b, o)
-		"two_sisters": _sisters(b, o)
+		"two_sisters": Gardens.sisters(b)
 		"thong_nhat": _park(b, o)
 		"thu_le": _zoo(b, o)
-		"tran_quoc": _tran_quoc(b, o)
-		"tay_ho_temple": _tay_ho(b, o)
+		"tran_quoc": Gardens.tran_quoc(b)
+		"tay_ho_temple": Gardens.tay_ho(b)
 		"statue": BaDinh.statue(b)
 		"fountain": BaDinh.fountain(b)
 		"pavilion": BaDinh.pavilion(b, o)
 		"tree": _tree(b, o)
+		"sau": Gardens._grown(b, "sau", o, 1.0, 0.45)
 		"flame_tree": b.plant(o, 1.1, Color("d8432e"))
 		"willow": b.willow(o)
 		_:
@@ -273,19 +280,7 @@ static func _one_pillar(b: CityBuilder, c: Vector2) -> void:
 		b.landmark(c + Vector2(0, 3.4 + i * 0.8), 3.2 - i * 0.62, Vector3(1.6, 0.25, 0.9), D, STONE)
 	for p in [Vector2(-9, -9), Vector2(9, -9), Vector2(-9, 9), Vector2(9, 9)]:
 		_tree(b, c + p, 0.8)
-
-static func _quan_thanh(b: CityBuilder, c: Vector2) -> void:
-	b._flat(c, Vector2(14, 13), 0.03, Color("a08f72"))
-	for x in [-9.0, -3.5, 3.5, 9.0]: # four-pillar gate on Quan Thanh street
-		b.landmark(c + Vector2(x, 11), 3.2 if absf(x) < 5.0 else 2.4, Vector3(1.1, 6.4 if absf(x) < 5.0 else 4.8, 1.1), D, CREAM)
-		_solid(b, c + Vector2(x, 11), Vector2(0.6, 0.6), 4.0)
-	_solid(b, c + Vector2(0, -3), Vector2(10, 5), 6.0)
-	b.landmark(c + Vector2(0, -3), 2.2, Vector3(19, 4.2, 9), D, Color("a8452f"))
-	for i in 7:
-		b.landmark(c + Vector2(-9 + i * 3, 1.8), 2.2, Vector3(0.5, 4.2, 0.5), D, Color("6b2f22"))
-	_curved_roof(b, c + Vector2(0, -3), 4.3, 22, 12, Vector2.RIGHT)
-	_tree(b, c + Vector2(-11, 5), 1.1)
-	_tree(b, c + Vector2(11, 5), 1.1)
+	Gardens.one_pillar(b, c)
 
 static func _church(b: CityBuilder, c: Vector2) -> void:
 	var y := OCHRE # Cua Bac church, asymmetrical tower to the south
@@ -407,25 +402,6 @@ static func _university(b: CityBuilder, c: Vector2) -> void:
 	for x in [-30, -20, 20, 30]:
 		_tree(b, c + Vector2(x, -12), 1.2)
 
-static func _sisters(b: CityBuilder, c: Vector2) -> void:
-	b._flat(c, Vector2(21, 19), 0.03, Color("7d9650")) # temple of the Trưng sisters
-	b.landmark(c + Vector2(0, 12), 0.3, Vector3(20, 0.6, 8), D, STONE)
-	b.landmark(c + Vector2(0, 12), 0.42, Vector3(19, 0.5, 7), D, Color("4a7a5a"))
-	_solid(b, c + Vector2(0, 12), Vector2(10, 4), 1.0)
-	for i in 2:
-		var p := c + Vector2(0, 2.0 - i * 11.0)
-		_solid(b, p, Vector2(9, 4), 6.0)
-		b.landmark(p, 2.0, Vector3(17, 3.8, 7), D, Color("a8452f"))
-		_curved_roof(b, p, 3.9, 20, 9.5, Vector2.RIGHT)
-	for s in [-1.0, 1.0]: # stone elephants
-		var p := c + Vector2(s * 13.0, 4.0)
-		b.landmark(p, 1.7, Vector3(1.7, 1.7, 3.0), D, Color("9a958a"))
-		b.landmark(p + Vector2(0, 1.9), 2.0, Vector3(1.2, 1.3, 1.2), D, Color("9a958a"))
-		b.landmark(p + Vector2(0, 2.7), 1.1, Vector3(0.45, 1.8, 0.45), D, Color("8a857a"))
-		b.landmark(p, 0.5, Vector3(1.6, 1.0, 2.8), D, Color("807b70"))
-		_solid(b, p, Vector2(1.0, 2.2), 2.4)
-		_tree(b, c + Vector2(s * 17.0, -12.0), 1.2)
-
 static func _mound(b: CityBuilder, c: Vector2) -> void:
 	b._flat(c, Vector2(25, 26), 0.03, Color("6f9a4a")) # Gò Đống Đa and Emperor Quang Trung
 	_round(b, "dome", c + Vector2(4, -7), 0.0, Vector3(34, 17, 30), Color("5f8a42"))
@@ -518,28 +494,6 @@ static func _shores(b: CityBuilder) -> void:
 				var p := e.at(6.0 + i * 9.0, (lat + 3.0) * s)
 				b.landmark(p, 0.45, Vector3(0.5, 0.12, 2.0), e.dir, Color("8a5a3a")) # benches facing the water
 				b.landmark(p, 0.2, Vector3(0.4, 0.4, 1.4), e.dir, STONE)
-
-## Trấn Quốc: a tall red pagoda on an islet off Thanh Niên.
-static func _tran_quoc(b: CityBuilder, t: Vector2) -> void:
-	b.landmark(t, 0.2, Vector3(24, 0.6, 26), D, Color("6b8a45"))
-	b.landmark(t + Vector2(29, 0), 0.25, Vector3(36, 0.5, 3.0), D, STONE)
-	for i in 9:
-		var r := 6.4 - i * 0.45
-		_round(b, "drum", t + Vector2(-3, -4), 1.6 + i * 2.1, Vector3(r, 1.8, r), Color("b0503c"), 0.08)
-		_round(b, "drum", t + Vector2(-3, -4), 2.6 + i * 2.1, Vector3(r + 1.5, 0.35, r + 1.5), TILE)
-	_round(b, "cone", t + Vector2(-3, -4), 21.6, Vector3(3.2, 3.0, 3.2), TILE)
-	b.landmark(t + Vector2(2, 6), 2.0, Vector3(12, 3.4, 6), D, OCHRE)
-	_curved_roof(b, t + Vector2(2, 6), 3.7, 15, 8.5, Vector2.RIGHT)
-	for p in [Vector2(8, -8), Vector2(9, 1), Vector2(-10, 5), Vector2(-9, -11)]:
-		_tree(b, t + p, 0.9)
-
-## Phủ Tây Hồ on its own spit in the north.
-static func _tay_ho(b: CityBuilder, h: Vector2) -> void:
-	b.landmark(h, 0.2, Vector3(30, 0.6, 22), D, Color("6b8a45"))
-	b.landmark(h, 2.4, Vector3(16, 4.0, 8), D, Color("c23b2c"), 0.1)
-	_curved_roof(b, h, 4.4, 20, 11, Vector2.RIGHT)
-	for x in [-11.0, 11.0]:
-		_tree(b, h + Vector2(x, 5), 1.1)
 
 # ---------------------------------------------------------------- bridges and the metro
 ## Carries Train street over the river: level with the top of the dyke all the

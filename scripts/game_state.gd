@@ -14,7 +14,7 @@ const MORNING := 420.0             ## 07:00, when a day normally starts
 const EVENING := 1080.0            ## 18:00, for those who sleep in to work the night
 const NIGHT_START := 1260.0        ## 21:00: from here until dawn it is dark, empty and better paid
 const DAWN := 1800.0               ## 06:00 the next morning
-const SLEEP := 540.0               ## minutes between going home and setting out again
+const SLEEP := 540.0               ## minutes between going to bed and setting out again
 const STAMINA_RANGE := 5000.0      ## metres you can ride on a night's sleep
 const START_MONEY := 80
 const GROGGY := 0.6                ## stamina you start with after passing out in the street
@@ -120,7 +120,8 @@ const MENU := {
 }
 const PATCH := 0.2             ## what a pavement mechanic puts back
 const PATCH_UP_TO := 0.6       ## and as good as they can get it; the rest takes a garage
-const PERKS := {"full": "fewer falls, +10% tips", "awake": "+10% speed", "fix": "bike +20%, up to 60%"}
+const AWAKE_SAVES := 0.25       ## how much slower coffee and tea make you tire
+const PERKS := {"full": "fewer falls, +10% tips", "awake": "+10% speed, -25% stamina use", "fix": "bike +20%, up to 60%"}
 
 var slots := ["user://save.json", "user://save_2.json", "user://save_3.json"] ## one file per career
 var slot := 0                      ## the career being played
@@ -130,12 +131,14 @@ var day := 1
 var minute := MORNING
 var energy := 1.0                  ## stamina: 1 rested, 0 and you pass out
 var groggy := false                ## passed out last time: today starts short of stamina
-var home := CityData.FIRST_HOME    ## where you live, see CityData.HOMES
+var bed := CityData.FIRST_HOME     ## where you slept last, see CityData.HOMES: the day starts there, and how good it is decides how far today takes you
 var gear := {}                     ## what you own of Gear.ITEMS: id -> true
 var worn := {"hat": "", "watch": "", "phone": "", "clothes": ""}   ## and which of it you use
-var homes := {}                    ## the ones you have bought: id -> true
-var home_dist := 0.0               ## metres to your own door from here, kept up to date by main
-var dawns := 0                     ## nights worked through without going home
+var homes := {}                    ## the places you have bought: id -> true
+var near_bed := CityData.FIRST_HOME ## the nearest place where you can sleep tonight: yours, or one whose rent you have on you
+var near_own := CityData.FIRST_HOME ## and the nearest that is yours
+var bed_dist := 0.0                ## metres to near_bed. All three are kept up to date by main
+var dawns := 0                     ## nights worked through without sleep
 var rating := 4.5
 var delivered_total := 0
 var up := {}
@@ -153,7 +156,6 @@ var night: bool:                   ## out after dark
 	get: return minute >= NIGHT_START
 var wake := MORNING                ## when the next day starts
 var events: Array = []             ## what is on today, see Calendar
-var friends := {}                  ## riders you have helped -> whether they still owe you
 
 var perks := {"full": 0.0, "awake": 0.0}  ## clock time each one wears off
 var bites := {}                    ## perk -> [what gave it, minutes it had left just after]
@@ -163,6 +165,8 @@ var route: Array = []              ## stops: {"pkg": id} or {"poi": id}
 var streak := 0
 var day_log := {}
 var bank := Bank.new()
+var news := News.new()             ## today's paper, with its offers
+var here := ""                    ## the place you stand at, for what it has on offer
 var graph: RoadGraph
 var city: CityBuilder
 var rng := RandomNumberGenerator.new()
@@ -186,13 +190,14 @@ func reset() -> void:
 	wake = MORNING
 	energy = 1.0
 	groggy = false
-	home = CityData.FIRST_HOME
+	bed = CityData.FIRST_HOME
+	near_bed = bed
+	near_own = bed
 	homes = {}
 	gear = {}
 	for s in Gear.SLOTS:
 		worn[s] = ""
 	events = []
-	friends = {}
 	fuel = 1.0
 	condition = 1.0
 	refund = 0
@@ -293,10 +298,11 @@ func balance() -> float:
 const BOTTLE := 0.3                ## share of the tank a street seller pours in
 const BOTTLE_DEAR := 1.7           ## and how much more it costs than at the pump
 
-func price_of(kind: String) -> int:
-	return ceili(stat("fill") * BOTTLE * BOTTLE_DEAR) if MENU[kind].gives == "gas" else int(MENU[kind].price)
+## `at`: where the stall stands, for the one with an offer in the paper.
+func price_of(kind: String, at := Vector2.INF) -> int:
+	return ceili(stat("fill") * BOTTLE * BOTTLE_DEAR) if MENU[kind].gives == "gas" else news.meal(int(MENU[kind].price), at)
 
-func no_sale(kind: String) -> String:
+func no_sale(kind: String, at := Vector2.INF) -> String:
 	var m: Dictionary = MENU[kind]
 	if m.gives == "fix":
 		if condition > PATCH_UP_TO - 0.02:
@@ -308,12 +314,12 @@ func no_sale(kind: String) -> String:
 			return "%s: your tank is full enough" % m.name
 	elif perks[m.gives] - minute > m.lasts * 0.6: # it would add little, so save the money
 		return "%s: still %s until %s" % [m.name, m.gives, clock_text(perks[m.gives])]
-	if money < price_of(kind):
-		return "%s costs %s" % [m.name, cash(price_of(kind))]
+	if money < price_of(kind, at):
+		return "%s costs %s" % [m.name, cash(price_of(kind, at))]
 	return ""
 
-func pay_meal(kind: String) -> void:
-	var price := price_of(kind)
+func pay_meal(kind: String, at := Vector2.INF) -> void:
+	var price := price_of(kind, at)
 	money -= price
 	if MENU[kind].gives == "fix":
 		day_log.repair += price
@@ -338,65 +344,66 @@ func finish_meal(kind: String) -> void:
 		bites[m.gives] = [kind, m.lasts]
 	toast.emit("%s: %s until %s" % [m.name, PERKS[m.gives], clock_text(perks[m.gives])], GOOD)
 
-## Share of a day's stamina it takes to ride this far with what is on the bike.
-func effort(metres: float) -> float:
-	return metres / (STAMINA_RANGE * CityData.home(home).rest * (1.0 + 0.2 * up.stamina + boon("stamina"))) * (1.0 + 0.5 * load_drag())
+## Share of a day's stamina it takes to ride this far with what is on the bike. Coffee and tea make it less.
+func effort(metres: float, awake := has_perk("awake")) -> float:
+	return metres / (STAMINA_RANGE * CityData.home(bed).rest * (1.0 + 0.2 * up.stamina + boon("stamina"))) * (1.0 + 0.5 * load_drag()) * (1.0 - AWAKE_SAVES if awake else 1.0)
+
+const LAST_BAR := 0.1               ## the last tenth of fuel and stamina
+const LAST_BAR_USE := 0.6         ## goes this much slower than the rest
+
+## What is left of a tank, or of your strength, after using `by`.
+static func drain(level: float, by: float) -> float:
+	var above := maxf(0.0, level - LAST_BAR)
+	if by <= above:
+		return level - by
+	return maxf(0.0, level - above - (by - above) * LAST_BAR_USE)
 
 func tire(metres: float) -> void:
 	var was := energy
-	energy = maxf(0.0, energy - effort(metres))
+	energy = drain(energy, effort(metres))
 	if was > 0.2 and energy <= 0.2:
-		toast.emit("Getting tired: ride home to bed", BAD)
+		toast.emit("Getting tired: find a place to sleep", BAD)
 	elif was > 0.07 and energy <= 0.07:
 		toast.emit("You can hardly keep your eyes open!", BAD)
 
-## Stamina it takes to get home from here, with a little to spare for the odd detour.
-func home_need() -> float:
-	return effort(home_dist) * 1.15 + 0.02
+## Stamina it takes to get to the nearest bed from here, with a little to spare for the odd detour. Coffee may wear off on the way, so it does not count.
+func bed_need() -> float:
+	return effort(bed_dist, false) * 1.15 + 0.02
 
-## Whether it is time to turn for home.
-func should_head_home() -> bool:
-	return running and energy < home_need() + 0.08
+## Whether it is time to look for a bed.
+func should_sleep() -> bool:
+	return running and energy < bed_need() + 0.08
 
-# ------------------------------------------------------------- where you live
-func rent() -> int:
-	return 0 if homes.has(home) else CityData.home(home).rent
+# ------------------------------------------------------------- where you sleep
+## Somewhere you never pay for: bought, or the free first room.
+func mine(id: String) -> bool:
+	return homes.has(id) or CityData.home(id).rent == 0
 
-func can_rent(id: String) -> bool:
-	return id != home and not homes.has(id)
+func rent(id: String) -> int:
+	return 0 if mine(id) else CityData.home(id).rent
+
+func can_sleep(id: String) -> bool:
+	return money >= rent(id)
+
+## Pays for the night, if it is not yours, and that is the end of the day.
+func sleep_at(id: String) -> bool:
+	if not running or not can_sleep(id):
+		return false
+	money -= rent(id)
+	day_log.rent += rent(id)
+	bed = id
+	end_day()
+	return true
 
 func can_buy(id: String) -> bool:
-	return not homes.has(id) and CityData.home(id).price > 0 and money >= CityData.home(id).price
-
-## Move into a rented place. Nothing to pay until the end of the day.
-func rent_home(id: String) -> bool:
-	if not can_rent(id):
-		return false
-	home = id
-	return true
+	return not mine(id) and money >= CityData.home(id).price
 
 func buy_home(id: String) -> bool:
 	if not can_buy(id):
 		return false
 	money -= CityData.home(id).price
 	homes[id] = true
-	home = id
 	return true
-
-## Into another place of your own.
-func move_home(id: String) -> bool:
-	if not homes.has(id):
-		return false
-	home = id
-	return true
-
-## Whoever cannot pay the landlord ends up in the free first room, or in a place of their own.
-func _pay_rent() -> void:
-	var due := rent()
-	var paid := _charge(due)
-	day_log.rent += paid
-	if paid < due:
-		home = homes.keys()[0] if homes.size() else CityData.FIRST_HOME
 
 ## 0 fine, 1 dropping off: once stamina runs low. Coffee holds it back.
 func tired() -> float:
@@ -425,10 +432,13 @@ func boon(what: String) -> float:
 			sum += Gear.ITEMS[id].gives.get(what, 0.0)
 	return sum
 
+func gear_price(id: String) -> int:
+	return news.price(Gear.ITEMS[id].price, "gear", here)
+
 func buy_gear(id: String) -> bool:
-	if gear.has(id) or money < Gear.ITEMS[id].price:
+	if gear.has(id) or money < gear_price(id):
 		return false
-	money -= Gear.ITEMS[id].price
+	money -= gear_price(id)
 	gear[id] = true
 	worn[Gear.ITEMS[id].slot] = id
 	cargo_changed.emit() # you look different now
@@ -453,16 +463,20 @@ func handover_time() -> float:
 	return 2.0 - 0.5 * up.hands
 
 func fuel_price() -> int:
-	return int(ceil((1.0 - fuel) * stat("fill")))
+	return news.price(int(ceil((1.0 - fuel) * stat("fill"))), "fuel", here)
 
 func repair_price() -> int:
-	return int(ceil((1.0 - condition) * 110.0))
+	return news.price(int(ceil((1.0 - condition) * 110.0)), "repair", here)
 
 func burn(metres: float) -> void:
-	fuel = maxf(0.0, fuel - metres / stat("range"))
+	fuel = drain(fuel, metres / stat("range"))
 
 static func clock_text(m: float) -> String:
 	return "%02d:%02d" % [int(m / 60.0) % 24, int(m) % 60]
+
+## A price to pay.
+static func tag(k: int) -> String:
+	return cash(k) if k > 0 else "free"
 
 static func cash(k: int) -> String:
 	var s := str(absi(k))
@@ -493,7 +507,8 @@ func start_day(evening := false) -> void:
 	bites.clear()
 	weather.roll(day)
 	graph.roll_day(rng)
-	graph.set_events(events)
+	news.roll(day, events)
+	graph.set_events(events, news.gather)
 	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "company": 0, "bank": 0, "passed_out": false}
 	for w in CityData.WAREHOUSES:
 		offers[w.id] = []
@@ -530,20 +545,21 @@ func advance(minutes: float) -> void:
 	if energy <= 0.0:
 		pass_out()
 
-## Too far from your bed: somebody carries you home, and tomorrow you feel it.
+## Too far from a bed: somebody carries you to the nearest place of your own, and tomorrow you feel it.
 func pass_out() -> void:
 	if running:
 		groggy = true
 		day_log.passed_out = true
-		go_home()
+		bed = near_own if mine(near_own) else CityData.FIRST_HOME
+		end_day()
 
 ## There is no closing time: the day is over when you go to bed, or pass out.
-func go_home() -> void:
+func end_day() -> void:
 	if running:
 		running = false
 		shift_over.emit()
 
-## Still out at 06:00: the calendar turns, the rent falls due, and you are as tired as before.
+## Still out at 06:00: the calendar turns, and you are as tired as before.
 func _new_date() -> void:
 	day_log.company += company.settle(day + 1)
 	day += 1
@@ -558,7 +574,6 @@ func _new_date() -> void:
 	for w in offers:
 		for p in offers[w]:
 			p.due -= DAY
-	_pay_rent()
 	day_log.bank += bank.settle()
 	events = Calendar.on(day)
 	var was := weather.kind(minute + DAY)
@@ -566,7 +581,8 @@ func _new_date() -> void:
 	weather.roll(day)
 	weather.carry_on(was, minute, standing)
 	graph.roll_day(rng)
-	graph.set_events(events)
+	news.roll(day, events)
+	graph.set_events(events, news.gather)
 	dawn.emit()
 
 func _restock() -> void:
@@ -670,12 +686,6 @@ func lose_passenger(p: Dictionary) -> void:
 	cargo_changed.emit()
 	toast.emit("%s got off and won't pay" % p.name, BAD)
 
-func befriend(who: String) -> void:
-	var known := friends.has(who)
-	friends[who] = true
-	rating = minf(5.0, rating + 0.03)
-	toast.emit("%s %s: they will come if you run dry or break down" % [who, "owes you again" if known else "is your friend now"], GOOD)
-
 var pickups := {}                  ## stops at people you have agreed to fetch, see Fares.accept
 
 func poi(id: String) -> Dictionary:
@@ -735,8 +745,12 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 		"door": addr.door, "out": addr.out, "label": addr.label, "district": addr.district}
 
 # ------------------------------------------------------------- cargo + route
+## One kind of work at a time: no parcels with a passenger, or with one waiting for you.
+func has_rider() -> bool:
+	return not passenger().is_empty() or route.any(func(s): return str(s.get("poi", "")).begins_with("ride_"))
+
 func can_load(p: Dictionary) -> bool:
-	return used() + p.slots <= capacity() and (p.kind != "fare" or passenger().is_empty())
+	return used() + p.slots <= capacity() and (cargo.is_empty() if p.kind == "fare" else not has_rider())
 
 func load_parcel(wid: String, p: Dictionary) -> bool:
 	if not can_load(p):
@@ -1003,7 +1017,7 @@ func refuel() -> bool:
 
 func repair() -> bool:
 	var price := repair_price()
-	if price <= 0 or money <= 0:
+	if condition >= 1.0 or price > 0 and money <= 0:
 		return false
 	var paid := mini(price, money) # short of cash: fix what you can afford
 	condition = 1.0 if paid == price else condition + (1.0 - condition) * float(paid) / price
@@ -1013,7 +1027,7 @@ func repair() -> bool:
 
 func upgrade_cost(id: String) -> int:
 	var c: Array = UPGRADES[id].cost
-	return c[up[id]] if up[id] < c.size() else -1
+	return news.price(c[up[id]], "gym", here) if up[id] < c.size() else -1
 
 func buy(id: String) -> bool:
 	var c := upgrade_cost(id)
@@ -1057,7 +1071,7 @@ func ride_bike(id: String) -> bool:
 	cargo_changed.emit()
 	return true
 
-## Settles the shift: failed parcels, rent, and a free top-up trickle so nobody is stranded.
+## Settles the shift: failed parcels, and a free top-up trickle so nobody is stranded.
 func close_day() -> Dictionary:
 	running = false
 	for p in cargo:
@@ -1073,7 +1087,6 @@ func close_day() -> Dictionary:
 		wake = snappedf(minute + SLEEP, 5.0)
 	else:
 		day_log.company += company.settle(day + 1)
-		_pay_rent()
 		day_log.bank += bank.settle()
 		day += 1
 		wake = snappedf(clampf(minute + SLEEP - DAY, MORNING, 780.0), 5.0)
@@ -1091,7 +1104,7 @@ func save_game() -> void:
 	if f:
 		f.store_string(JSON.stringify({"v": 2, "played": Time.get_unix_time_from_system(), "money": money, "day": day, "rating": rating, "total": delivered_total,
 			"up": up, "gear": gear.keys(), "worn": worn, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
-			"friends": friends, "wake": wake, "home": home, "homes": homes.keys(), "groggy": groggy, "company": company.pack(), "bank": bank.pack()}))
+			"wake": wake, "bed": bed, "homes": homes.keys(), "groggy": groggy, "company": company.pack(), "bank": bank.pack()}))
 
 func use_slot(i: int) -> void:
 	slot = clampi(i, 0, slots.size() - 1)
@@ -1148,10 +1161,8 @@ func load_game() -> bool:
 	for id in d.get("homes", []):
 		if CityData.HOMES.any(func(h): return h.id == id):
 			homes[id] = true
-	home = CityData.home(d.get("home", CityData.FIRST_HOME)).id
+	bed = CityData.home(d.get("bed", d.get("home", CityData.FIRST_HOME))).id # older saves had one home
 	wake = clampf(float(d.get("wake", MORNING)), MORNING, 1260.0)
-	for who in d.get("friends", {}):
-		friends[who] = bool(d.friends[who])
 	for id in d.get("gear", []):
 		if Gear.ITEMS.has(id):
 			gear[id] = true

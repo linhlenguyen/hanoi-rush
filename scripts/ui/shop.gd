@@ -72,7 +72,8 @@ func _draw() -> void:
 	var y := size.y - 24
 	if at_garage:
 		var rp := GS.repair_price()
-		button(Rect2(10, y, 190, 18) if not up else Rect2(10, y - 6, 206, 24), "Repair bike %d%%  %s" % [roundi(GS.condition * 100), GS.cash(rp)] if rp > 0 else "Bike in top shape", _repair, rp > 0 and GS.money > 0, Color("f08a3c"))
+		var worn := GS.condition < 0.995
+		button(Rect2(10, y, 190, 18) if not up else Rect2(10, y - 6, 206, 24), "Repair bike %d%%  %s" % [roundi(GS.condition * 100), GS.tag(rp)] if worn else "Bike in top shape", _repair, worn and (rp == 0 or GS.money > 0), Color("f08a3c"))
 	if note != "":
 		text_mid(Vector2(size.x * 0.5, y - 17 if not up else top + 350.0), fit(note, size.x - 16), LIME)
 	button(Rect2(size.x - 130, y, 120, 18) if not up else Rect2(size.x - 130, y - 6, 120, 24), "Done  [F]", close)

@@ -1677,7 +1677,6 @@ func _snap_button(x: float, y: float) -> void:
 	button(Rect2(x + 8, y, SIDE - 16, 18), "Snap to roads: " + ("on" if snap else "off"), func(): snap = not snap, true, GREY)
 
 func _panel_build(x: float, y: float) -> void:
-	var tight := 12.0 if Landmarks.KINDS.values().filter(func(k): return k.group == Landmarks.GROUPS[group]).size() > 9 else 13.0
 	y = _chips(["Houses", "Ba Đình", "Sights", "Temples", "Parks", "Life", "Stalls", "Objects"], group, y, func(i):
 		group = i
 		for k in Landmarks.KINDS:
@@ -1686,16 +1685,23 @@ func _panel_build(x: float, y: float) -> void:
 					kind = k
 					_new_ghost()
 				break, 4)
+	var many := Landmarks.KINDS.values().filter(func(k): return k.group == Landmarks.GROUPS[group]).size()
+	var tight := 12.0 if many > 9 else 13.0
+	var cols := 2 if many > 12 else 1
+	var wide := (SIDE - 12) / cols
+	var top := y
+	var n := 0
 	for k in Landmarks.KINDS:
 		if Landmarks.KINDS[k].group != Landmarks.GROUPS[group]:
 			continue
-		var r := Rect2(x + 6, y, SIDE - 12, tight)
+		var r := Rect2(x + 6 + n % cols * wide, top + n / cols * tight, wide, tight)
 		if hit(r, _choose_kind.bind(k)):
 			draw_rect(r, PANEL2)
 		if k == (_item().kind if swapping and sel[0] == "buildings" else "" if swapping else kind):
 			draw_rect(r, GREEN.darkened(0.45))
-		text(Vector2(x + 10, y - 1), Landmarks.KINDS[k].name, TEXT if k == kind else DIM)
-		y += tight
+		text(r.position + Vector2(4, -1), Landmarks.KINDS[k].name, TEXT if k == kind else DIM)
+		n += 1
+	y = top + ceilf(float(n) / cols) * tight
 	if swapping:
 		button(Rect2(x + 8, minf(y + 5, size.y - 108), SIDE - 16, 18), "Done  [R]", func(): swapping = false)
 		return

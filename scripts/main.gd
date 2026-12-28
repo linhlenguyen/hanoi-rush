@@ -17,7 +17,7 @@ var leisure := Leisure.new()   ## joggers, sport and exercise by the lakes
 var trouble := Trouble.new()   ## police, and people with a grudge
 var fares := Fares.new()       ## passengers
 var intrigue := Intrigue.new() ## passengers with a secret
-var mates := Mates.new()       ## riders to help, who help back, and racers
+var mates := Mates.new()       ## riders who help you if you wear their gear, and racers
 var festive := Festive.new()   ## what the streets wear on special days
 var player: PlayerBike
 var cam := Camera3D.new()
@@ -161,7 +161,7 @@ func _ready() -> void:
 	shop.closed.connect(_shop_closed)
 	homes.closed.connect(_homes_closed)
 	market.closed.connect(_ride)
-	homes.sleep.connect(func(): GS.go_home())
+	homes.sleep.connect(func(): GS.sleep_at(homes.at))
 	menus.chosen.connect(_menu)
 	editor.leave.connect(_leave_editor)
 	GS.cargo_changed.connect(_cargo_changed)
@@ -376,9 +376,6 @@ func _storm(dt: float) -> void:
 		_sky = k
 
 func _make_markers() -> void:
-	_home_ring = _marker(MapView.OWN_HOME, 3.7, 9.0)
-	_float_sign(_home_ring, "home", MapView.OWN_HOME)
-	world.add_child(_home_ring)
 	for p in city.pois:
 		var small: bool = p.kind in ["home", "office", "gym", "gear", "bank"]
 		var n := _marker(MapView.POI_COL[p.kind], 2.6 if small else 3.6, 4.0 if small else 9.0)
@@ -390,7 +387,13 @@ func _make_markers() -> void:
 		if p.kind == "warehouse":
 			n.set_meta("depot", p.id)
 		elif p.kind == "home":
-			n.set_meta("home", p.id)
+			n.set_meta("let", p.id)
+			var own := _marker(MapView.OWN_HOME, 3.7, 9.0) # green, once it is yours
+			own.position = n.position
+			world.add_child(own)
+			_float_sign(own, "home", MapView.OWN_HOME)
+			own.set_meta("own", p.id)
+			_poi_rings.append(own)
 		elif p.kind == "office":
 			n.set_meta("office", p.id)
 			n.hide()
@@ -580,19 +583,19 @@ func begin_day(evening := false) -> void:
 	_stop_eating()
 	GS.start_day(evening)
 	city.keep_hours(GS.minute, Vector2.INF, true)
-	var home := GS.poi(GS.home)
-	if home.is_empty(): # an edited map may have no room for it
+	var bed := GS.poi(GS.bed)
+	if bed.is_empty(): # an edited map may have no room for it
 		for p in city.pois:
 			if p.kind == "home":
-				home = p
-				GS.home = p.id
+				bed = p
+				GS.bed = p.id
 				break
-	if home.is_empty():
-		home = city.pois[0]
-	var e := graph.edges[home.edge]
-	var d: Vector2 = e.dir * home.side
-	player.place(home.stop, d)
-	_home_wait = 0.0
+	if bed.is_empty():
+		bed = city.pois[0]
+	var e := graph.edges[bed.edge]
+	var d: Vector2 = e.dir * bed.side
+	player.place(bed.stop, d)
+	_bed_wait = 0.0
 	_greet = 0.0
 	player.visible = true
 	player.refresh_look()
@@ -610,17 +613,18 @@ func begin_day(evening := false) -> void:
 	_fuel_warned = false
 	_ride()
 	_sky = ""
-	_announce()
+	_unread = papers and not menus.testing
 	_yawned = false
 
+## Something new since midnight, told in passing.
 func _announce() -> void:
+	GS.toast.emit("The new paper is out: read it in the pause menu", GS.INFO)
 	for ev in GS.events:
 		GS.toast.emit("%s: %s" % [Calendar.EVENTS[ev].name, Calendar.EVENTS[ev].text], Color("ff9ec4"))
 
 ## Six in the morning and still riding.
 func _new_date() -> void:
 	fares.new_date()
-	mates.new_date()
 	intrigue.new_date()
 	festive.dress(GS.events)
 	train.reset()
@@ -650,6 +654,15 @@ func _welcome() -> void:
 	hud.visible = true
 	menus.open("guide")
 
+var papers := true               ## off for the tests that only want to ride
+var _unread := false             ## the paper comes up before you set out; after the how-to-play pages, if those do
+
+func _read_paper() -> void:
+	_unread = false
+	state = PAUSE
+	_show_only(menus)
+	menus.open("news")
+
 func _ride() -> void:
 	state = RIDE
 	_apply_view()
@@ -676,7 +689,7 @@ func open_homes(door: String) -> void:
 	homes.open(door)
 
 func _homes_closed() -> void:
-	_home_wait = 0.0
+	_bed_wait = 0.0
 	_ride()
 
 func _shop_closed() -> void:
@@ -714,10 +727,10 @@ func _menu(what: String) -> void:
 				begin_day()
 		"careers":
 			menus.turn_to("careers")
-		"way_home":
-			if GS.route.has({"poi": GS.home}):
-				GS.toggle_poi(GS.home)
-			GS.route.push_front({"poi": GS.home})
+		"way_bed":
+			if GS.route.has({"poi": GS.near_bed}):
+				GS.toggle_poi(GS.near_bed)
+			GS.route.push_front({"poi": GS.near_bed})
 			GS.route_changed.emit()
 			_ride()
 		"street":
@@ -797,6 +810,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		menus.turn_leaf(1)
 	elif menus.visible and menus.page == "guide" and not e is InputEventJoypadMotion and e.is_action_pressed("left"):
 		menus.turn_leaf(-1)
+	elif menus.visible and menus.page == "news" and not e is InputEventJoypadMotion and (e.is_action_pressed("use") or e.is_action_pressed("slide")):
+		menus.close_paper()
 	elif e.is_action_pressed("pause"):
 		if menus.visible and menus.back():
 			pass
@@ -889,10 +904,10 @@ func _order() -> void:
 	var s := city.stall_near(player.pos, player.loc.edge)
 	if s.is_empty():
 		return
-	if GS.no_sale(s[2]) != "":
+	if GS.no_sale(s[2], s[0]) != "":
 		Sfx.play("deny")
 		return
-	GS.pay_meal(s[2])
+	GS.pay_meal(s[2], s[0])
 	Sfx.play("load")
 	_meal = s[2]
 	_meal_t = 0.0
@@ -949,12 +964,9 @@ func use() -> void:
 	var p := near_poi()
 	if p.is_empty():
 		var w := fares.near()
-		var s := mates.near()
-		if w != null and GS.passenger().is_empty():
+		if w != null and GS.cargo.is_empty():
 			fares.board(w)
 			Sfx.play("load")
-		elif s != null:
-			mates.help(s)
 		elif w != null:
 			Sfx.play("deny")
 		else:
@@ -964,7 +976,7 @@ func use() -> void:
 		GS.toggle_poi(p.id)
 	match p.kind:
 		"warehouse":
-			if GS.depot_open(p.id):
+			if GS.depot_open(p.id) and not GS.has_rider():
 				open_planner(p.id)
 			else:
 				Sfx.play("deny")
@@ -1092,6 +1104,7 @@ func _handover(dt: float) -> void:
 			return
 	_hand_id = -1
 	var q := near_poi()
+	GS.here = q.get("id", "")
 	if mates.ready_to_help():
 		hud.prompt_icon = "mate"
 		hud.prompt = mates.ask_help()
@@ -1100,36 +1113,38 @@ func _handover(dt: float) -> void:
 		match q.kind:
 			"warehouse":
 				hud.prompt = "[F] Load parcels at %s" % q.name if GS.depot_open(q.id) else "%s: closed until 06:00" % q.name
+				if GS.has_rider() and GS.depot_open(q.id):
+					hud.prompt = "%s: no parcels while you have a passenger" % q.name
 			"garage":
 				hud.prompt = "[F] Repairs, parts and bikes"
+				if GS.news.price(100, "repair", q.id) < 100:
+					hud.prompt = "[F] %s today, parts and bikes" % GS.news.at_place(q.id).title
 			"office":
 				hud.prompt = "[F] %s: %s today" % [GS.company.name, GS.cash(GS.company.today)]
 			"home":
-				hud.prompt = "[F] Home: sleep or move" if q.id == GS.home else ("[F] %s: move in" if GS.homes.has(q.id) or q.data.rent == 0 else "[F] %s: rent or buy") % q.name
+				hud.prompt = "[F] %s: sleep here" % q.name if GS.mine(q.id) else "[F] %s: rent for the night, %s, or buy" % [q.name, GS.cash(q.data.rent)]
 			"gym":
 				hud.prompt = "[F] %s: train" % q.name
 			"bank":
 				hud.prompt = "[F] %s: savings and loans" % q.name
 			"gear":
 				hud.prompt = "[F] %s: %s" % [q.name, ", ".join(Gear.kinds(q.data).map(func(s): return {"hat": "hats", "watch": "watches", "phone": "phones", "clothes": "clothes"}[s]))]
+				if not GS.news.at_place(q.id).is_empty():
+					hud.prompt = "[F] %s: %s" % [q.name, GS.news.at_place(q.id).title]
 			"fuel":
 				hud.prompt = ("[F] Swap battery  %s" if GS.electric() else "[F] Fill up  %s") % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else ("Battery is full" if GS.electric() else "Tank is full")
 	elif speed < 3.0:
 		var ride := fares.near()
-		var fix := mates.near()
-		if hud.prompt == "" and ride != null and (GS.passenger().is_empty() or fix == null):
+		if hud.prompt == "" and ride != null:
 			hud.prompt_icon = "face"
 			hud.prompt = fares.offer(ride)
-		elif hud.prompt == "" and fix != null:
-			hud.prompt_icon = "help"
-			hud.prompt = mates.offer(fix)
 		var s := city.stall_near(player.pos, player.loc.edge)
 		if not s.is_empty() and hud.prompt == "":
 			var m: Dictionary = GS.MENU[s[2]]
 			hud.prompt_icon = Glyphs.STALL[s[2]]
-			hud.prompt = GS.no_sale(s[2])
+			hud.prompt = GS.no_sale(s[2], s[0])
 			if hud.prompt == "":
-				hud.prompt = "[F] %s  %s, %d min: %s" % [m.name, GS.cash(GS.price_of(s[2])), m.takes, GS.PERKS[m.gives]] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
+				hud.prompt = "[F] %s  %s, %d min: %s" % [m.name, GS.tag(GS.price_of(s[2], s[0])), m.takes, GS.PERKS[m.gives]] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
 		if hud.prompt == "": # someone to talk to comes first: the barriers can be seen anyway
 			for c in train.crossings:
 				if c.closed and c.at.distance_to(player.pos) < 22.0:
@@ -1160,6 +1175,8 @@ func _process(dt: float) -> void:
 		_greet -= minf(dt, 0.05) # a slow first moment does not count: the street has to be seen
 		if _greet <= 0.0:
 			_welcome()
+	elif _unread and state == RIDE:
+		_read_paper()
 	traffic.draw_all()
 	if _zoom_dirty > 0.0:
 		_zoom_dirty -= dt
@@ -1207,10 +1224,10 @@ func _process(dt: float) -> void:
 		var ear := cam.global_basis.x
 		Sfx.street.step(dt, traffic, player.pos, Vector2(ear.x, ear.z).normalized(), state != EDIT, state == RIDE)
 	if state == RIDE:
-		_home_wait -= dt
-		if _home_wait <= 0.0:
-			_home_wait = 3.0
-			_measure_home()
+		_bed_wait -= dt
+		if _bed_wait <= 0.0:
+			_bed_wait = 3.0
+			_measure_beds()
 		_path_wait -= dt
 		if _path_wait <= 0.0:
 			_path_wait = 0.4
@@ -1532,30 +1549,39 @@ func _path_clear() -> void:
 	turn_hint = {}
 	(_ribbon.mesh as ArrayMesh).clear_surfaces()
 
-var _home_wait := 0.0
-var _home_ring: Node3D
-var _told_home := false
+var _bed_wait := 0.0
+var _told_bed := false
 
-## How far your bed is, and a word when there is only just enough stamina to reach it.
-func _measure_home() -> void:
-	var home := GS.poi(GS.home)
-	if home.is_empty():
-		return
-	_home_ring.position = Vector3(home.stop.x, 0.08 + Terrain.h(home.stop), home.stop.y)
-	for n in _poi_rings: # yours has the green ring instead
-		if n.has_meta("home"):
-			n.visible = n.get_meta("home") != GS.home
+## Where the nearest bed is and how far, and a word when there is only just enough stamina to reach it.
+func _measure_beds() -> void:
+	for n in _poi_rings:
+		if n.has_meta("let"):
+			n.visible = not GS.mine(n.get_meta("let"))
+		elif n.has_meta("own"):
+			n.visible = GS.mine(n.get_meta("own"))
 		elif n.has_meta("office"):
 			n.visible = n.get_meta("office") == GS.company.hq
 		elif n.has_meta("depot"): # dark once it has closed
 			n.visible = GS.depot_open(n.get_meta("depot"))
 	_show_company()
-	GS.home_dist = graph.path_to(graph.explore(player_loc(), GS.minute, GS.pace(), false), home).dist
-	if not GS.should_head_home():
-		_told_home = false
-	elif not _told_home:
-		_told_home = true
-		GS.toast.emit("Time to head home, or you will pass out on the way", GS.BAD)
+	var ways := graph.explore(player_loc(), GS.minute, GS.pace(), false)
+	var least := [INF, INF]
+	for p in city.pois:
+		if p.kind != "home" or not GS.can_sleep(p.id):
+			continue
+		var d: float = graph.path_to(ways, p).dist
+		if d < least[0]:
+			least[0] = d
+			GS.near_bed = p.id
+			GS.bed_dist = d
+		if d < least[1] and GS.mine(p.id):
+			least[1] = d
+			GS.near_own = p.id
+	if not GS.should_sleep():
+		_told_bed = false
+	elif not _told_bed:
+		_told_bed = true
+		GS.toast.emit("Time to find a bed, or you will pass out on the way", GS.BAD)
 		Sfx.play("ding")
 
 ## The company's name over its door and its colour on the bikes about town.

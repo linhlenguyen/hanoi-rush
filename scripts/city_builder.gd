@@ -168,6 +168,8 @@ func build(g: RoadGraph) -> void:
 	_b.cone = Batch.new(Models.get_mesh("cone"), pm, 900.0)
 	_b.dome = Batch.new(Models.get_mesh("dome"), pm, 500.0)
 	_b.tree = Batch.new(Models.get_mesh("tree"), Models.leaf_material(), 260.0)
+	_b.sau = Batch.new(Models.get_mesh("sau"), Models.leaf_material(), 420.0)
+	_b.swept = Batch.new(Models.get_mesh("swept"), pm, 900.0)
 	_b.willow = Batch.new(Models.get_mesh("palm"), Models.leaf_material(), 220.0)
 	_b.parked = Batch.new(Models.get_mesh("parked"), pm, 110.0)
 	for k in ["folk", "folk_hat", "guard", "bench", "angler", "net", "chess", "gym", "speaker"]:
@@ -205,6 +207,7 @@ func build(g: RoadGraph) -> void:
 		_reserved.add((e.pa + e.pb) * 0.5, e.dir, Vector2(e.length * 0.5 + 0.5, e.half + RoadGraph.WALK[e.type] - 0.06))
 	for t in track_gaps():
 		_reserved.add((t.pa + t.pb) * 0.5, t.dir, Vector2(t.length * 0.5, 2.6))
+	_later = true
 	_reserved.add(Train.river_gate(graph) - Vector2(0, 20), Vector2.RIGHT, Vector2(4.5, 20)) # under the railway bridge
 	Rails.reserve(self)
 	Airport.reserve(self)
@@ -234,6 +237,8 @@ func build(g: RoadGraph) -> void:
 	_make_way(before, walls)
 	for i in CityData.LANDS.size():
 		_lay_land(i, self)
+	Backs.build(self)
+	_later = false
 	for e in graph.streets:
 		_reseed("furniture", e.pa.round(), e.name)
 		_furniture(e)
@@ -864,6 +869,7 @@ func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vecto
 	var front := c + out * depth * 0.5
 
 	# roofline
+	var flat := false
 	if style in [6, 8, 9]:
 		_crown(style, c, hh, front, w, depth, out, e.dir, col)
 	elif style in [1, 7] or (style == 0 and floors <= 3 and rng.randf() < 0.45):
@@ -875,6 +881,7 @@ func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vecto
 		var bs := facing(out) * Basis(Vector3.UP, PI / 2)
 		_b.gable.add(Transform3D(bs.scaled_local(Vector3(depth + 0.8, 1.9, w + 0.1)), v3(c, hh)), Color(rc.r, rc.g, rc.b, 0))
 	else:
+		flat = true
 		block(front - out * 0.12, hh + 0.4, Vector3(w, 0.8, 0.2), out, col.lightened(0.1))
 		var top := rng.randf()
 		if style == 0 and top < 0.35: # corrugated tin shed over the terrace
@@ -886,43 +893,13 @@ func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vecto
 			block(c - out * depth * 0.2, hh + 1.1, Vector3(w * 0.6, 2.2, 3.0), out, col.darkened(0.1))
 		if rng.randf() < 0.55: # steel water tank
 			_tank(c + e.dir * w * 0.15 + out * depth * 0.1, hh, e.dir)
-	# shopfront
-	if style in [0, 1, 6, 7, 8]:
-		if e.type != CityData.ALLEY or rng.randf() < 0.35:
-			if rng.randf() < 0.75:
-				_sign(CityData.SHOP_SIGNS[rng.randi() % CityData.SHOP_SIGNS.size()], front + out * 0.14, 3.05, w * 0.92, 0.82, out)
-			if rng.randf() < 0.6:
-				var ac := _pick(["b8402f", "2f6d58", "31589a", "c9a13b", "7d7a73"])
-				var bs := facing(out) * Basis(Vector3.RIGHT, 0.32)
-				_b.cube.add(Transform3D(bs.scaled_local(Vector3(w * 0.94, 0.08, 1.7)), v3(front + out * 0.8, 2.5)), Color(ac.r, ac.g, ac.b, 0))
-		for f in range(1, floors):
-			if alley:
-				if rng.randf() < 0.88:
-					_alley_balcony(front, out, e.dir, w, f * 3.3, style, col)
-			elif style == 8 or style == 7:
-				if style == 8 and rng.randf() < 0.75: # rounded balcony with a stone rail
-					block(front + out * 0.4, f * 3.3 + 0.05, Vector3(w * 0.8, 0.18, 0.9), out, Color("f3ead2"))
-					block(front + out * 0.8, f * 3.3 + 0.5, Vector3(w * 0.8, 0.12, 0.12), out, Color("f3ead2"))
-					for sx in [-0.36, -0.12, 0.12, 0.36]:
-						block(front + out * 0.8 + e.dir * w * sx, f * 3.3 + 0.28, Vector3(0.12, 0.4, 0.12), out, Color("f3ead2"))
-			elif rng.randf() < 0.06 and style == 0: # iron "tiger cage" hung off the front
-				block(front + out * 0.55, f * 3.3 + 1.35, Vector3(w * 0.8, 0.08, 1.1), out, Color("6b6257"))
-				for sx in 6:
-					block(front + out * 1.06 + e.dir * w * (sx - 2.5) * 0.155, f * 3.3 + 0.7, Vector3(0.05, 1.4, 0.05), out, Color("8a8f94"))
-			elif rng.randf() < 0.42:
-				var y := f * 3.3
-				var bw := w * (0.9 if style == 0 else 0.4)
-				block(front + out * 0.45, y + 0.08, Vector3(bw, 0.14, 0.9), out, col.darkened(0.15))
-				block(front + out * 0.86, y + 0.58, Vector3(bw, 0.8, 0.07), out, _pick(["3c4a45", "6b6257", "d8d2c0", "2f5a52"]))
-				if rng.randf() < 0.5:
-					block(front + out * 0.8 + e.dir * rng.randf_range(-0.3, 0.3) * bw, y + 1.12, Vector3(bw * 0.5, 0.45, 0.4), out, _pick(LEAF))
-			elif rng.randf() < 0.2:
-				block(front + out * 0.25 + e.dir * w * 0.3, f * 3.3 + 0.5, Vector3(0.8, 0.55, 0.4), out, Color("d5d8d6"))
-		if rng.randf() < 0.13: # national flag by the door
-			var fp := front + out * 0.9 + e.dir * w * 0.4
-			block(fp, 3.9, Vector3(0.05, 0.05, 1.8), out, Color("c8c8c8"))
-			block(fp + out * 0.5, 3.45, Vector3(0.06, 0.8, 1.1), out, Color("d8241c"), 0.12)
-			block(fp + out * 0.5, 3.45, Vector3(0.09, 0.28, 0.28), out, Color("ffd428"), 0.25)
+	_houses[-1].append_array([rng.state, _later, e.dir, col, style in [6, 8] or flat])
+	if _later: # once the city stands it is known which sides are on a street, see Backs
+		Batch.mute = true
+		_dress(front, out, e.dir, w, style, floors, alley, col)
+		Batch.mute = false
+	else:
+		_dress(front, out, e.dir, w, style, floors, alley, col)
 	Batch.owner = -1
 
 	var key := e.name + str(side)
@@ -934,6 +911,45 @@ func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vecto
 			"edge": e.id, "s": s, "side": side, "no": _numbers[key],
 			"label": "%d %s" % [_numbers[key], e.name], "stop": e.at(s, lat),
 			"door": front + out * 0.7 if e.type > 0 else front + out * 0.95, "out": out, "district": CityData.district_of(front)})
+
+## Shop sign, awning, balconies and flag on one front of a house.
+func _dress(front: Vector2, out: Vector2, along: Vector2, w: float, style: int, floors: int, alley: bool, col: Color) -> void:
+	if style in [0, 1, 6, 7, 8]:
+		if not alley or rng.randf() < 0.35:
+			if rng.randf() < 0.75:
+				_sign(CityData.SHOP_SIGNS[rng.randi() % CityData.SHOP_SIGNS.size()], front + out * 0.14, 3.05, w * 0.92, 0.82, out)
+			if rng.randf() < 0.6:
+				var ac := _pick(["b8402f", "2f6d58", "31589a", "c9a13b", "7d7a73"])
+				var bs := facing(out) * Basis(Vector3.RIGHT, 0.32)
+				_b.cube.add(Transform3D(bs.scaled_local(Vector3(w * 0.94, 0.08, 1.7)), v3(front + out * 0.8, 2.5)), Color(ac.r, ac.g, ac.b, 0))
+		for f in range(1, floors):
+			if alley:
+				if rng.randf() < 0.88:
+					_alley_balcony(front, out, along, w, f * 3.3, style, col)
+			elif style == 8 or style == 7:
+				if style == 8 and rng.randf() < 0.75: # rounded balcony with a stone rail
+					block(front + out * 0.4, f * 3.3 + 0.05, Vector3(w * 0.8, 0.18, 0.9), out, Color("f3ead2"))
+					block(front + out * 0.8, f * 3.3 + 0.5, Vector3(w * 0.8, 0.12, 0.12), out, Color("f3ead2"))
+					for sx in [-0.36, -0.12, 0.12, 0.36]:
+						block(front + out * 0.8 + along * w * sx, f * 3.3 + 0.28, Vector3(0.12, 0.4, 0.12), out, Color("f3ead2"))
+			elif rng.randf() < 0.06 and style == 0: # iron "tiger cage" hung off the front
+				block(front + out * 0.55, f * 3.3 + 1.35, Vector3(w * 0.8, 0.08, 1.1), out, Color("6b6257"))
+				for sx in 6:
+					block(front + out * 1.06 + along * w * (sx - 2.5) * 0.155, f * 3.3 + 0.7, Vector3(0.05, 1.4, 0.05), out, Color("8a8f94"))
+			elif rng.randf() < 0.42:
+				var y := f * 3.3
+				var bw := w * (0.9 if style == 0 else 0.4)
+				block(front + out * 0.45, y + 0.08, Vector3(bw, 0.14, 0.9), out, col.darkened(0.15))
+				block(front + out * 0.86, y + 0.58, Vector3(bw, 0.8, 0.07), out, _pick(["3c4a45", "6b6257", "d8d2c0", "2f5a52"]))
+				if rng.randf() < 0.5:
+					block(front + out * 0.8 + along * rng.randf_range(-0.3, 0.3) * bw, y + 1.12, Vector3(bw * 0.5, 0.45, 0.4), out, _pick(LEAF))
+			elif rng.randf() < 0.2:
+				block(front + out * 0.25 + along * w * 0.3, f * 3.3 + 0.5, Vector3(0.8, 0.55, 0.4), out, Color("d5d8d6"))
+		if rng.randf() < 0.13: # national flag by the door
+			var fp := front + out * 0.9 + along * w * 0.4
+			block(fp, 3.9, Vector3(0.05, 0.05, 1.8), out, Color("c8c8c8"))
+			block(fp + out * 0.5, 3.45, Vector3(0.06, 0.8, 1.1), out, Color("d8241c"), 0.12)
+			block(fp + out * 0.5, 3.45, Vector3(0.09, 0.28, 0.28), out, Color("ffd428"), 0.25)
 
 ## Alley houses hang something off nearly every floor: railings, stone
 ## balustrades, timber galleries or iron cages, with plants and washing.
@@ -1179,6 +1195,9 @@ func facing_side(out: Vector2) -> Vector2:
 
 ## Sellers to show on maps, thinned out so that their icons do not pile up: [position, kind].
 var _marks := {}                       ## late or not -> them
+func goes_home(p: Vector2) -> bool:
+	return _going.has(p)
+
 func seller_marks() -> Array:
 	if not _marks.has(late):
 		_marks[late] = []
@@ -1265,7 +1284,36 @@ func _stall_fits(e: RoadGraph.Edge, s: float, side: int, half: float, end: float
 		for at in _poles(e):
 			if absf(at - s - half) < half + 0.25:
 				return false
+	if e.name in LEAFY and solid.overlaps(e.at(s + half, (e.half + 1.3) * side), e.dir, Vector2(half, 0.7)):
+		return false
 	return true
+
+## Streets under two rows of tall old trees, as on Phan Đình Phùng.
+const LEAFY := ["Phan Đình Phùng", "Hoàng Diệu", "Hùng Vương", "Điện Biên Phủ", "Trần Phú", "Nguyễn Thái Học", "Kim Mã", "Liễu Giai", "Giảng Võ",
+	"Trần Hưng Đạo", "Lý Thường Kiệt", "Hai Bà Trưng", "Bà Triệu", "Tràng Thi", "Lò Đúc", "Nguyễn Chí Thanh", "Thanh Niên", "Võ Nguyên Giáp"]
+const TALL_GAP := 7.4                  ## metres between them
+var tall_trees := 0
+
+## A row on either side, their crowns meeting high over the kerb. They go in before everything else on the pavement.
+func _line_with_trees(e: RoadGraph.Edge) -> void:
+	var from := graph.node_trim[e.a] + 5.5
+	var to := e.length - graph.node_trim[e.b] - 5.5
+	var n := int((to - from) / TALL_GAP)
+	for side in [-1, 1]:
+		for i in n + 1 if to > from else 0:
+			var s := from + (to - from - n * TALL_GAP) * 0.5 + i * TALL_GAP
+			if side == _pole_side(e): # not where the wires hang
+				for at in _poles(e):
+					if absf(at - s) < 1.3:
+						s = at + 1.3 * (1.0 if s >= at else -1.0)
+			var p := e.at(s, (e.half + 0.8) * side)
+			if _blocked(e, s, side) or _blocked(e, s - 1.5, side) or vistas.overlaps(p, e.dir, Vector2(1.5, 0.5)) or solid.overlaps(p, e.dir, Vector2(0.6, 0.5)):
+				continue
+			var size := rng.randf_range(0.92, 1.12) * (1.0 if e.type == CityData.AVENUE else 0.86)
+			var turn := Basis(Vector3.UP, rng.randf_range(-0.35, 0.35)) * facing(-e.right * side) # leaning out over the road
+			_b.sau.add(Transform3D(turn.scaled_local(Vector3.ONE * size), v3(p)), _pick(LEAF))
+			solid.add(p, e.dir, Vector2(0.42, 0.42), 3.0)
+			tall_trees += 1
 
 const LAKESIDE := ["Thanh Niên", "Đinh Tiên Hoàng", "Lê Thái Tổ", "Lạc Long Quân", "Tạ Quang Bửu"]
 
@@ -1311,13 +1359,21 @@ func _furniture(e: RoadGraph.Edge) -> void:
 				s += rng.randf_range(1.8, 3.2)
 			continue
 		var leafy := 0.5
-		if e.name in ["Phan Đình Phùng", "Thanh Niên", "Lạc Long Quân"] or district in [1, 3]:
+		if e.name == "Lạc Long Quân" or district in [1, 3]:
 			leafy = 0.8
+		var lined := e.name in LEAFY
+		if lined:
+			leafy = 0.0 # the tall ones stand there already
+			if side == -1:
+				_line_with_trees(e)
 		var trade: float = 0.0 if Traffic._nobody(e) else 0.34 if district == 0 or e.name in LAKESIDE else 0.2
 		while s < end:
 			var p := e.at(s, kerb * side)
 			if _blocked(e, s, side) or vistas.overlaps(p, e.dir, Vector2(1.5, 0.5)):
 				s += 3.0
+				continue
+			if lined and solid.overlaps(p, e.dir, Vector2(1.2, 0.7)):
+				s += 1.2
 				continue
 			if _stall_fits(e, s, side, STALLS.sua_xe[0], end) and _fixers.all(func(q): return q.distance_to(p) > FIXER_GAP):
 				_stall(e, s + STALLS.sua_xe[0], side, "sua_xe")
@@ -1354,6 +1410,9 @@ func _furniture(e: RoadGraph.Edge) -> void:
 				s += rng.randf_range(4.0, 7.0)
 			elif r < leafy + 0.22:
 				var n := rng.randi_range(2, 6)
+				if lined and solid.overlaps(e.at(s + (n - 1) * 0.36, (kerb + 0.55) * side), e.dir, Vector2(n * 0.36, 0.8)):
+					s += 1.5
+					continue
 				for i in n: # a neat rank of parked scooters
 					put("parked", e.at(s + i * 0.72, (kerb + 0.55) * side), 0.0, Vector3.ONE, out, _pick(BIKE_PAINT))
 				solid.add(e.at(s + (n - 1) * 0.36, (kerb + 0.55) * side), e.dir, Vector2(n * 0.36, 0.8), 1.1)
@@ -1682,6 +1741,19 @@ func _plaque(text: String, p: Vector2, y: float, w: float, h: float, along: Vect
 		var out: Vector2 = along.orthogonal() * f
 		_sign(text, p + out * thick * 0.5, y, w, h, out)
 
+var posts := PackedVector2Array()  ## where street names and traffic lights stand
+
+## Where a post beside e can stand: `on` metres from its end at junction n and `out` past its edge,
+## or further along if another road covers that. side: 1 or -1 of e.right. INF if there is no room.
+func _post_at(e: RoadGraph.Edge, n: int, on: float, out: float, side: float) -> Vector2:
+	var s := on
+	while s < maxf(on + 0.1, e.length - graph.node_trim[e.other(n)] - 1.0):
+		var p := e.at(s if e.a == n else e.length - s, (e.half + out) * side)
+		if _off_road(p, 0.25):
+			return p
+		s += 0.4
+	return Vector2.INF
+
 func _street_signs() -> void:
 	for n in graph.nodes.size():
 		if not graph.blind(n) or Riverside.here(graph.edges[graph.node_edges[n][0]]) or FarBank.here(graph.edges[graph.node_edges[n][0]]):
@@ -1691,7 +1763,13 @@ func _street_signs() -> void:
 			continue
 		var e: RoadGraph.Edge = way[1]
 		var into := e.dir if e.a == way[0] else -e.dir
-		var p: Vector2 = graph.nodes[way[0]] + into * (graph.node_trim[way[0]] + 1.2) + into.orthogonal() * -(e.half + 0.35)
+		var hand := signf(into.orthogonal().dot(e.right)) * -1.0
+		var p := _post_at(e, way[0], graph.node_trim[way[0]] + 1.2, 0.35, hand)
+		if p == Vector2.INF:
+			p = _post_at(e, way[0], graph.node_trim[way[0]] + 1.2, 0.35, -hand)
+		if p == Vector2.INF:
+			continue
+		posts.append(p)
 		if e.length < 14.0:
 			block(p, 1.4, Vector3(0.09, 2.8, 0.09), into, Color("9aa0a6"))
 		_plaque("@NGÕ CỤT", p, 2.15, 1.7, 0.5, into)
@@ -1715,12 +1793,13 @@ func _street_signs() -> void:
 			if done.has(e.name) or e.length < 14.0 or e.deck or graph.feet.has(n):
 				continue
 			done[e.name] = true
-			var s := graph.node_trim[n] + 1.4
-			var lat := e.half + 0.35
-			if e.a != n:
-				s = e.length - s
-				lat = -lat
-			var p := e.at(s, lat)
+			var side := 1.0 if e.a == n else -1.0
+			var p := _post_at(e, n, graph.node_trim[n] + 1.4, 0.35, side)
+			if p == Vector2.INF:
+				p = _post_at(e, n, graph.node_trim[n] + 1.4, 0.35, -side)
+			if p == Vector2.INF:
+				continue
+			posts.append(p)
 			block(p, 1.4, Vector3(0.09, 2.8, 0.09), e.dir, Color("9aa0a6"))
 			_plaque("#" + e.name, p, 2.75, 2.5, 0.55, e.dir)
 
@@ -1738,8 +1817,12 @@ func _signals() -> void:
 				continue
 			var toward := e.dir if e.b == n else -e.dir # direction of approaching traffic
 			var side := 1.0 if e.b == n else -1.0
-			var s := e.length - graph.node_trim[n] - 0.4 if e.b == n else graph.node_trim[n] + 0.4
-			var p := e.at(s, (e.half + 0.4) * side)
+			var p := _post_at(e, n, graph.node_trim[n] + 0.4, 0.4, side)
+			if p == Vector2.INF:
+				p = _post_at(e, n, graph.node_trim[n] + 0.4, 0.4, -side)
+			if p == Vector2.INF:
+				p = e.at(e.length - graph.node_trim[n] - 0.4 if e.b == n else graph.node_trim[n] + 0.4, (e.half + 0.4) * side)
+			posts.append(p)
 			put("signal", p, 1.9, Vector3(0.14, 3.8, 0.14), toward, Color("4c5a50"))
 			put("signal", p, 3.6, Vector3(0.5, 1.3, 0.36), toward, Color("22262a"))
 			lamps.append([n, e])
@@ -2034,6 +2117,10 @@ func _buildings() -> void:
 # ---------------------------------------------------------------- things off the map
 ## What stands in CityData.BUILDINGS, as built: {key, tall, houses, nodes}.
 var items: Array = []
+var _later := false                    ## the fronts of the houses are not dressed yet
+var corners := {}                      ## house -> its street sides besides the front: 1 right, 2 back, 3 left
+var villas := {}                       ## house -> [two floors, wall colour] of the new village houses
+var two_fronts := {}                   ## house -> what its back looks out on, see Backs
 var lot_houses := {}                   ## house -> the depot, garage, home or office it is part of
 var item_houses := {}                  ## house -> the item it belongs to
 var made := {}                         ## the map this city was built from
@@ -2049,7 +2136,7 @@ static func form(it: Dictionary) -> String:
 	var s: String = it.kind
 	for k in ["scale", "w", "d", "floors"]:
 		s += " %.2f" % float(it.get(k, 1.0 if k == "scale" else 0.0))
-	return s + " %s %s %d" % [it.get("look", ""), it.get("alley", false), dice(it)]
+	return s + " %s %s %d%s" % [it.get("look", ""), it.get("alley", false), dice(it), it.get("label", "")]
 
 static func dice(it: Dictionary) -> int:
 	return int(it.seed) if it.has("seed") else hash("%s %d %d " % [it.kind, it.at[0], it.at[1]])
@@ -2443,27 +2530,6 @@ func _opera(c: Vector2) -> void:
 		landmark(c + Vector2(x, -4), 15.9, Vector3(3.8, 1.8, 3.8), Vector2.DOWN, Color("76828a"))
 	landmark(c + Vector2(0, 2), 12.6, Vector3(15, 3.4, 12), Vector2.DOWN, Color("76828a"))
 	landmark(c + Vector2(0, 2), 15.0, Vector3(9, 1.8, 7), Vector2.DOWN, Color("87939b"))
-
-func _temple(c: Vector2) -> void:
-	_flat(c, Vector2(29, 34), 0.02, Color("6f9348"))
-	var wall := Color("a4775c")
-	for s in [-1.0, 1.0]:
-		landmark(c + Vector2(29.5 * s, 0), 1.2, Vector3(0.7, 2.4, 70), Vector2.DOWN, wall)
-		solid.add(c + Vector2(29.5 * s, 0), Vector2.RIGHT, Vector2(0.5, 35), 2.4)
-		landmark(c + Vector2(0, 35 * s), 1.2, Vector3(59, 2.4, 0.7), Vector2.DOWN, wall)
-		solid.add(c + Vector2(0, 35 * s), Vector2.RIGHT, Vector2(29.5, 0.5), 2.4)
-	# Khue Van Cac pavilion
-	for x in [-2.4, 2.4]:
-		for z in [-2.4, 2.4]:
-			landmark(c + Vector2(x, z + 14), 1.9, Vector3(0.9, 3.8, 0.9), Vector2.DOWN, Color("d9cfbb"))
-	landmark(c + Vector2(0, 14), 5.4, Vector3(5.4, 3.2, 5.4), Vector2.DOWN, Color("b3342a"))
-	for f in [0.0, PI / 2]:
-		landmark(c + Vector2(0, 14), 5.5, Vector3(2.0, 2.0, 5.5), Vector2.DOWN.rotated(f), Color("f0c04a"), 0.7)
-	_b.gable.add(Transform3D(Basis.IDENTITY.scaled(Vector3(7.6, 2.2, 7.4)), v3(c + Vector2(0, 14), 7.0)), Color("8a4a3a"))
-	landmark(c - Vector2(0, 14), 2.4, Vector3(26, 4.4, 10), Vector2.DOWN, Color("a8452f"))
-	_b.gable.add(Transform3D(Basis(Vector3.UP, PI / 2).scaled_local(Vector3(14, 4.5, 30)), v3(c - Vector2(0, 14), 4.6)), Color("7d4636"))
-	for i in 12:
-		_b.tree.add(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.9, 1.3)), v3(c + Vector2(-24 + (i % 6) * 9.6, -30 if i < 6 else 29))), _pick(LEAF))
 
 func _river() -> void:
 	# Mosaic wall on the dyke, the Red River and Long Bien bridge behind it.

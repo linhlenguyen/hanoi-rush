@@ -175,13 +175,14 @@ func wares(r: Rect2, id: String, cb: Callable) -> void:
 	var g: Dictionary = Gear.ITEMS[id]
 	var mine := GS.gear.has(id)
 	var on: bool = GS.worn[g.slot] == id
+	var price := GS.gear_price(id)
 	box(r, PANEL2 if r.has_point(mouse) else PANEL, LIME if on else LINE)
-	draw_texture(gear_icon(id), r.position + Vector2(4, floorf((r.size.y - 24) * 0.5)), Color.WHITE if mine or GS.money >= g.price else Color(0.75, 0.75, 0.8))
+	draw_texture(gear_icon(id), r.position + Vector2(4, floorf((r.size.y - 24) * 0.5)), Color.WHITE if mine or GS.money >= price else Color(0.75, 0.75, 0.8))
 	var by := r.position.y + floorf(r.size.y * 0.5) - 15
 	text(Vector2(r.position.x + 33, by), g.name, LIME if on else TEXT)
 	text(Vector2(r.position.x + 33, by + 14), fit(g.desc, r.size.x - 100), DIM if not g.gives.is_empty() else DIM.darkened(0.15))
 	var b := Rect2(r.end.x - 63, r.position.y + floorf((r.size.y - 20) * 0.5), 59, 20)
-	button(b, ("Take off" if on else "Wear") if mine and g.slot != "phone" else (("Put away" if on else "Use") if mine else GS.cash(g.price)), cb, mine or GS.money >= g.price, Color("56627a") if mine else GREEN)
+	button(b, ("Take off" if on else "Wear") if mine and g.slot != "phone" else (("Put away" if on else "Use") if mine else GS.cash(price)), cb, mine or GS.money >= price, Color("56627a") if mine else GREEN)
 	labels[id] = b
 
 func upgrade(r: Rect2, id: String, cb: Callable) -> void:
@@ -288,7 +289,7 @@ func place_badge(p: Vector2, kind: String, col: Color) -> void:
 		return
 	draw_rect(Rect2(p - Vector2(7, 7), Vector2(15, 15)), INK)
 	draw_rect(Rect2(p - Vector2(6, 6), Vector2(13, 13)), col)
-	if kind == "home": # white on its colour: green is where you live
+	if kind == "home": # white on its colour: green is yours
 		Glyphs.put(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
 		return
 	draw_rect(Rect2(p - Vector2(5, 5), Vector2(11, 11)), Color("f6f0de") if col != CLOSED else Color("8b8f9b"))

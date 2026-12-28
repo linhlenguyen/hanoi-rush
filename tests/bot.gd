@@ -48,6 +48,7 @@ func _ready() -> void:
 	if args.has("--fine"): # more steps instead of longer ones
 		Engine.physics_ticks_per_second = roundi(60.0 * Engine.time_scale)
 	GS.saving = false
+	game.papers = false
 	seed(7)
 	game.player.crashed.connect(func(f): if f > 5.0: crashes += 1)
 
@@ -92,9 +93,8 @@ func _process(_dt: float) -> void:
 				await _ticks(60)
 				await _long_rides()
 				await _racers()
-				await _late_help()
 				await _secrets()
-				print("late help done")
+				print("late rides done")
 				get_tree().quit()
 			elif args.has("--open"):
 				_busy = true
@@ -102,6 +102,12 @@ func _process(_dt: float) -> void:
 				await _open()
 				print("open ground done")
 				get_tree().quit()
+			elif args.has("--greens"):
+				_greens()
+			elif args.has("--corners"):
+				_corners()
+			elif args.has("--backs"):
+				_backs()
 			elif args.has("--plots"):
 				_plots()
 			elif args.has("--people"):
@@ -114,10 +120,12 @@ func _process(_dt: float) -> void:
 				_upright()
 			elif args.has("--cars"):
 				_cars()
+			elif args.has("--ends"):
+				_ends()
 			elif args.has("--pages"):
 				_pages()
 		return
-	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars"):
+	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends"):
 		return
 	match game.state:
 		game.SUMMARY:
@@ -146,7 +154,7 @@ func _shop() -> void:
 			GS.buy(id)
 
 func _physics_process(dt: float) -> void:
-	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars"):
+	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends"):
 		return
 	if opt("sky", "") != "" and GS.weather.plan.size() > 1:
 		GS.weather.force(opt("sky", ""), float(opt("water", "0")))
@@ -655,16 +663,18 @@ func _touch() -> void:
 	await _finger(0, P._route_rects[0].get_center(), false)
 	_expect(GS.route.size() == n and GS.route[0] == second, "stops are dragged into order")
 	await _snap("planner")
-	var w: Fares.Waiting = null
-	for q in game.fares.on_offer():
-		w = q
-	if w != null:
-		P.map.focus = w.spot.stop
-		P.queue_redraw()
-		await _frames(3)
-		await _touch_at(P.map.to_map(w.spot.stop) + Vector2(4, 3))
-		_expect(P.asking and P._asked.size.y > 50.0, "a tap on a face asks")
-		await _snap("ask")
+	_expect(game.fares.on_offer().is_empty(), "no faces with parcels on the bike")
+	GS.cargo.clear()
+	GS.route.clear()
+	P.replan()
+	var w: Fares.Waiting = game.fares.on_offer()[-1]
+	P.map.focus = w.spot.stop
+	P.queue_redraw()
+	await _frames(3)
+	await _touch_at(P.map.to_map(w.spot.stop) + Vector2(4, 3))
+	_expect(game.fares.is_booked(w), "a tap on a face takes the job")
+	await _snap("ask")
+	GS.toggle_poi(GS.route[0].poi)
 	P.show_tab(1)
 	await _frames(4)
 	await _snap("company")
@@ -734,6 +744,9 @@ func _upright() -> void:
 			await _within(game.menus, "guide_%d" % (i + 1))
 			game.menus.turn_leaf(1)
 		_expect(game.state == game.RIDE, "the guide ends on the road")
+		await _papers()
+		Touch.mode = 1
+		game._menu("new_yes")
 		await _frames(30)
 		var view := Rect2(Vector2.ZERO, pad.size + Vector2.ONE)
 		for down in [false, true]:
@@ -795,14 +808,19 @@ func _upright() -> void:
 		await _finger(0, P._route_rects[0].get_center(), false)
 		_expect(GS.route.size() == n and GS.route[0] == second, "stops are dragged into order")
 		await _within(P, "planner")
+		GS.cargo.clear()
+		GS.route.clear()
+		P.replan()
+		w = game.fares.on_offer()[-1]
 		if w != null:
 			P.map.focus = w.spot.stop
 			P.queue_redraw()
 			await _frames(3)
 			await _touch_at(P.map.to_map(w.spot.stop) + Vector2(3, 2))
-			_expect(P.asking and Rect2(Vector2.ZERO, P.size).encloses(P._asked), "a tap on a face asks")
+			_expect(game.fares.is_booked(w), "a tap on a face takes the job")
 			_expect(P._right_rect().encloses(P._route_card) and P._left_rect().size == P._right_rect().size, "with the details in the route panel, as wide as the cargo")
 			await _within(P, "ask")
+			GS.toggle_poi(GS.route[0].poi)
 		var at_depot := P.wid
 		P.wid = GS.city.pois.filter(func(q): return q.kind == "warehouse")[0].id
 		var more: Array = GS.offers[P.wid].duplicate()
@@ -850,7 +868,7 @@ func _upright() -> void:
 		game.shop.close()
 		await _frames(3)
 		game._show_only(game.homes)
-		game.homes.open(GS.home)
+		game.homes.open(GS.bed)
 		await _within(game.homes, "homes")
 		game.homes._look_at("phoco")
 		await _within(game.homes, "homes_other")
@@ -1189,7 +1207,6 @@ func _long_rides() -> void:
 	_expect(got.size() == 3 and not fares._long_ride(from), "every kind of longer ride turns up, one of each at a time (%s)" % [got.keys()])
 	for t in got:
 		fares.request = got[t]
-		fares.asked = true
 		fares.ringing = 14.0
 		await _frames(30)
 		await _snap("trip_phone_" + t)
@@ -1224,7 +1241,7 @@ func _long_rides() -> void:
 	var depots: Array = GS.city.pois.filter(func(q): return q.kind == "warehouse")
 	for m in [1300.0, 1500.0]:
 		GS.minute = m
-		game._home_wait = 0.0
+		game._bed_wait = 0.0
 		await _ticks(8)
 		var lit: Array = game._poi_rings.filter(func(n): return n.has_meta("depot") and n.visible)
 		_expect(lit.size() == (3 if m < 1440.0 else 0), "%d depots lit at %s" % [lit.size(), GS.clock_text(m)])
@@ -1416,38 +1433,6 @@ func _open() -> void:
 				_expect(not CityData.in_river(pl.pos) or pl.deck >= 0, "no riding onto the water beside %s" % e.name)
 	pl.place(g.streets[0].at(5.0), g.streets[0].dir)
 
-func _late_help() -> void:
-	var mates: Mates = game.mates
-	var pl: PlayerBike = game.player
-	var clock := GS.minute
-	var tank := GS.fuel
-	GS.minute = 1612.0
-	mates._wait = 0.0
-	await _ticks(60)
-	var s: Mates.Stuck = mates.stuck[0]
-	s.what = "fuel"
-	GS.fuel = 0.6
-	GS.friends.erase(s.name)
-	pl.place(s.spot.stop, game.graph.edges[s.spot.edge].dir)
-	for f in game.fares.people.duplicate():
-		if f.spot.stop.distance_to(pl.pos) < 12.0:
-			f.node.queue_free()
-			game.fares.people.erase(f)
-	mates.start_race()
-	await _ticks(10)
-	s.until = GS.minute + 1.0
-	mates.help(s)
-	await _ticks(100)
-	_expect(is_instance_valid(s.node) and s in mates.stuck, "a rider does not give up while you are helping")
-	await _ticks(80)
-	_expect(GS.friends.get(s.name, false) and absf(GS.fuel - 0.48) < 0.03 and s not in mates.stuck and not pl.frozen, "and is grateful in the end (fuel %.2f)" % GS.fuel)
-	GS.friends.erase(s.name) # or they would come along in the tests that follow
-	GS.minute = clock
-	GS.fuel = tank
-	for h in mates.racers:
-		h.node.queue_free()
-	mates.racers.clear()
-
 ## Someone gets on at the nearest address and turns out to have a secret.
 func _secret(kind: String, near: Vector2) -> Dictionary:
 	var g := GS.graph
@@ -1606,7 +1591,7 @@ func _people() -> void:
 	var g := GS.graph
 	GS.weather.force("sunny", 0.0)
 	await _ticks(400)
-	_expect(fares.people.size() >= 4 and mates.stuck.size() == 2, "people wait at the kerb (%d) and riders are stuck (%d)" % [fares.people.size(), mates.stuck.size()])
+	_expect(fares.people.size() >= 4, "people wait at the kerb (%d)" % fares.people.size())
 	var av := g.edges[g.locate(Vector2(-225, 320)).edge]
 	var clear_road := func():
 		game.traffic.agents.clear()
@@ -1649,8 +1634,9 @@ func _people() -> void:
 	await _snap("alerts_off")
 	fares.ask(fares.people[0])
 	await _ticks(3)
-	_expect(fares.request == fares.people[0], "a face on the map can still be asked")
-	fares.request = null
+	_expect(fares.is_booked(fares.people[0]), "a face on the map can still be asked")
+	GS.toggle_poi(GS.route[0].poi)
+	await _ticks(3)
 	game.hud.toasts.clear()
 	await _ticks(40) # the phone goes down again
 	await _mouse(game.hud.bell_tab().get_center(), true, true)
@@ -1681,55 +1667,31 @@ func _people() -> void:
 	await _mouse(game.planner.map.to_map(pick.spot.stop))
 	await _frames(3)
 	_expect(game.planner.caller != null, "pointing at a face on the map says who it is")
-	_expect(game.planner.who == game.planner.caller and not game.planner.labels.has("Take job") and not game.planner.labels.has("No thanks"), "and shows the job, with nothing to press yet")
+	_expect(game.planner.who == game.planner.caller and fares.booked == null, "and shows the job, before you take it")
 	await _snap("planner_caller")
 	pick = game.planner.caller
-	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
-	await _frames(3)
-	_expect(game.planner.chosen == pick and not fares.is_booked(pick), "a click keeps their card open")
 	_expect(game.planner._route_card.size.y > 90.0 and game.planner._right_rect().encloses(game.planner._route_card), "their details are in the route panel")
-	_expect(["Take job", "No thanks"].all(func(q): return game.planner.labels.has(q) and game.planner._map_rect().encloses(game.planner.labels[q]) and game.planner.labels[q].get_center().distance_to(game.planner.map.to_map(pick.spot.stop)) < 75.0 and not game.planner.labels[q].has_point(game.planner.map.to_map(pick.spot.stop))), "and asks whether to take it, beside their face")
-	var inside := 0
-	var asked_for := 0
-	for w in fares.on_offer(): # wherever they stand, right to the edge of the map
-		game.planner.map.focus = w.spot.stop + Vector2(1, -1) * 90.0
-		game.planner._choose(w)
-		await _frames(2)
-		if game.planner.map.shows(w.spot.stop):
-			asked_for += 1
-			inside += int(game.planner.labels.has("Take job") and game.planner._map_rect().encloses(game.planner._asked))
-	_expect(asked_for > 0 and inside == asked_for, "the buttons always fit on the map (%d of %d)" % [inside, asked_for])
-	game.planner.map.fit([pl.pos, pick.spot.stop])
-	game.planner._choose(pick)
-	await _frames(3)
-	await _mouse(game.planner.labels["No thanks"].get_center(), true, true)
-	await _frames(3)
-	_expect(game.planner.chosen == null and not fares.is_booked(pick) and not game.planner.labels.has("Take job"), "no thanks puts it away")
 	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
 	await _frames(3)
-	await _mouse(game.planner.labels["Take job"].get_center())
-	await _frames(3)
-	await _snap("planner_job")
-	await _mouse(game.planner.labels["Take job"].get_center(), true, true)
-	await _frames(3)
-	_expect(fares.is_booked(pick) and GS.route.size() == 1, "its button takes the job")
-	_expect(not game.planner.labels.has("Cancel job"), "and the buttons go away")
+	_expect(fares.is_booked(pick) and GS.route.size() == 1 and game.planner.who == pick, "one click takes the job")
 	await _snap("planner_job_taken")
 	await _mouse(game.planner.map.to_map(pick.spot.stop), true, true)
 	await _frames(3)
-	await _mouse(game.planner.labels["Cancel job"].get_center(), true, true)
-	await _frames(3)
-	_expect(not fares.is_booked(pick) and GS.route.is_empty(), "and drops it again")
+	_expect(fares.is_booked(pick) and GS.route.size() == 1, "a double click does no harm")
+	GS.toggle_poi(GS.route[0].poi)
 	await _tap(KEY_TAB)
+	await _ticks(3)
+	_expect(not fares.is_booked(pick) and GS.route.is_empty(), "off the route, off the job")
 	# or tap a face on the phone's little map
 	var stood := pl.pos
 	pl.place(pick.spot.stop - g.edges[pick.spot.edge].dir * 40.0, g.edges[pick.spot.edge].dir)
 	await _frames(6)
 	await _mouse(game.hud._mini.position + game.hud._mini.spot(pick.spot.stop), true, true)
 	await _ticks(4)
-	_expect(fares.request != null and fares.asked, "tapping a face on the phone shows the job")
+	_expect(fares.is_booked(pick) and fares.request == null and GS.route.size() == 1, "tapping a face on the phone takes the job")
 	await _snap("phone_asked")
-	fares.decline()
+	GS.toggle_poi(GS.route[0].poi)
+	await _ticks(3)
 	# or anywhere at all on it
 	var mini: Control = game.hud._mini
 	var free := Vector2.ZERO
@@ -1787,6 +1749,7 @@ func _people() -> void:
 	await _mouse(game.planner.map.to_map(parcel.stop), true, true)
 	await _frames(3)
 	_expect(GS.cargo.any(func(q): return is_same(q, parcel)), "a click loads it")
+	_expect(fares.on_offer().is_empty() and fares.near() == null and not fares.board(fares.people[0]), "nobody asks for a ride while there is a parcel on the bike")
 	await _mouse(game.planner.map.to_map(parcel.stop), true, true)
 	await _frames(3)
 	_expect(GS.cargo.is_empty() and GS.route.is_empty(), "and another takes it off")
@@ -1808,6 +1771,15 @@ func _people() -> void:
 	_expect(not fare.is_empty() and pl._pillion.mesh != null and not w in fares.people, "they get on behind you")
 	await _ticks(3)
 	_expect(fares.on_offer().is_empty() and fares.near() == null and fares.people.all(func(o): return not o.node.visible), "and nobody else asks for a ride meanwhile")
+	var here := pl.pos
+	pl.place(depot.stop, pl.forward())
+	await _ticks(4)
+	_expect("no parcels" in game.hud.prompt and not GS.can_load(parcel), "nor does a warehouse have work: " + game.hud.prompt)
+	await _snap("no_parcels")
+	await _tap(KEY_F)
+	_expect(game.state == game.RIDE, "its door stays shut")
+	pl.place(here, pl.forward())
+	await _ticks(2)
 	await _snap("pillion")
 	pl.place(av.at(av.length * 0.1, 4.0), av.dir)
 	for i in 200:
@@ -1881,41 +1853,27 @@ func _people() -> void:
 				_expect((p.cond > 0.97) == (bend < 0.5), "the cake after a %s bend: %.2f" % ["gentle" if bend < 0.5 else "hard", p.cond])
 	GS.cargo = []
 	pl.refresh_look()
-	# help a rider
-	var s: Mates.Stuck = mates.stuck[0]
-	s.what = "flat"
-	pl.place(s.spot.stop, g.edges[s.spot.edge].dir)
-	game._cam_pos = Vector3.INF
-	for f in fares.people.duplicate(): # nobody else at this spot
-		if f.spot.stop.distance_to(pl.pos) < 12.0:
-			f.node.queue_free()
-			fares.people.erase(f)
-	await _ticks(20)
-	_expect(s.name in game.hud.prompt and game.hud.prompt.begins_with("[F]"), "a stranded rider asks: " + game.hud.prompt)
-	await _snap("stranded")
-	var before := GS.minute
-	await _tap(KEY_F)
-	await _ticks(60)
-	await _snap("helping")
-	await _ticks(130)
-	_expect(GS.friends.get(s.name, false) and GS.minute > before + 8.5 and not pl.frozen, "helping makes a friend and takes time")
 	await _long_rides()
 	await _racers()
 	await _secrets()
-	await _late_help()
-	# and they come when you are stuck
+	# riders come when you are stuck, if you wear something of their club
+	GS.worn.clothes = ""
+	GS.fuel = 0.0
+	await _ticks(30)
+	_expect(mates.need() == "fuel" and mates.status().is_empty() and mates._since == 0.0, "nobody comes without the club's gear")
+	GS.gear["vest"] = true
+	GS.wear("vest")
 	for what in ["fuel", "bike"]:
 		clear_road.call()
 		pl.place(av.at(av.length * 0.5, 6.0), av.dir)
 		mates.rng.seed = 3
 		mates._ask = 0.0
 		mates._since = 0.0
-		GS.friends[s.name] = true
 		GS.fuel = 0.0 if what == "fuel" else 1.0
 		GS.condition = 1.0 if what == "fuel" else 0.05
 		if what == "fuel":
 			GS.fuel = 0.03
-		_expect(mates.need() == "" and mates.status().is_empty(), "low on %s is not enough to call a friend" % what)
+		_expect(mates.need() == "" and mates.status().is_empty(), "low on %s is not enough to call them" % what)
 		GS.fuel = 0.0 if what == "fuel" else 1.0
 		GS.condition = 1.0 if what == "fuel" else 0.0
 		await _ticks(30)
@@ -1939,16 +1897,17 @@ func _people() -> void:
 					game._cam_pos = Vector3.INF
 					await _ticks(50)
 					_expect("[F] Let " in game.hud.prompt, "they pull up and offer: " + game.hud.prompt)
-					await _snap("friend_" + what)
+					await _snap("helper_" + what)
 					pl.vel = Vector2.ZERO
 					await _tap(KEY_F)
-		_expect(GS.fuel > 0.2 and GS.condition > 0.19 and not GS.friends[s.name], "a friend turns up for the %s after %d s" % [what, t / 60])
+		_expect(GS.fuel > 0.2 and GS.condition > 0.19, "a rider turns up for the %s after %d s" % [what, t / 60])
 		t = 0
 		while mates.saviour != null and t < 1200:
 			await _ticks(1)
 			t += 1
 		_expect(mates.saviour == null, "and rides off again")
 	GS.condition = 1.0
+	GS.wear("vest")
 	# police by day and by night
 	var clock := GS.minute
 	GS.minute = 700.0
@@ -2006,17 +1965,17 @@ func _people() -> void:
 	await _frames(6)
 	await _snap("summary_night")
 	_expect(game.state == game.SUMMARY and game.menus.labels.has("Sleep in, start 18:00") and GS.day_log.passed_out, "out of stamina: you pass out, and the day is over")
-	_expect(not game.menus.labels.has("Homes"), "homes are only let at their door")
+	_expect(not game.menus.labels.has("Homes"), "places are only let at their door")
 	await _mouse(game.menus.labels["Sleep in, start 18:00"].get_center(), true, true)
 	await _ticks(30)
 	_expect(game.state == game.RIDE and absf(GS.energy - GS.GROGGY) < 0.01 and GS.minute > 1079.0, "it starts at 18:00, still groggy (%.2f)" % GS.energy)
-	_expect(pl.pos.distance_to(GS.poi(GS.home).stop) < 5.0, "and at your own door")
+	_expect(pl.pos.distance_to(GS.poi(CityData.FIRST_HOME).stop) < 5.0, "and at a door of your own")
 	game._cam_pos = Vector3.INF
 	await _ticks(20)
 	await _snap("at_home")
 	await _tap(KEY_F)
 	await _frames(3)
-	_expect(game.homes.labels.has("phoco") and game.homes.labels.has("Go to bed, end the day") and not game.homes.labels.has("You and phone"), "home is for sleeping and moving")
+	_expect(game.homes.labels.has("phoco") and game.homes.labels.has("Sleep here, end the day") and game.homes.labels.has("Sleep"), "your own room is for sleeping")
 	await _snap("home_places")
 	await _tap(KEY_F)
 	# a gym trains you, and it takes time
@@ -2104,8 +2063,8 @@ func _people() -> void:
 	pl.place(av.at(av.length * 0.4, 3.0), av.dir)
 	game._cam_pos = Vector3.INF
 	var hour := GS.minute
-	var hats := ["cap", "mu_coi", "beanie", "non_la", "helmet", "fullface", "visor", "cat", "", "non_la", "cap"]
-	var tops := ["tee", "flag", "football", "denim", "poncho", "sun", "belt", "courier", "armour", "suit", "aodai"]
+	var hats := ["cap", "mu_coi", "beanie", "non_la", "helmet", "fullface", "visor", "cat", "", "non_la", "cap", "club"]
+	var tops := ["tee", "flag", "football", "denim", "poncho", "sun", "belt", "courier", "armour", "suit", "aodai", "vest"]
 	for i in tops.size():
 		GS.worn.hat = hats[i]
 		GS.worn.clothes = ""
@@ -2130,8 +2089,10 @@ func _people() -> void:
 	await _frames(4)
 	_expect(GS.worn.hat == "helmet", "and there you change what you wear")
 	await _snap("you")
-	await _mouse(game.planner.you.labels["more clothes"].get_center(), true, true)
-	await _frames(4)
+	for leaf in 4:
+		if not game.planner.you.labels.has("wear aodai"):
+			await _mouse(game.planner.you.labels["more clothes"].get_center(), true, true)
+			await _frames(4)
 	_expect(game.planner.you.labels.has("wear aodai"), "the arrow turns to the rest of your clothes")
 	await _mouse(game.planner.you.labels["wear aodai"].get_center(), true, true)
 	await _frames(4)
@@ -2152,13 +2113,13 @@ func _people() -> void:
 	pl.place(there.stop, g.edges[there.edge].dir * there.side)
 	game._cam_pos = Vector3.INF
 	await _ticks(20)
-	_expect("rent or buy" in game.hud.prompt, "a house to let: " + game.hud.prompt)
+	_expect("rent for the night" in game.hud.prompt and "or buy" in game.hud.prompt, "a house to let: " + game.hud.prompt)
 	await _snap("house_vuon")
 	await _tap(KEY_F)
 	await _snap("homes_door")
 	await _mouse(game.homes.labels["phoco"].get_center(), true, true)
 	await _frames(4)
-	_expect(game.homes.labels.has("Show me the way") and not game.homes.labels.keys().any(func(l): return l.begins_with("Rent  ") or l.begins_with("Buy  ")), "other places can be looked at, not taken")
+	_expect(game.homes.labels.has("Show me the way") and not game.homes.labels.keys().any(func(l): return l.begins_with("Buy  ")), "other places can be looked at, not taken")
 	await _snap("homes_other")
 	await _mouse(game.homes.labels["Show me the way"].get_center(), true, true)
 	await _frames(4)
@@ -2168,20 +2129,37 @@ func _people() -> void:
 	await _frames(4)
 	await _mouse(game.homes.labels["Buy  " + GS.cash(1700)].get_center(), true, true)
 	await _frames(4)
-	_expect(GS.home == "vuon" and GS.money == 300 and game.homes.labels.has("Go to bed, end the day"), "bought, and there is your bed")
+	_expect(GS.mine("vuon") and GS.money == 300 and game.homes.labels.has("Sleep here, end the day"), "bought, and there is your bed")
 	await _snap("homes_bought")
-	await _mouse(game.homes.labels["Go to bed, end the day"].get_center(), true, true)
+	await _mouse(game.homes.labels["Sleep"].get_center(), true, true)
 	await _frames(4)
 	_expect(game.state == game.SUMMARY and not GS.day_log.passed_out and not GS.groggy and GS.day_log.rent == 0, "asleep in your own bed, no rent")
 	game._menu("evening")
 	await _ticks(20)
-	_expect(GS.home == "vuon" and pl.pos.distance_to(there.stop) < 5.0 and GS.energy > 0.99, "and that is where the next day starts, rested")
-	pl.place(av.at(av.length * 0.5, 4.0), av.dir)
-	GS.energy = 0.3
-	game._home_wait = 0.0
+	_expect(GS.bed == "vuon" and pl.pos.distance_to(there.stop) < 5.0 and GS.energy > 0.99, "and that is where the next day starts, rested")
+	# one night in a rented place
+	var let: Dictionary = GS.poi("phoco")
+	GS.money = 200
+	pl.place(let.stop, g.edges[let.edge].dir * let.side)
+	game._cam_pos = Vector3.INF
 	await _ticks(20)
-	_expect(GS.should_head_home() and GS.home_dist > 600.0, "far from bed: %.0f m, needs %.2f" % [GS.home_dist, GS.home_need()])
-	await _snap("head_home")
+	await _tap(KEY_F)
+	await _frames(4)
+	await _snap("homes_rent")
+	await _mouse(game.homes.labels["Sleep"].get_center(), true, true)
+	await _frames(4)
+	_expect(game.state == game.SUMMARY and GS.day_log.rent == CityData.home("phoco").rent and GS.money == 200 - GS.day_log.rent and not GS.mine("phoco"), "renting a place for the night ends the day")
+	await _snap("summary_rent")
+	game._menu("evening")
+	await _ticks(20)
+	_expect(pl.pos.distance_to(let.stop) < 5.0, "and you wake up there")
+	pl.place(av.at(av.length * 0.5, 4.0), av.dir)
+	GS.energy = 0.2
+	GS.money = 0 # no rented bed for that: only your own count
+	game._bed_wait = 0.0
+	await _ticks(20)
+	_expect(GS.should_sleep() and GS.bed_dist > 400.0, "far from bed: %.0f m, needs %.2f" % [GS.bed_dist, GS.bed_need()])
+	await _snap("find_bed")
 	GS.minute = 1500.0
 	GS.energy = 0.05
 	await _frames(3)
@@ -2212,14 +2190,14 @@ func _people() -> void:
 	_expect(game.state == game.RIDE and GS.minute < 400.0, "riding on past dawn")
 	await _snap("dawn")
 	await _tap(KEY_ESCAPE)
-	await _mouse(game.menus.labels["Go home"].get_center(), true, true)
-	await _snap("go_home")
+	await _mouse(game.menus.labels["Sleep"].get_center(), true, true)
+	await _snap("sleep_page")
 	await _mouse(game.menus.labels["Show the way"].get_center(), true, true)
 	await _ticks(40)
-	_expect(game.state == game.RIDE and GS.route[0] == {"poi": GS.home} and game.path_points.size() > 1, "the way home is shown")
-	await _snap("way_home")
+	_expect(game.state == game.RIDE and GS.route[0] == {"poi": GS.near_bed} and game.path_points.size() > 1, "the way to a bed is shown")
+	await _snap("way_bed")
 	await _tap(KEY_ESCAPE)
-	await _mouse(game.menus.labels["Go home"].get_center(), true, true)
+	await _mouse(game.menus.labels["Sleep"].get_center(), true, true)
 	await _mouse(game.menus.labels["Sleep in the street"].get_center(), true, true)
 	await _frames(4)
 	_expect(game.state == game.SUMMARY, "or you give up on the spot")
@@ -2228,6 +2206,74 @@ func _people() -> void:
 
 func law_watch(_e: RoadGraph.Edge) -> void:
 	game.trouble._calm = 0.0
+
+## The morning paper: after the guide in a new career, at once on any other day; and its offers.
+func _papers() -> void:
+	var up: bool = game.upright
+	game.papers = true
+	if not up:
+		game._menu("new_yes")
+		game._greet = 1.0
+		await _frames(80)
+		_expect(game.menus.page == "guide", "how to play comes before the paper")
+		game.menus._close_guide()
+		await _frames(4)
+		_expect(game.menus.page == "news" and game.state == game.PAUSE, "then the paper")
+		await _tap(KEY_ESCAPE)
+		_expect(game.state == game.RIDE and not game.menus.visible, "Esc puts it away")
+	for d in [2, 4, 6, 9, 13, 15, 20, 26, 30]:
+		GS.day = d
+		GS.condition = 0.5
+		game.begin_day()
+		await _frames(4)
+		_expect(game.menus.visible and game.menus.page == "news" and game.state == game.PAUSE, "day %d begins with the paper" % d)
+		if up:
+			await _within(game.menus, "paper_%d" % d)
+		else:
+			await _snap("paper_%d" % d)
+		var was: float = GS.minute
+		await _frames(10)
+		_expect(GS.minute == was, "the clock waits")
+		for i in GS.news.offers.size():
+			var o: Dictionary = GS.news.offers[i]
+			await _mouse(game.menus.labels["Go %d" % i].get_center(), true, true)
+			await _frames(2)
+			_expect(GS.news.heading_for(o), "%s goes on the route" % o.title)
+		if d == 9:
+			await _snap("paper_going")
+		await _mouse(game.menus.labels["Close paper"].get_center(), true, true)
+		await _frames(4)
+		_expect(game.state == game.RIDE and not game.menus.visible, "and off you go")
+	for o in GS.news.offers: # visit what is on offer
+		game.player.place(o.at if o.what != "food" else GS.poi("mark").stop, game.player.forward())
+		await _frames(5)
+		if o.has("id"):
+			_expect(GS.here == o.id, "at %s" % o.where)
+			await _snap("offer_" + o.what)
+			if o.what != "fuel":
+				await _tap(KEY_F)
+				await _snap("offer_in_" + o.what)
+				await _tap(KEY_F)
+	game.open_planner()
+	await _frames(5)
+	await _snap("offers_map")
+	game.planner.close()
+	await _frames(3)
+	await _tap(KEY_ESCAPE)
+	await _frames(3)
+	if up:
+		await _within(game.menus, "pause_paper")
+	else:
+		await _snap("pause_paper")
+	await _mouse(game.menus.labels["Read today's paper"].get_center(), true, true)
+	await _frames(3)
+	_expect(game.menus.page == "news", "it can be read again")
+	await _tap(KEY_F)
+	_expect(game.menus.visible and game.menus.page == "" and game.state == game.PAUSE, "and folds back to the pause menu")
+	await _tap(KEY_ESCAPE)
+	await _frames(3)
+	game.papers = false
+	GS.condition = 1.0
 
 func _ui() -> void:
 	game.bot = null # hand the controls back to the keyboard
@@ -2301,11 +2347,12 @@ func _ui() -> void:
 	GS.saving = false
 	GS.slots = own_slots
 	GS.use_slot(0)
+	await _papers()
 	# a new game starts at once, in the free first room
 	game._menu("new_yes")
 	await _frames(5)
 	var pl: PlayerBike = game.player
-	_expect(game.state == game.RIDE and GS.home == CityData.FIRST_HOME and GS.rent() == 0 and GS.money == 80 and pl.pos.distance_to(GS.poi(GS.home).stop) < 5.0, "a new game starts at the door of the free room")
+	_expect(game.state == game.RIDE and GS.bed == CityData.FIRST_HOME and GS.mine(GS.bed) and GS.money == 80 and pl.pos.distance_to(GS.poi(GS.bed).stop) < 5.0, "a new game starts at the door of the free room")
 	for p in game.city.pois:
 		if p.kind != "office":
 			_expect(game._signs.any(func(m): return m.is_visible_in_tree() and m.global_position.y > 8.0 and Vector2(m.global_position.x, m.global_position.z).distance_to(p.stop) < 0.1), "a sign floats over %s" % p.name)
@@ -2707,6 +2754,31 @@ func _ui() -> void:
 		await _ticks(1)
 	_expect(pl.pushing and pl._walker.visible and not pl._rider.visible and absf(pl.vel.length() - 3.2) < 0.3, "then the rider walks it at the old speed (%.1f m/s)" % pl.vel.length())
 	await _snap("pushing")
+	cash = GS.money
+	law._calm = 0.0
+	var onlooker: Trouble.Hunter = law._officer(pl.pos + road.dir * 9.0, -road.dir)
+	law.offence("red")
+	_expect(law.hunted() == null, "an officer looks on and lets you push")
+	law._begin(onlooker, "red")
+	await _ticks(90)
+	_expect(law.hunted() == null and law.stopped == 0.0 and GS.money == cash, "and one already after you gives up")
+	GS.fuel = 0.08
+	var fit_as: float = GS.energy
+	GS.energy = 0.08
+	law._calm = 0.0
+	await _ticks(3)
+	onlooker.pos = pl.pos + road.dir * 9.0
+	onlooker.state = Trouble.POST
+	law.offence("red")
+	_expect(law.hunted() != null, "riding again, it counts again")
+	law.clear()
+	for i in 5: # the icons go on and off
+		await _frames(9)
+		await _snap("low_%d" % i)
+	GS.fuel = 0.0
+	GS.energy = fit_as
+	Input.action_press("throttle")
+	await _ticks(60)
 	pl.place(road.at(road.length * 0.3, 4.0), -road.dir.rotated(0.9))
 	for i in 25:
 		game.traffic.agents.clear()
@@ -3028,7 +3100,146 @@ func _on_foot() -> void:
 func _iso_off() -> float:
 	return absf(Vector2(-sin(game._iso_yaw), -cos(game._iso_yaw)).angle_to(game.player.forward()))
 
-## Every kind of car, parked on an avenue, from in front, behind and at night: --cars
+## Both ends of every river bridge, from above: --ends
+func _ends() -> void:
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	var eye := Camera3D.new()
+	eye.fov = 50.0
+	game.world.add_child(eye)
+	for at in opt("spots", "").split(";", false): # or any places you name: --ends "--spots=165,-17;26,-278"
+		var p := Vector2(float(at.get_slice(",", 0)), float(at.get_slice(",", 1)))
+		await _pose(p, Vector2.UP, 0.0)
+		game.hud.visible = false
+		game.traffic.agents.clear()
+		eye.position = Vector3(p.x, Terrain.h(p) + 24.0, p.y + 17.0)
+		eye.look_at(Vector3(p.x, Terrain.h(p), p.y))
+		eye.make_current()
+		await _frames(4)
+		await _snap("spot")
+	if opt("spots", "") != "":
+		get_tree().quit()
+		return
+	for e in GS.graph.decks.filter(func(d): return d.bridge):
+		for far in [false, true]:
+			var foot: Vector2 = e.pb if far else e.pa
+			var d: Vector2 = -e.dir if far else e.dir
+			await _pose(foot - d * 6.0, d, 0.0)
+			game.hud.visible = false
+			game.traffic.agents.clear()
+			var up := Terrain.h(foot)
+			eye.position = Vector3(foot.x - d.x * 24.0, up + 20.0, foot.y - d.y * 24.0)
+			eye.look_at(Vector3(foot.x, up, foot.y))
+			eye.make_current()
+			await _frames(4)
+			await _snap("end_%s_%d" % [e.name.validate_node_name().replace(" ", "_"), int(far)])
+	get_tree().quit()
+
+## Parks, squares and temples from above their front, and the avenues with tall trees: --greens [--only=park]
+func _greens() -> void:
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	var eye := Camera3D.new()
+	eye.fov = 55.0
+	game.world.add_child(eye)
+	var only := opt("only", "")
+	for b in CityData.BUILDINGS:
+		if not b.kind in ["park", "flower_garden", "square", "chua", "temple_of_literature", "quan_thanh", "two_sisters", "tran_quoc", "tay_ho_temple", "one_pillar"] or only != "" and b.kind != only:
+			continue
+		var q := Landmarks.plot(b)
+		var d := Vector2.DOWN.rotated(deg_to_rad(b.get("turn", 0.0)))
+		var at := Vector2(b.at[0], b.at[1])
+		await _pose(at + d * (q[2].y + 4.0), -d, 0.0)
+		game.hud.visible = false
+		game.traffic.agents.clear()
+		var far: float = maxf(q[2].x * 0.8, q[2].y) * 1.5 * float(opt("near", "1")) + 8.0
+		var p := at + d * far + d.orthogonal() * far * 0.35
+		eye.position = Vector3(p.x, Terrain.h(at) + far * 0.8, p.y)
+		eye.look_at(Vector3(at.x, Terrain.h(at), at.y))
+		eye.make_current()
+		await _frames(4)
+		await _snap("green_" + b.kind)
+	eye.clear_current()
+	for n in ["Phan Đình Phùng", "Hoàng Diệu", "Trần Hưng Đạo", "Kim Mã"] if only in ["", "road"] else []:
+		var e: RoadGraph.Edge = null
+		for x in GS.graph.streets:
+			if x.name == n and (e == null or x.length > e.length):
+				e = x
+		await _pose(e.at(e.length * 0.25, e.half * 0.5), e.dir, 0.0)
+		eye.position = Vector3(e.at(e.length * 0.2).x, 3.2, e.at(e.length * 0.2).y)
+		eye.look_at(Vector3(e.at(e.length * 0.8).x, 4.0, e.at(e.length * 0.8).y))
+		eye.make_current()
+		await _frames(4)
+		await _snap("green_road")
+	get_tree().quit()
+
+## Corner houses, seen from across the corner: --corners
+func _corners() -> void:
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	var eye := Camera3D.new()
+	eye.fov = 60.0
+	game.world.add_child(eye)
+	var seen := {}
+	for i in GS.city.corners:
+		var h: Array = GS.city._houses[i]
+		var sides: Array = GS.city.corners[i]
+		var kind := ("style%d_" % h[6] if h.size() > 6 else "inner_") + "".join(sides)
+		if h.size() > 6 and h[9] or seen.get(kind, 0) > 0 or seen.size() > 15:
+			continue
+		var d: Vector2 = Backs.way(h, sides[0] if sides[0] % 2 else 1)
+		var p: Vector2 = h[0] + h[1] * (h[3] + 9.0) + d * (h[2] + 6.0)
+		if GS.city.solid.ray(p, h[0] + h[1] * (h[3] + 0.3) + d * (h[2] + 0.3), 1.8) < 0.99:
+			continue
+		seen[kind] = 1
+		await _pose(h[0] + h[1] * (h[3] + 2.5), h[1], 0.0)
+		game.hud.visible = false
+		game.traffic.agents.clear()
+		eye.position = Vector3(p.x, h[5] + 6.5, p.y)
+		eye.look_at(Vector3(h[0].x, h[5] + 5.0, h[0].y))
+		eye.make_current()
+		await _frames(4)
+		await _snap("corner_" + kind)
+		if seen.size() % 5 == 1:
+			GS.minute = 1230.0
+			await _frames(8)
+			await _snap("corner_night_" + kind)
+			GS.minute = 600.0
+	get_tree().quit()
+
+## Houses with a second front, seen from behind: --backs
+func _backs() -> void:
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	var eye := Camera3D.new()
+	eye.fov = 60.0
+	game.world.add_child(eye)
+	var seen := {}
+	for i in GS.city.two_fronts:
+		var h: Array = GS.city._houses[i]
+		var kind: String = GS.city.two_fronts[i] + ("_village" if GS.city.villas.has(i) else "_plain" if h.size() < 8 else "")
+		if hash(i) % 7 or seen.get(kind, 0) > (3 if kind in ["lake", "road", "open"] else 1):
+			continue
+		seen[kind] = seen.get(kind, 0) + 1
+		var foot: Vector2 = h[0] - h[1] * h[3]
+		var far := 9.0 if GS.city.solid.ray(foot - h[1] * 0.1, foot - h[1] * 12.0, 1.8) > 0.8 else 4.5
+		var p: Vector2 = foot - h[1] * far + h[1].orthogonal() * far * 0.5
+		await _pose(foot - h[1] * 2.0, h[1], 0.0)
+		game.hud.visible = false
+		game.traffic.agents.clear()
+		eye.position = Vector3(p.x, h[5] + 4.5, p.y)
+		eye.look_at(Vector3(foot.x, h[5] + 4.5, foot.y))
+		eye.make_current()
+		await _frames(4)
+		await _snap("back_" + kind)
+		if seen[kind] == 1:
+			GS.minute = 1230.0
+			await _frames(8)
+			await _snap("back_night_" + kind)
+			GS.minute = 600.0
+	get_tree().quit()
+
+## Every kind of bike and car, parked on an avenue, from in front, behind and at night: --cars
 func _cars() -> void:
 	game.bot = null
 	GS.weather.force("sunny", 0.0)
@@ -3067,6 +3278,25 @@ func _cars() -> void:
 		game.hud.visible = false
 		game.traffic.draw_all()
 		await _snap("cars_" + shot)
+	all = Traffic.BODIES[Traffic.BIKE] + Traffic.BODIES[Traffic.BIKE_LOAD]
+	eye.fov = 34.0
+	for shot in ["front", "back", "night"]:
+		GS.minute = 1290.0 if shot == "night" else 600.0
+		for f in 60:
+			game.traffic.agents.clear()
+			for i in all.size():
+				var a: Traffic.Agent = game.traffic.make(Traffic.BIKE if i < 9 else Traffic.BIKE_LOAD)
+				a.look = all[i][0]
+				a.paint = Color(a.paint if all[i].size() < 3 else Color(all[i][2][0]), 0.5)
+				a.edge = GS.graph.edges[at.edge]
+				a.pos = mid + side * ((i % 5) * 1.7 - 3.4) - d * ((i / 5) * 3.0 - 4.0)
+				a.dir = d.rotated(0.6) if shot != "back" else -d.rotated(-0.6)
+				a.visiting = true
+				game.traffic.agents.append(a)
+			game.traffic.draw_all()
+			await RenderingServer.frame_post_draw
+		game.traffic.draw_all()
+		await _snap("bikes_" + shot)
 	get_tree().quit()
 
 ## Takes the pictures for the how-to-play pages anew and saves them in assets/guide: --pages
@@ -3080,8 +3310,12 @@ func _pages() -> void:
 	game._apply_view()
 	DirAccess.make_dir_recursive_absolute("res://assets/guide")
 	await _ticks(60)
+	await _rider_pages()
+	if args.has("--riders"):
+		get_tree().quit()
+		return
 	var street := Rect2i(400, 20, 880, 587)
-	for q in [["pick_up", "badinh"], ["fuel", "f3"], ["garage", "g2"], ["sleep", GS.home], ["train", "gym_langha"], ["shop", "sh_caugiay"], ["bank", "bk_hoankiem"], ["office", "of_haiba"]]:
+	for q in [["pick_up", "badinh"], ["fuel", "f3"], ["garage", "g2"], ["sleep", CityData.FIRST_HOME], ["train", "gym_langha"], ["shop", "sh_caugiay"], ["bank", "bk_hoankiem"], ["office", "of_haiba"]]:
 		var at: Dictionary = GS.poi(q[1])
 		await _pose(at.stop, GS.graph.edges[at.edge].dir * at.side, 4.0)
 		await _page(q[0], street)
@@ -3116,6 +3350,51 @@ func _pages() -> void:
 	await _frames(5)
 	await _page("team", Rect2i(22, 146, 288, 192))
 	get_tree().quit()
+
+## Someone waving at the kerb, on the seat behind you, and where they get off.
+func _rider_pages() -> void:
+	var eye := Camera3D.new()
+	eye.fov = 50.0
+	game.world.add_child(eye)
+	var part := Rect2i(200, 60, 880, 587)
+	var near: Vector2 = GS.poi("sh_caugiay").stop
+	var g: RoadGraph = GS.graph
+	var some: Array = GS.city.addresses.filter(func(a): return g.edges[a.edge].type > 1 and not g.edges[a.edge].shut and a.s > 40.0 and a.s < g.edges[a.edge].length - 40.0)
+	some.sort_custom(func(a, b): return a.stop.distance_squared_to(near) < b.stop.distance_squared_to(near))
+	var from: Dictionary = some[0]
+	var to: Dictionary = some.filter(func(a): return a.stop.distance_to(near) > 380.0)[0]
+	var fares: Fares = game.fares
+	var d: Vector2 = g.edges[from.edge].dir * from.side
+	var side := Vector2(-d.y, d.x)
+	await _pose(from.stop, d, 5.0)
+	fares.clear() # after the clock and the rider have jumped, or they would be gone
+	var w: Fares.Waiting = fares.add(from, to, "careful")
+	await _ticks(10)
+	var p: Vector3 = game.player.position
+	eye.position = p - Vector3(d.x, 0, d.y) * 4.5 - Vector3(side.x, 0, side.y) * 2.6 + Vector3.UP * 2.6
+	eye.look_at(w.node.position + Vector3.UP * 1.3)
+	eye.make_current()
+	await _page("hail", part)
+	fares.board(w)
+	fares.clear()
+	d = g.edges[to.edge].dir * to.side
+	side = Vector2(-d.y, d.x)
+	await _pose(to.stop - side * 2.0, d, 60.0)
+	_key(KEY_W, true)
+	await _ticks(70)
+	p = game.player.position
+	eye.position = p + Vector3(d.x, 0, d.y) * 1.7 - Vector3(side.x, 0, side.y) * 3.2 + Vector3.UP * 1.7
+	eye.look_at(p + Vector3.UP * 1.0)
+	await _page("seat", part)
+	_key(KEY_W, false)
+	await _pose(to.stop, d, 6.0)
+	p = game.player.position
+	eye.position = p - Vector3(d.x, 0, d.y) * 4.0 - Vector3(side.x, 0, side.y) * 1.6 + Vector3.UP * 2.6
+	eye.look_at(p + Vector3(d.x, 0, d.y) * 3.0 + Vector3.UP * 1.0)
+	await _page("drop", part)
+	GS.drop_passenger(GS.passenger(), "")
+	game.cam.make_current()
+	eye.queue_free()
 
 ## A worn-out bike blowing smoke and veering off its lane.
 func _smoking() -> void:

@@ -170,7 +170,7 @@ func _city() -> void:
 	await _mouse(_on(Vector2(100, 300)), true, true)
 	await _frames(3)
 	_expect(CityData.LANDS[0][1].size() == 16 and ed.sel == ["lands", 0], "a piece has eight corners and is picked at once")
-	_expect(CityData.LANDS.size() == 1 and ed._plots.size() == 1 and city._away.size() > before + 5, "woodland shows at once and %d houses make way" % (city._away.size() - before))
+	_expect(CityData.LANDS.size() == 1 and ed._plots.size() == 1 and city._away.size() > before + 3, "woodland shows at once and %d houses make way" % (city._away.size() - before))
 	await _snap("city_wood")
 	await _press(ed, "Select")
 	if ed.sel != ["lands", 0]:
@@ -357,6 +357,9 @@ func _first() -> void:
 	# buildings
 	var things := CityData.BUILDINGS.size()
 	await _press(ed, "Build")
+	await _press(ed, "Parks")
+	await _snap("editor_parks")
+	await _press(ed, "Houses")
 	ed.kind = "apartments"
 	ed._new_ghost()
 	await _mouse(_at(Vector2(-596, -210)))

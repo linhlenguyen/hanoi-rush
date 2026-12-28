@@ -358,7 +358,9 @@ func _parapet() -> Array:
 	var e := graph.edges[deck]
 	var lat := (pos - e.pa).dot(e.right)
 	var most := e.half - maxf(RADIUS, wide)
-	if absf(lat) <= most:
+	var s := (pos - e.pa).dot(e.dir)
+	var side := int(lat > 0.0)
+	if absf(lat) <= most or s < e.gaps[side] or e.length - s < e.gaps[2 + side]:
 		return [pos, Vector2.ZERO]
 	return [pos - e.right * (lat - signf(lat) * most), -e.right * signf(lat)]
 

@@ -30,19 +30,19 @@ const SIGHTS := {"turtle_tower": "Hồ Gươm", "cathedral": "Nhà Thờ Lớn",
 	"history_museum": "Bảo Tàng Lịch Sử", "thong_nhat": "Công Viên Thống Nhất", "tay_ho_temple": "Phủ Tây Hồ", "two_sisters": "Đền Hai Bà Trưng"}
 const NAMES := ["Lan", "Hương", "Minh", "Tùng", "Bà Tâm", "Ông Lộc", "Quỳnh", "Đức", "Ngọc", "Hải", "Cô Thu", "Chú Bình", "Mai", "Khánh", "Yến", "Phúc"]
 const LINES := {
-	"board": ["Đi thôi!", "Đợi mãi!", "Đi nhé!"],
-	"fast": ["Đi chậm thôi!", "Sợ quá, từ từ thôi!", "Ối, nhanh thế!"],
-	"bend": ["Ôm cua gắt quá!", "Ối, nghiêng thế!", "Từ từ, ngã bây giờ!"],
-	"brake": ["Phanh từ từ thôi!", "Ui, giật cả mình!"],
-	"bump": ["Ui da!", "Cẩn thận chứ!", "Trời ơi!"],
-	"slow": ["Nhanh lên chút đi!", "Đi thế này bao giờ tới?"],
-	"wait": ["Muộn mất rồi!", "Có đường tắt không?"],
-	"happy": ["Đi êm quá!", "Hà Nội đẹp thật!", "Lái giỏi đấy!"],
-	"thrill": ["Đã quá!", "Nhanh nữa đi!", "Phê thật!"],
+	"board": ["Đi thôi!", "Đợi mãi!", "Đi nhé!", "Chào nhé!", "May quá, có xe rồi!", "Ngồi chắc rồi, đi thôi!"],
+	"fast": ["Đi chậm thôi!", "Sợ quá, từ từ thôi!", "Ối, nhanh thế!", "Không vội đâu mà!", "Tim mình rớt lại đằng sau rồi!"],
+	"bend": ["Ôm cua gắt quá!", "Ối, nghiêng thế!", "Từ từ, ngã bây giờ!", "Ôi, suýt văng ra ngoài!", "Cua nhẹ thôi!"],
+	"brake": ["Phanh từ từ thôi!", "Ui, giật cả mình!", "Ối, đập cả mũ vào nhau!", "Phanh gì mà gấp thế!"],
+	"bump": ["Ui da!", "Cẩn thận chứ!", "Trời ơi!", "Ối giời ơi!", "Đau quá!"],
+	"slow": ["Nhanh lên chút đi!", "Đi thế này bao giờ tới?", "Xe đạp vừa vượt mình kìa!", "Buồn ngủ quá, nhanh lên!"],
+	"wait": ["Muộn mất rồi!", "Có đường tắt không?", "Họ đang đợi mình đấy!", "Lâu thế nhỉ?"],
+	"happy": ["Đi êm quá!", "Hà Nội đẹp thật!", "Lái giỏi đấy!", "Êm như ngồi ghế nhà!", "Thích quá đi!"],
+	"thrill": ["Đã quá!", "Nhanh nữa đi!", "Phê thật!", "Tuyệt vời!", "Bay luôn rồi!"],
 	"quit": ["Cho tôi xuống! Sợ lắm rồi!"],
-	"bye": ["Cảm ơn nhé!", "Đi cẩn thận nhé!"],
+	"bye": ["Cảm ơn nhé!", "Đi cẩn thận nhé!", "Chúc một ngày vui!", "Năm sao nhé!"],
 	"photo": ["Một, hai, ba... cười!", "Chụp cho mình một tấm!", "Đẹp quá đi mất!", "Đăng ngay lên mạng mới được!"],
-	"grumble": ["Lần sau không đi nữa!", "Đau hết cả người!"],
+	"grumble": ["Lần sau không đi nữa!", "Đau hết cả người!", "Lần sau mình đi bộ!"],
 }
 const TALK_GAP := [9.0, 19.0]      ## seconds of silence between remarks
 const QUITS := 0.2                 ## comfort at which they get off
@@ -68,7 +68,6 @@ var game: Node
 var graph: RoadGraph
 var player: PlayerBike
 var people: Array[Waiting] = []
-var asked := false                 ## you opened the request yourself, on the phone's map
 var request: Waiting = null       ## who is ringing
 var ringing := 0.0                ## seconds left to answer
 var booked: Waiting = null        ## who you are on your way to
@@ -170,7 +169,7 @@ func step(dt: float) -> void:
 				people.remove_at(i)
 		if people.size() < WANTED:
 			_appear()
-	var full := not GS.passenger().is_empty()
+	var full := not GS.cargo.is_empty()
 	for w in people:
 		w.node.visible = not full
 	_phone_calls(dt)
@@ -183,7 +182,7 @@ func _phone_calls(dt: float) -> void:
 	var idle: bool = game.mates.need() == "" and GS.cargo.is_empty() and booked == null and game.trouble.hunted() == null and not game.busy()
 	if request != null:
 		ringing -= dt
-		if ringing <= 0.0 or not request in people or not idle and not asked or GS.passenger().size() > 0 or game.trouble.hunted() != null:
+		if ringing <= 0.0 or not request in people or not idle or game.trouble.hunted() != null:
 			decline()
 		return
 	if not idle or not GS.alerts:
@@ -200,25 +199,24 @@ func _phone_calls(dt: float) -> void:
 		_next_call = 4.0
 		return
 	request = best
-	asked = false
 	ringing = CALL_TIME
 	Sfx.play("ring")
 
-## Their details on the phone, because you tapped their face on its map.
+## You tapped their face on a map: the job is yours at once. Tapped again they are the next stop, so a double tap does no harm.
 func ask(w: Waiting) -> void:
-	if GS.passenger().size() > 0:
-		GS.toast.emit("You already have a passenger", GS.BAD)
-		return
-	request = w
-	asked = true
-	ringing = CALL_TIME
-	Sfx.play("click")
+	if is_booked(w):
+		GS.move_stop(GS.route.find(_stop_of(w)), 0)
+		Sfx.play("click")
+	elif GS.cargo.is_empty():
+		book(w)
+	else:
+		Sfx.play("deny")
 
 ## Job alerts on or off, with the bell on the phone. Whoever is ringing just now stops, but is not turned down.
 func set_alerts(on: bool) -> void:
 	GS.alerts = on
 	_next_call = 4.0
-	if not on and request != null and not asked:
+	if not on and request != null:
 		request = null
 
 func _stop_of(w: Waiting) -> Dictionary:
@@ -385,10 +383,10 @@ func add(from: Dictionary, to: Dictionary, temper: String, trip := "", legs := [
 	people.append(w)
 	return w
 
-## Those who can be picked up: nobody else asks while someone is on your seat.
+## Those who can be picked up: nobody asks while there is someone on your seat, or a parcel in the box.
 func on_offer() -> Array[Waiting]:
 	var none: Array[Waiting] = []
-	return people if GS.passenger().is_empty() else none
+	return people if GS.cargo.is_empty() else none
 
 func near() -> Waiting:
 	for w in on_offer():
@@ -400,7 +398,7 @@ func offer(w: Waiting) -> String:
 	return "[F] Take %s (%s) to %s  %.1f km, %s" % [w.name, TEMPERS[w.temper].tag, dest(w), w.metres / 1000.0, GS.cash(w.fee)]
 
 func board(w: Waiting) -> bool:
-	if GS.passenger() != {}:
+	if not GS.cargo.is_empty():
 		return false
 	if w == booked:
 		_unbook()
@@ -463,8 +461,6 @@ func _about(p: Dictionary, v: float) -> Array:
 		out.append("alley")
 	elif _still > 2.5:
 		out.append("jam")
-	if GS.used() > 0:
-		out.append("load")
 	for q in [["tet", "tet"], ["rush", "tet"], ["football", "football"], ["midautumn", "lantern"]]:
 		if q[0] in GS.events:
 			out.append(q[1])

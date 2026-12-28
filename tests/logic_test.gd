@@ -32,12 +32,19 @@ func _ready() -> void:
 			ok(Array(g.node_edges[n]).all(func(ei): return g.stop_back(n, g.edges[ei]) == g.free_of(n, g.edges[ei])), "no zebra at a small junction")
 	print("junctions with lights %d, with zebra crossings %d; %d lines from passengers" % [g.signals.size(), zebras, Chatter.count()])
 	ok(zebras > 3 and zebras < g.signals.size() * 0.6, "zebra crossings only at the big ones")
-	ok(Chatter.count() > 100, "passengers have plenty to say")
+	ok(Chatter.count() > 280, "passengers have plenty to say")
+	var once := {}
+	for l in Chatter.TALK.values():
+		for line in l:
+			ok(not once.has(line) and line.length() <= 56, "said once, and short: " + line)
+			once[line] = true
 	for t in Fares.TEMPERS.values():
 		ok(Chatter.TALK.has(t.tag), "lines for " + t.tag)
 	print("nodes %d edges %d signals %d addresses %d solids %d" % [g.nodes.size(), g.edges.size(), g.signals.size(), city.addresses.size(), city.solid.c.size()])
 	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size() + Company.OFFICES.size() + Gear.SHOPS.size() + Gear.GYMS.size() + Bank.BRANCHES.size(), "all lots placed: %d" % city.pois.size())
 	_junctions(city.graph)
+	_bridge_ends(g, city)
+	_posts(g, city)
 	var flats := CityData.BUILDINGS.filter(func(b): return b.kind == "tap_the")
 	ok(flats.size() == TapThe.ESTATES.size() and city.left_out.buildings.is_empty(), "%d housing blocks stand" % flats.size())
 	for b in flats:
@@ -112,7 +119,8 @@ func _ready() -> void:
 	var in_alley := 0
 	for s in city.stall_spots:
 		var size: Array = CityBuilder.STALLS[s[2]]
-		if g.edges[s[3]].type == CityData.ALLEY: # these stand in the alley, but must leave a lane and stay out of other roads
+		var by := g.edges[s[3]]
+		if by.type == CityData.ALLEY and Geometry2D.get_closest_point_to_segment(s[0], by.pa, by.pb).distance_to(s[0]) < 6.0: # these stand in the alley, but must leave a lane and stay out of other roads
 			in_alley += 1
 			var own := g.edges[s[3]]
 			var bad: bool = absf((s[0] - own.pa).dot(own.right)) - size[1] < Traffic.ALLEY_LANE
@@ -174,9 +182,9 @@ func _ready() -> void:
 			looks[a.look] = looks.get(a.look, 0) + 1
 	for kind in Traffic.BODIES:
 		for q in Traffic.BODIES[kind]:
-			ok(looks.get(q[0], 0) > 5, "%s is among the cars (%d)" % [q[0], looks.get(q[0], 0)])
+			ok(looks.get(q[0], 0) > 5, "%s is in the traffic (%d)" % [q[0], looks.get(q[0], 0)])
 			var box := Models.get_mesh(q[0]).get_aabb()
-			ok(maxf(-box.position.z, box.end.z) <= Traffic.HALF_LEN[kind] + 0.1 and box.end.x <= Traffic.HALF_WID[kind] + 0.05 and box.position.y > -0.05, "%s fits the room a car has" % q[0])
+			ok(maxf(-box.position.z, box.end.z) <= Traffic.HALF_LEN[kind] + 0.1 and box.end.x <= Traffic.HALF_WID[kind] + 0.05 and box.position.y > -0.05, "%s fits the room its kind has" % q[0])
 	print("traffic mix ", seen, " standing %.2f" % still)
 	tr.queue_free()
 	_railway(g, city)
@@ -190,6 +198,73 @@ func _ready() -> void:
 			many += 1
 	ok(tall / many > 4.5, "alley houses average %.1f floors" % (tall / many))
 	print("alley houses: %d, %.1f floors on average" % [many, tall / many])
+	# parks, squares and temples, and the avenues with tall trees
+	var greens := CityData.BUILDINGS.filter(func(b): return b.has("label"))
+	ok(greens.size() == CityData.GREENS.size(), "%d parks, squares and temples" % greens.size())
+	for b in greens:
+		var q := Landmarks.plot(b)
+		ok(not CityData.BUILDINGS.any(func(o):
+			var p := Landmarks.plot(o)
+			var one := CollisionGrid.new()
+			one.add(p[0], p[1], p[2])
+			return o != b and one.overlaps(q[0], q[1], q[2])), "%s has its ground to itself" % b.label)
+		var level := Terrain.h(q[0])
+		for x: float in [-1.0, 0.0, 1.0]:
+			for y: float in [-1.0, 0.0, 1.0]:
+				var p: Vector2 = q[0] + q[1] * q[2].x * x + q[1].orthogonal() * q[2].y * y
+				ok(absf(Terrain.h(p) - level) < 0.1, "%s lies flat" % b.label)
+				ok(g.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) > e.half), "%s is off the road" % b.label)
+		# you can ride in at the front
+		var front: Vector2 = Vector2.DOWN.rotated(deg_to_rad(b.turn))
+		ok(city.solid.ray(q[0] + front * (q[2].y + 1.0), q[0] + front * (q[2].y - 2.4), 0.0) >= 1.0, "%s is open at the front" % b.label)
+	print("tall street trees: ", city.tall_trees)
+	ok(city.tall_trees > 500, "the avenues are lined with tall trees")
+	for n in ["Phan Đình Phùng", "Hoàng Diệu", "Trần Hưng Đạo"]:
+		for side in [-1, 1]:
+			var many_t := 0
+			var road := 0.0
+			for e in g.streets:
+				if e.name == n:
+					road += e.length
+					for i in int(e.length):
+						many_t += int(city.solid.overlaps(e.at(i + 0.5, (e.half + 0.8) * side), e.dir, Vector2(0.1, 0.1)))
+			ok(many_t > road / 30.0, "%s has them on both sides" % n)
+	var bare_map := CityData.built_in() # a map from before there were any
+	bare_map.buildings = bare_map.buildings.filter(func(b): return not b.has("label"))
+	bare_map.buildings.append({"kind": "statue", "at": [-284, -269], "turn": 0, "scale": 1})
+	CityData._plant(bare_map)
+	ok(bare_map.buildings.filter(func(b): return b.has("label")).size() == CityData.GREENS.size() - 1, "a saved map gets them, but never on top of what somebody built")
+	# where a back looks out on something, the house has two fronts
+	var views := {}
+	var bare := 0
+	for i in city._houses.size():
+		var view: String = city.two_fronts.get(i, "")
+		views[view] = views.get(view, 0) + 1
+		var h: Array = city._houses[i]
+		if view != "":
+			var foot: Vector2 = h[0] - h[1] * (h[3] + 0.55)
+			for hit in city.solid.all_hits(foot, h[1].orthogonal(), Vector2(h[2] - 0.2, 0.45)): # a tree or a pole may stand there, as in any street
+				if city.solid.height[hit] > 2.5 and minf(city.solid.h[hit].x, city.solid.h[hit].y) > 0.6:
+					bare += 1
+					print("in the way of a second front: ", h[0], " ", city.solid.c[hit], " ", city.solid.h[hit], " ", city.solid.height[hit])
+	print("second fronts: ", views)
+	ok(views.get("lake", 0) > 10 and views.get("road", 0) > 10 and views.get("open", 0) > 10, "houses have a second front on water, roads and open ground")
+	var turns := {}
+	var askew := 0
+	for i in city.corners:
+		var sides: Array = city.corners[i]
+		turns[sides.size()] = turns.get(sides.size(), 0) + 1
+		for f in sides: # a street or water within reach of every one of them
+			var foot := Backs._mid(city._houses[i], f)
+			var far: float = Backs.REACH if f == 2 else Backs.NEAR
+			var way := Backs.way(city._houses[i], f)
+			askew += int(not range(0, int(far * 2.0) + 1).any(func(n):
+				var p: Vector2 = foot + way * n * 0.5
+				return g.streets.any(func(e): return absf((p - e.pa).dot(e.right)) < 30.0 and Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) < e.half + RoadGraph.WALK[e.type] + 0.5) or CityData.LAKES.any(func(l): return CityData.in_lake(l, p, 0.5))))
+	print("corner houses by extra fronts: ", turns)
+	ok(turns.get(1, 0) > 100 and turns.get(2, 0) > 5, "houses turn the corner in an L, and some in a U")
+	ok(askew == 0, "their extra fronts are on a street or a lake (%d are not)" % askew)
+	ok(bare == 0, "a second front has room for its balconies (%d have not)" % bare)
 	# a flyover hides whoever is underneath, and nobody else
 	var toward := Vector2(sin(PI / 4), cos(PI / 4))
 	var rise := tan(0.6155)
@@ -230,12 +305,16 @@ func _ready() -> void:
 	for kind in GS.MENU:
 		ok(CityBuilder.STALLS.has(kind) and city.stalls.get(kind, 0) > 0, "%s is sold somewhere" % kind)
 	var slow := [GS.top_speed(), GS.pace(), GS.balance()]
+	var tiring := GS.effort(1000.0)
 	GS.pay_meal("cafe")
 	GS.finish_meal("cafe")
 	GS.pay_meal("pho")
 	GS.finish_meal("pho")
 	ok(GS.money == 55 and GS.day_log.food == 45, "meals are paid for")
 	ok(GS.top_speed() > slow[0] * 1.09 and GS.pace() > slow[1] and GS.balance() > slow[2], "coffee is faster, phở steadier")
+	ok(is_equal_approx(GS.effort(1000.0), tiring * 0.75) and is_equal_approx(GS.effort(1000.0, false), tiring), "coffee tires you a quarter less")
+	GS.bed_dist = 1000.0
+	ok(GS.bed_need() > tiring and GS.energy == 1.0, "the way to bed does not count on it, and food itself gives no stamina")
 	ok(GS.pace(GS.perks.awake + 1.0) == slow[1], "the planner knows when coffee wears off")
 	ok(GS.no_sale("pho") != "" and GS.no_sale("tra_da") != "", "no second helping while still full or awake")
 	GS.finish_meal("banh_mi")
@@ -444,6 +523,7 @@ func _ready() -> void:
 	var parts := Menus.version().split(".")
 	ok(parts.size() == 3 and Array(parts).all(func(n): return n.is_valid_int()), "a version number: " + Menus.version())
 	_calendar()
+	_paper()
 	_bottles_and_wind()
 	for k in GS.MENU:
 		ok(Glyphs.ART.has(Glyphs.STALL.get(k, "")), "an icon for " + k)
@@ -651,50 +731,81 @@ func _junctions(g: RoadGraph) -> void:
 					worst = maxf(worst, (b.half + a.half * cos(t)) / sin(t) - g.node_trim[n])
 	ok(worst < 5.0, "roads part soon after a junction (%.1f m)" % worst)
 
-## Renting, buying, being put out, and passing out.
+## Street names and traffic lights stand beside every road, not on one.
+func _posts(g: RoadGraph, city: CityBuilder) -> void:
+	var on := []
+	for p in city.posts:
+		for e in g.streets:
+			if Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) < e.half + 0.1:
+				on.append([e.name, p])
+				break
+	ok(city.posts.size() > 400 and on.is_empty(), "%d signs and lights, on a road: %s" % [city.posts.size(), on])
+
+## No wall beside a river bridge stands on a road.
+func _bridge_ends(g: RoadGraph, city: CityBuilder) -> void:
+	for d in g.decks:
+		if not d.bridge:
+			continue
+		for foot: Vector2 in [d.pa, d.pb]:
+			var hits := 0
+			for e in g.streets:
+				if Geometry2D.get_closest_point_to_segment(foot, e.pa, e.pb).distance_to(foot) > 30.0:
+					continue
+				for i in ceili(e.length / 0.5):
+					var lat := 0.6 - e.half
+					while lat < e.half - 0.5:
+						var p := e.at(i * 0.5, lat)
+						if p.distance_to(foot) < 16.0 and city.solid.push_out(p, 0.3)[1] != Vector2.ZERO:
+							hits += 1
+						lat += 0.5
+			ok(hits == 0, "the road is clear at the foot of %s %s (%d)" % [d.name, foot, hits])
+	ok(Array(g.decks).any(func(d): return Array(d.gaps).any(func(v): return v > 0.0)), "the wall makes room on the inside of a bend")
+
+## Sleeping in your own places and in rented ones, buying, and passing out.
 func _homes() -> void:
 	GS.reset()
 	GS.money = 10000
 	GS.start_day()
-	ok(GS.rent() == 0 and GS.home == CityData.FIRST_HOME, "the first room is free")
+	var first := CityData.FIRST_HOME
+	ok(GS.mine(first) and GS.rent(first) == 0 and GS.bed == first, "the first room is yours")
 	for h in CityData.HOMES:
 		ok(not GS.poi(h.id).is_empty() and Vector2(h.at[0], h.at[1]).distance_to(GS.poi(h.id).stop) < 60.0, "%s stands in its own district" % h.name)
 	var far := GS.effort(1000.0)
-	GS.money = 0
-	ok(GS.rent_home("hotay") and GS.home == "hotay" and GS.money == 0, "no deposit to move in")
-	GS.rent_home(CityData.FIRST_HOME)
-	GS.money = 10000
-	ok(GS.rent_home("hotay") and GS.money == 10000 and GS.effort(1000.0) < far, "a better bed takes you further")
-	var before := GS.money
-	ok(GS.buy_home("vuon") and GS.home == "vuon" and GS.money == before - CityData.home("vuon").price and GS.rent() == 0, "bought: no more rent")
-	ok(not GS.buy_home("vuon"), "once is enough")
-	GS.rent_home("phoco")
-	GS.money = 5
-	GS.go_home()
+	GS.money = GS.rent("hotay") - 1
+	ok(not GS.sleep_at("hotay") and GS.running and GS.bed == first, "no bed without the money for it")
+	GS.money = GS.rent("hotay")
+	ok(GS.sleep_at("hotay") and not GS.running and GS.money == 0 and GS.day_log.rent == CityData.home("hotay").rent, "rent for the night, and the day is over")
 	GS.close_day()
-	ok(GS.home == "vuon" and GS.money == 0, "cannot pay: back to your own place")
-	GS.homes = {}
-	GS.home = "phoco"
+	ok(GS.money == 0 and GS.bed == "hotay" and not GS.mine("hotay"), "paid once, for one night")
 	GS.start_day()
-	GS.go_home()
+	ok(GS.effort(1000.0) < far, "a better bed takes you further")
+	GS.money = 10000
+	ok(GS.buy_home("vuon") and GS.running and GS.money == 10000 - CityData.home("vuon").price and GS.rent("vuon") == 0, "bought: no more rent, and the day goes on")
+	ok(not GS.buy_home("vuon") and not GS.can_buy(first), "once is enough")
+	var before := GS.money
+	ok(GS.sleep_at("vuon") and GS.money == before and GS.day_log.rent == 0, "your own bed is free")
 	GS.close_day()
-	ok(GS.home == CityData.FIRST_HOME, "or to the free first room")
-	GS.home = "lang"
-	GS.homes = {"lang": true}
-	GS.money = 0
-	GS._pay_rent()
-	ok(GS.home == "lang", "an empty purse never cost you a home of your own")
-	ok(not GS.can_buy(CityData.FIRST_HOME) and GS.rent_home("tro") and GS.rent_home(CityData.FIRST_HOME) and GS.money == 0, "without money you can still move back to the free room")
+	GS.start_day()
+	GS.near_own = "vuon"
+	GS.energy = -0.01
+	GS.advance(0.1)
+	ok(GS.groggy and GS.bed == "vuon", "pass out, and you wake up in the nearest place of your own")
+	GS.homes = {}
+	GS.start_day()
+	GS.energy = -0.01
+	GS.advance(0.1)
+	ok(GS.bed == first, "or in the free first room")
+	GS.groggy = false
 	GS.homes = {}
 	GS.money = 0
 	GS.start_day()
 	var p := GS.make_parcel("parcel", CityData.WAREHOUSES[0])
 	GS.cargo = [p]
-	GS.home_dist = 1000.0
-	GS.energy = GS.home_need() + 0.2
-	ok(not GS.should_head_home(), "still time to work")
-	GS.energy = GS.home_need()
-	ok(GS.should_head_home(), "time to turn for home")
+	GS.bed_dist = 1000.0
+	GS.energy = GS.bed_need() + 0.2
+	ok(not GS.should_sleep(), "still time to work")
+	GS.energy = GS.bed_need()
+	ok(GS.should_sleep(), "time to look for a bed")
 	GS.tire(9000.0)
 	GS.advance(0.1)
 	ok(not GS.running and GS.groggy and GS.day_log.passed_out, "out of stamina, you pass out, parcels or not")
@@ -703,10 +814,10 @@ func _homes() -> void:
 	GS.homes = {"lang": true}
 	GS.save_game()
 	GS.reset()
-	ok(GS.load_game() and GS.homes.has("lang") and GS.home == CityData.FIRST_HOME and GS.groggy, "all of it is saved")
+	ok(GS.load_game() and GS.mine("lang") and GS.bed == CityData.FIRST_HOME and GS.groggy, "all of it is saved")
 	GS.start_day()
 	ok(is_equal_approx(GS.energy, GS.GROGGY), "you start the next day short of stamina")
-	GS.go_home()
+	GS.end_day()
 	GS.close_day()
 	GS.start_day()
 	ok(GS.energy == 1.0, "and a night in bed puts it right")
@@ -738,7 +849,7 @@ func _company() -> void:
 	var purse := GS.money
 	GS.advance(400.0)
 	ok(c.today > 0 and GS.money == purse + c.today and c.riders().any(func(r): return not r.trip.is_empty()), "what they earn is yours at once: %d" % c.today)
-	GS.go_home()
+	GS.end_day()
 	GS.close_day()
 	ok(c.drops > 0 or c.last != 0, "the day is played to its end while you sleep")
 	ok(GS.day_log.company == c.last and GS.money == purse + c.last - GS.day_log.rent and c.today == 0, "less the bills: %d" % c.last)
@@ -797,12 +908,12 @@ func _company() -> void:
 		for i in plan[2]:
 			c.add_bike("song110", false)
 			c.hire(c._person("rider", "R%d" % i))
-		GS.go_home()
+		GS.end_day()
 		GS.close_day()
 		var sum := 0
 		for i in 10:
 			GS.start_day()
-			GS.go_home()
+			GS.end_day()
 			GS.close_day()
 			sum += c.last
 		print("company with %d riders at %s: %d a day, bills %d, commute %s" % [plan[2], plan[0], sum / 10, c.daily(), c.depots.keys().map(func(d): return roundi(c.commute(d)))])
@@ -1134,7 +1245,47 @@ func _lakes(g: RoadGraph, city: CityBuilder) -> void:
 			shut += 1
 	ok(shut == 0, "%d lakeside sellers cannot be reached" % shut)
 
-## Events, the late shift, special jobs, passengers and friends.
+## Events, the late shift, special jobs, passengers and the night.
+func _paper() -> void:
+	var g := GS.graph
+	var kinds := {}
+	var gathered := 0
+	GS.reset()
+	for d in range(1, 31):
+		GS.day = d
+		GS.start_day()
+		var n := GS.news
+		var first := str(n.offers) + str(n.gather)
+		n.roll(d, GS.events)
+		ok(first == str(n.offers) + str(n.gather), "day %d always has the same paper" % d)
+		ok(n.offers.size() in [2, 3] and Glyphs.ART.has(n.lead()[2]) and n.lead()[1] != "", "day %d: %s, %d offers" % [d, n.lead()[0], n.offers.size()])
+		for o in n.offers:
+			kinds[o.what] = true
+			ok(Glyphs.ART.has(o.icon) and (GS.city.stall_spots.any(func(s): return s[0] == o.at) if o.what == "food" else not GS.poi(o.id).is_empty()), "%s at %s is a real place" % [o.title, o.where])
+		if not n.gather.is_empty():
+			gathered += 1
+			var e := g.edges[g.locate(n.gather.at).edge]
+			ok(e.name == n.gather.street and g.congestion(e, n.gather.from + 5.0) > g.congestion(e, n.gather.from - 5.0) + 0.1, "%s fills %s" % [n.gather.title, e.name])
+	ok(kinds.size() == 5 and gathered > 3, "every kind of offer comes round %s, %d gatherings" % [kinds.keys(), gathered])
+	GS.reset()
+	GS.news.offers = [{"what": "repair", "id": "x1", "at": Vector2.ZERO, "cut": 1.0}, {"what": "gear", "id": "x2", "at": Vector2.ZERO, "cut": 0.3}, {"what": "food", "at": Vector2(5, 5), "cut": 0.5}, {"what": "gym", "id": "x3", "at": Vector2.ZERO, "cut": 0.25}]
+	GS.condition = 0.5
+	GS.money = 0
+	GS.here = "x2"
+	ok(GS.repair_price() == 55 and not GS.repair(), "no free repair at any other place")
+	GS.here = "x1"
+	ok(GS.repair_price() == 0 and GS.repair() and GS.condition == 1.0 and GS.money == 0 and not GS.repair(), "a free repair, once")
+	GS.money = 1000
+	var full: int = Gear.ITEMS.helmet.price
+	ok(GS.gear_price("helmet") == full, "full price elsewhere")
+	GS.here = "x2"
+	ok(GS.gear_price("helmet") < full and GS.buy_gear("helmet") and GS.money == 1000 - ceili(full * 0.7 - 0.001), "30% off is what you pay")
+	var lesson := GS.upgrade_cost("hands")
+	GS.here = "x3"
+	ok(GS.upgrade_cost("hands") == ceili(lesson * 0.75 - 0.001), "cheaper training")
+	ok(GS.price_of("pho") == 30 and GS.price_of("pho", Vector2(5, 5)) == 15 and GS.price_of("pho", Vector2(9, 9)) == 30, "half price at that one stall")
+	GS.here = ""
+
 func _calendar() -> void:
 	var g := GS.graph
 	for e in Calendar.EVENTS:
@@ -1186,6 +1337,8 @@ func _calendar() -> void:
 	GS.take_passenger("Lan", "careful", 0, a, 30, 5.0, 1.9)
 	var fare: Dictionary = GS.passenger()
 	ok(GS.used() == 0 and GS.route.size() == 1 and not GS.can_load(fare), "a passenger takes the seat, not the box")
+	ok(GS.has_rider() and GS.offers.values().all(func(l): return l.all(func(p): return not GS.can_load(p))), "no parcels with a passenger")
+	ok(is_equal_approx(GS.drain(0.5, 0.2), 0.3) and is_equal_approx(GS.drain(0.1, 0.1), 0.04) and is_equal_approx(GS.drain(0.2, 0.2), 0.04) and GS.drain(1.0, 3.0) == 0.0, "the last bar lasts longer")
 	fare.fun = 1.0
 	var money := GS.money
 	GS.deliver(fare)
@@ -1196,12 +1349,10 @@ func _calendar() -> void:
 	GS.deliver(GS.passenger())
 	ok(good > 40 and GS.money - money < good, "a happy passenger tips (%d, shaken %d)" % [good, GS.money - money])
 	# no closing time: the day lasts as long as your stamina
-	GS.befriend("Tuấn")
 	var ended := [0]
 	var bell := func(): ended[0] += 1
 	GS.shift_over.connect(bell)
 	GS.reset()
-	GS.friends["Tuấn"] = true
 	GS.start_day()
 	GS.advance(900.0) # 22:00
 	ok(ended[0] == 0 and GS.night and GS.fee_factor() >= GS.NIGHT_PAY, "still open at 22:00, and better paid")
@@ -1223,13 +1374,11 @@ func _calendar() -> void:
 	hold.due = GS.minute + 600.0
 	GS.cargo = [hold]
 	var left: float = hold.due - GS.minute
-	GS.home = "lang" # the first room would cost nothing
 	money = GS.money
 	GS.advance(500.0) # 06:20
 	ok(ended[0] == 0 and GS.day == 2 and GS.minute < 420.0 and not GS.night, "the date changes under way (day %d, %s)" % [GS.day, GS.clock_text(GS.minute)])
 	ok(absf(hold.due - GS.minute - left + 500.0) < 0.01, "deadlines carry over midnight")
-	ok(GS.money == maxi(0, money - GS.rent()) and GS.day_log.rent == GS.rent(), "the rent still falls due")
-	GS.home = CityData.FIRST_HOME
+	ok(GS.money == money and GS.day_log.rent == 0, "a night without a bed costs no rent")
 	GS.tire(GS.STAMINA_RANGE * 0.5)
 	var half := GS.energy
 	ok(half < 0.5 and half > 0.4 and GS.tired() == 0.0, "riding tires you (%.2f)" % half)
@@ -1242,7 +1391,7 @@ func _calendar() -> void:
 	GS.perks.awake = GS.minute + 60.0
 	ok(weary > 0.5 and GS.tired() < weary * 0.5, "coffee keeps you steady (%.2f, %.2f)" % [weary, GS.tired()])
 	GS.cargo.clear()
-	GS.go_home()
+	GS.end_day()
 	ok(ended[0] == 1 and not GS.groggy, "in bed, the day is over")
 	GS.close_day()
 	ok(GS.day == 2 and absf(GS.minute + GS.SLEEP - GS.wake) < 3.0 and GS.energy == 1.0, "home in the morning: up again the same day, rested")
@@ -1250,11 +1399,11 @@ func _calendar() -> void:
 	_company()
 	GS.reset()
 	GS.day = 2
-	GS.friends["Tuấn"] = true
+	GS.bed = "lang"
 	GS.wake = 900.0
 	GS.save_game()
 	GS.reset()
-	ok(GS.load_game() and GS.wake > 800.0 and GS.friends.get("Tuấn", false), "friends and the short night are saved")
+	ok(GS.load_game() and GS.wake > 800.0 and GS.bed == "lang", "where you slept and the short night are saved")
 	GS.start_day()
 	ok(GS.minute > 800.0, "and the day starts late")
 	GS.minute = 1100.0

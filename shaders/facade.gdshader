@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 // One unit cube per building. INSTANCE_CUSTOM.rgb = wall colour,
 // .a = style (integer part) + random seed (fraction). Front is +Z.
+// .r and .g 2 higher: the right (+X) or left side is a front as well.
+// Negative: the back is a front as well; 20 further down: with a house door instead of a shop.
 global uniform float night;
 global uniform float wetness;
 #include "res://shaders/bubble.gdshaderinc"
@@ -42,6 +44,30 @@ vec3 shop(float x, float y, float W, float seed, out vec3 glow) {
 	return col;
 }
 
+// Ground floor of a front nobody passes: a panelled door between two barred windows.
+vec3 porch(vec3 wall, float x, float y, float W, float seed, out vec3 glow) {
+	glow = vec3(0.0);
+	vec3 wood = lin(mix(vec3(0.38, 0.23, 0.14), vec3(0.18, 0.36, 0.34), step(0.6, h1(seed + 4.0))));
+	vec3 col = wall;
+	float d = abs(x - W * 0.5);
+	float wx = abs(d - (0.75 + (W * 0.5 - 0.75) * 0.5)); // from the middle of the window
+	float hw = min(0.55, (W * 0.5 - 0.75) * 0.5 - 0.15);
+	if (d < 0.72 && y < 2.5) col = wall * 1.3;
+	if (d < 0.6 && y < 2.38) {
+		col = wood * (0.75 + 0.35 * step(0.2, fract(y * 1.3)) * step(0.15, abs(d - 0.3) + 0.05));
+		if (d < 0.025) col *= 0.4;
+		if (y > 2.0) { col = lin(vec3(0.2, 0.24, 0.27)); glow = lin(vec3(1.0, 0.8, 0.45)) * night; }
+	} else if (hw > 0.2 && wx < hw + 0.08 && y > 0.82 && y < 2.33) {
+		col = wall * 1.3;
+		if (wx < hw && y > 0.9 && y < 2.25) {
+			col = lin(vec3(0.17, 0.21, 0.25));
+			if (fract(x * 6.0) < 0.2 || abs(y - 1.6) < 0.04) col = wood;
+			else if (h1(seed + 8.0) > 0.4) glow = lin(vec3(1.0, 0.8, 0.45)) * night * 1.5;
+		}
+	}
+	return col;
+}
+
 void vertex() {
 	lp = VERTEX;
 	base = (MODEL_MATRIX * vec4(0.0, -0.5, 0.0, 1.0)).y;
@@ -54,12 +80,17 @@ void vertex() {
 void fragment() {
 	// the foot of the wall stays, so the plan of the block is still visible
 	if (w.y - base > 0.9 && in_bubble(w, FRAGCOORD.xy, 0.5)) discard;
-	float style = floor(cd.a);
-	float seed = fract(cd.a) * 97.0;
-	vec3 wall = lin(cd.rgb);
+	bool back = ln.z < -0.5 && cd.a < 0.0;
+	bool quiet = back && cd.a < -20.0;
+	float kind_a = cd.a < 0.0 ? mod(-cd.a, 20.0) : cd.a;
+	float style = floor(kind_a);
+	float seed = fract(kind_a) * 97.0 + (back ? 31.0 : 0.0);
+	bvec2 more = greaterThan(cd.rg, vec2(1.5));
+	bool turn = more.x && ln.x > 0.5 || more.y && ln.x < -0.5; // a corner house
+	vec3 wall = lin(cd.rgb - vec3(more.x ? 2.0 : 0.0, more.y ? 2.0 : 0.0, 0.0));
 	vec3 col = wall;
 	vec3 glow = vec3(0.0);
-	bool front = ln.z > 0.5;
+	bool front = ln.z > 0.5 || back || turn;
 	bool side = abs(ln.x) > 0.5;
 	float W = side ? sz.z : sz.x;
 	float x = (side ? lp.z + 0.5 : lp.x + 0.5) * W;
@@ -124,7 +155,9 @@ void fragment() {
 					else if (r > 0.55) glow = lin(vec3(1.0, 0.82, 0.5)) * night * 1.5;
 				}
 			}
-			if (fl < 0.5 && rect(vec2(x, y), vec2(0.25, 0.0), vec2(W - 0.25, 2.6)) > 0.5) {
+			if (fl < 0.5 && quiet) {
+				col = porch(wall * (0.8 + 0.25 * grime), x, y, W, seed, glow);
+			} else if (fl < 0.5 && rect(vec2(x, y), vec2(0.25, 0.0), vec2(W - 0.25, 2.6)) > 0.5) {
 				if (style > 6.5 && style < 7.5 && h1(seed) > 0.6) {
 					col = lin(vec3(0.40, 0.24, 0.15)) * (0.55 + 0.5 * step(0.12, fract(x / 0.42)));
 					glow = vec3(0.0);
@@ -137,7 +170,9 @@ void fragment() {
 			col = wall * (0.72 + 0.4 * grime);
 			vec3 trim_c = french ? lin(vec3(0.93, 0.88, 0.74)) : wall * 1.35;
 			if (fy < 0.22 || (french && fy > 3.1)) col = trim_c;
-			if (fl < 0.5 && !french) {
+			if (fl < 0.5 && quiet) {
+				col = porch(col, x, y, W, seed, glow);
+			} else if (fl < 0.5 && !french) {
 				if (rect(vec2(x, y), vec2(0.25, 0.0), vec2(W - 0.25, 2.55)) > 0.5) {
 					col = shop(x, y, W, seed, glow);
 				}
@@ -271,7 +306,7 @@ void fragment() {
 			col = wall * (0.7 + 0.4 * grime);
 		}
 		if (px < 0.05) col *= 0.5;
-		if (!side) {
+		if (!side || turn) {
 			float door = W * (0.25 + 0.45 * h1(seed + 1.0));
 			if (front && abs(x - door) < 0.42 && y < 1.95) {
 				col = h1(seed + 3.0) > 0.45 ? lin(vec3(0.07, 0.06, 0.06)) : lin(vec3(0.62, 0.30, 0.28)) * (0.6 + 0.5 * step(0.4, fract(x * 4.0)));

@@ -154,6 +154,10 @@ def gear_fullface(d):
     d.ellipse((3, 2, 20, 20), RED); d.rectangle((5, 14, 20, 20), RED); d.polygon([(10, 8), (20, 8), (20, 13), (12, 13)], "#1d3a4c")
     d.line((12, 9, 17, 9), "#8fd8ee"); d.rectangle((14, 16, 19, 17), "#8f2a22"); d.arc((5, 4, 16, 16), 190, 260, "#ff9a8c", 1)
 
+def gear_club(d):
+    d.pieslice((3, 4, 20, 22), 180, 360, "#f07f2e"); d.rectangle((10, 4, 13, 12), W); d.rectangle((3, 12, 20, 14), D); d.rectangle((15, 14, 22, 15), D)
+    d.arc((6, 6, 17, 18), 200, 250, "#ffc08a", 1); d.line([(6, 15), (9, 20), (13, 20), (15, 15)], D)
+
 def strap(d, c):
     d.rectangle((8, 1, 15, 22), c)
 
@@ -161,6 +165,9 @@ def gear_digital(d):
     strap(d, D); d.rectangle((5, 6, 18, 17), G); d.rectangle((7, 8, 16, 15), "#b9d39a")
     for x in (8, 12): d.rectangle((x, 10, x + 1, 13), INK)
     d.point((10, 11), INK); d.point((10, 13), INK); d.rectangle((14, 10, 15, 13), INK)
+
+def gear_sos(d):
+    strap(d, "#f07f2e"); d.ellipse((4, 4, 19, 19), "#2c2e36"); d.ellipse((6, 6, 17, 17), RED); d.rectangle((11, 8, 12, 15), W); d.rectangle((8, 11, 15, 12), W)
 
 def gear_sport(d):
     strap(d, "#f08a3c"); d.ellipse((4, 4, 19, 19), "#2c2e36"); d.ellipse((6, 6, 17, 17), "#10161f")
@@ -195,6 +202,9 @@ def gear_poncho(d):
 
 def gear_courier(d):
     torso(d, GREEN, LEAF); d.line((11, 4, 11, 21), LEAF, 2); d.rectangle((7, 13, 16, 14), W); d.polygon([(9, 3), (14, 3), (12, 6), (11, 6)], INK)
+
+def gear_vest(d):
+    torso(d, "#f07f2e", "#c85f18"); d.rectangle((7, 9, 16, 10), W); d.rectangle((7, 15, 16, 16), W); d.line((11, 4, 11, 21), "#c85f18")
 
 def gear_armour(d):
     torso(d, "#2c2e36", RED); d.rectangle((3, 7, 6, 10), RED); d.rectangle((17, 7, 20, 10), RED); d.rectangle((8, 7, 15, 12), D); d.line((11, 4, 11, 20), L); d.rectangle((8, 15, 15, 18), D)
@@ -287,7 +297,7 @@ def outlined(im):
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for draw in (hands, reflex, strength, stamina, core, tumble, calm, rest, engine, tires, tank, susp, box, frame,
-                 gear_non_la, gear_helmet, gear_fullface, gear_digital, gear_sport, gear_gold, gear_smart, gear_pro, gear_rider, gear_poncho, gear_courier, gear_armour, gear_suit,
+                 gear_non_la, gear_helmet, gear_fullface, gear_digital, gear_sport, gear_gold, gear_smart, gear_pro, gear_rider, gear_poncho, gear_club, gear_sos, gear_vest, gear_courier, gear_armour, gear_suit,
                  gear_cap, gear_mu_coi, gear_beanie, gear_visor, gear_cat, gear_plastic, gear_leather, gear_pocket, gear_clever, gear_dual,
                  gear_tee, gear_flag, gear_football, gear_denim, gear_sun, gear_belt, gear_aodai,
                  of_giangvo, of_longbien, of_phoco, of_caugiay, of_haiba, bike_song110, bike_dien, bike_trau150,

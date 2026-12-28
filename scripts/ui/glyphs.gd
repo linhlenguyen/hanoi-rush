@@ -9,7 +9,7 @@ const ART := {
 	# the three bars by the speed, in one colour
 	"fuel_bar": ["KKKKK....", "K...K.K..", "K...K..K.", "KKKKK..KK", "KKKKKK..K", "KKKKK.K.K", "KKKKK.K.K", "KKKKK..K.", "KKKKKK..."],
 	"bike_bar": [".....KKK...", ".......K...", "KKKKK..KK..", ".KKKKKKKK..", "..KKKKKK.K.", ".KK.KKK.KK.", "K..K...K..K", "K..K...K..K", ".KK.....KK."],
-	"stamina_bar": ["....KKK..", "...KKK...", "..KKK....", ".KKKKKK..", "...KKK...", "..KKK....", "..KK.....", ".KK......", ".K......."],
+	"stamina_bar": [".........", ".KK...KK.", "KKKK.KKKK", "K.KKKKKKK", "K.KKKKKKK", ".KKKKKKK.", "..KKKKK..", "...KKK...", "....K...."],
 	# the buttons for thumbs
 	"horn": [".......YY..", "......YYY.W", ".RR..YYYY..", "RRRRyYYYY..", "RRRRyYYYYWW", "RRRRyYYYY..", ".RR..YYYY..", "......YYY.W", ".......YY.."],
 	"camera": [".WW..WW....", "WggWWggW...", "WggWWggW...", ".WW..WW...W", "WWWWWWWW.WW", "WRWWWWWWWWW", "WWWWWWWWWWW", "WWWWWWWW.WW", "wwwwwwww..w"],
@@ -88,6 +88,7 @@ const ART := {
 	"peach": ["..PP.PP..", ".PPPPPPP.", ".PPYPPYP.", "PPPNPNPPP", ".P.NNN.P.", "....N....", "....N....", "..rrrrr..", "...rrr..."],
 	# money, rating, clock
 	"coin": ["..yyyyy..", ".yYYYYYy.", "yYYYYYYYy", "yYYyyyYYy", "yYYy.yYYy", "yYYyyyYYy", "yYYYYYYYy", ".yYYYYYy.", "..yyyyy.."],
+	"sale": ["RRRRRRRRR", "RWWRRRWRR", "RWWRRWWRR", "RRRRWWRRR", "RRRWWRRRR", "RRWWRRRRR", "RRWRRRWWR", "RRRRRRWWR", "RRRRRRRRR"], # cheap today
 	"star": ["....Y....", "....Y....", "...YYY...", "YYYYYYYYY", ".YYYYYYY.", "..YYYYY..", "..YYYYY..", ".YY...YY.", ".Y.....Y."],
 	# weather, 13 wide
 	"sunny": ["......Y......", "..Y...Y...Y..", "...Y.....Y...", ".....YYY.....", "....YYYYY....", "...YYYYYYY...", "YY.YYYYYYY.YY", "...YYYYYYY...", "....YYYYY....", ".....YYY.....", "...Y.....Y...", "..Y...Y...Y..", "......Y......"],

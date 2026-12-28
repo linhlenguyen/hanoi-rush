@@ -475,7 +475,62 @@ const NARROW_ROADS := [
 	["Võ Nguyên Giáp", 1, [-23.5, -749, -12, -768, 165, -767, 212, -776, 239, -776, 290, -769, 352, -756, 414, -739, 453, -717, 486, -699, 662, -604, 710, -566, 732, -539, 738, -515, 740, -474, 740, -456]],
 	["Đường Đông Hội", 0, [486, -699, 500, -656, 505, -617, 506, -593, 523.5, -560, 551, -527, 586, -500, 632, -484, 698, -471, 740, -474]],
 ]
-const VERSION := 6
+## Parks, squares and temples that came with version 7 of the map: [kind, name, x, y, turn, width, depth, and
+## how far in front of it nothing may stand].
+## Saved maps get them when they are read, where nothing else has been built.
+const GREENS := [
+	["park", "Vườn hoa Mai Xuân Thưởng", -284.4, -269.5, -3.0, 48, 28],
+	["flower_garden", "Vườn hoa Vạn Xuân", -109.3, -279.4, -4.5, 22, 28],
+	["park", "Vườn hoa Lê Nin", -289, -81, 180, 108, 15],
+	["square", "Vườn hoa Lý Thái Tổ", 135.2, -15.4, 76.4, 57, 29],
+	["flower_garden", "Vườn hoa Con Cóc", 183.4, 61.1, 91.2, 45, 26],
+	["park", "Công viên Thủ Lệ", -507.5, -44.4, 178, 28, 13],
+	["park", "Công viên Láng", -575.9, 261.6, 83.3, 78, 34],
+	["park", "Công viên Hồ Tây", -336.0, -483.0, 206.6, 36, 35, 26],
+	["park", "Công viên Tuổi Trẻ", 103.5, 345.5, 180, 36, 20],
+	["park", "Công viên Thống Nhất", -53, 342, 180, 118, 14],
+	["park", "Công viên Thống Nhất", -100.4, 433.0, 91.5, 29, 28],
+	["park", "Công viên Thành Công", -447.5, 222.5, 180, 38, 48],
+	["park", "Công viên Đống Đa", -260.5, 354.6, 179.5, 30, 44],
+	["park", "Công viên Nghĩa Đô", -599.3, -211.8, 94.2, 55, 17],
+	["park", "Vườn hoa Yên Lãng", -479, 350.6, -87.8, 47, 17],
+	["park", "Vườn hoa Ngọc Hà", -439.8, -84.5, 182.7, 78, 10],
+	["square", "Quảng trường Giảng Võ", -368.5, -28.7, 178.8, 44, 38],
+	["square", "Đông Kinh Nghĩa Thục", 31.1, -80, -1.8, 19, 19],
+	["flower_garden", "Vườn hoa Vân Hồ", 47.5, 300, 0, 34, 17],
+	["flower_garden", "Vườn hoa Tao Đàn", 121.1, 296.4, -90.9, 23, 17],
+	["chua", "Chùa Láng", -586, 186, 83.3, 31, 31],
+	["chua", "Chùa Quán Sứ", -64.2, 186.5, 6.3, 29, 31],
+	["chua", "Đền Bạch Mã", 153.6, -149.3, -3.3, 29, 27],
+	["chua", "Chùa Bộc", -440.6, 514.8, 89.1, 21, 26],
+	["chua", "Chùa Liên Phái", 49.2, 495, -92.6, 32, 32],
+	["chua", "Đền Voi Phục", -601.3, -32.6, 178, 21, 31],
+	["chua", "Chùa Lý Quốc Sư", -11.4, -35.6, 94.6, 35, 24],
+]
+
+static func greens() -> Array:
+	return GREENS.map(func(g):
+		var it := {"kind": g[0], "label": g[1], "at": [g[2], g[3]], "turn": g[4], "scale": 1, "w": g[5], "d": g[6]}
+		if g.size() > 7:
+			it.lane = g[7]
+		return it)
+
+## Gives a map from before version 7 its parks and temples.
+static func _plant(m: Dictionary) -> void:
+	var taken := CollisionGrid.new()
+	for b in m.buildings:
+		if Landmarks.KINDS.has(b.kind):
+			var q := Landmarks.plot(b)
+			taken.add(q[0], q[1], q[2])
+	for l in m.get("lands", []):
+		var box := Lands.bounds(Lands.shape(l))
+		taken.add(box.get_center(), Vector2.RIGHT, box.size * 0.5)
+	for g in greens():
+		var q := Landmarks.plot(g)
+		if not taken.overlaps(q[0], q[1], q[2]) and not m.lakes.any(func(l): return in_lake(l, q[0], 4.0)):
+			m.buildings.append(g)
+
+const VERSION := 7
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
 const BANK := [262,-366, 292,-346, 326,-326, 342,-296, 344,-254, 343,-216, 338,-180, 338,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 338,201, 339,250, 338,322, 336,360, 340,400, 336,440, 333,472, 326,504, 318,536, 304,562, 288,578]
 ## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses].
@@ -588,9 +643,9 @@ static var ROADS: Array = []           ## [name, type, [x, y, x, y, ...]]
 static var WAREHOUSES: Array = []
 static var GARAGES: Array = []
 
-## Places to live. rent: a day, price: to buy, rest: how much further a night's sleep there takes you.
+## Places to sleep. rent: a night, price: to buy, rest: how much further a night's sleep there takes you.
 const HOMES := [
-	{"id": "ngatuso", "name": "Nhà Trọ Ngã Tư Sở", "at": [-560, 505], "rent": 0, "price": 0, "rest": 1.0, "floors": 3, "wall": "e3c98f", "roof": "tile", "text": "Your first room, rent-free."},
+	{"id": "ngatuso", "name": "Nhà Trọ Ngã Tư Sở", "at": [-560, 505], "rent": 0, "price": 0, "rest": 1.0, "floors": 3, "wall": "e3c98f", "roof": "tile", "text": "Your first room, always free."},
 	{"id": "tro", "name": "Phòng Trọ Bạch Mai", "at": [110, 460], "rent": 30, "price": 900, "rest": 0.9, "floors": 2, "wall": "c9b184", "roof": "tin", "text": "A bed, a fan, thin walls."},
 	{"id": "tapthe", "name": "Tập Thể Khâm Thiên", "at": [-190, 150], "rent": 60, "price": 1900, "rest": 1.0, "floors": 5, "wall": "d8b15e", "roof": "flat", "text": "An old block near the station."},
 	{"id": "lang", "name": "Chung Cư Cầu Giấy", "at": [-440, 60], "rent": 75, "price": 2300, "rest": 1.05, "floors": 8, "wall": "d5dbe0", "roof": "flat", "text": "A small new flat with a lift."},
@@ -598,7 +653,7 @@ const HOMES := [
 	{"id": "phoco", "name": "Nhà Ống Phố Cổ", "at": [70, -190], "rent": 110, "price": 3800, "rest": 1.1, "floors": 4, "wall": "e9c46a", "roof": "tile", "text": "In the middle of everything."},
 	{"id": "hotay", "name": "Biệt Thự Hồ Tây", "at": [-290, -330], "rent": 150, "price": 5200, "rest": 1.25, "floors": 3, "wall": "f4efe2", "roof": "tile", "text": "Lake breeze, and you sleep like a log."},
 ]
-const FIRST_HOME := "ngatuso"          ## free, for as long as you like; also where you end up without money for rent
+const FIRST_HOME := "ngatuso"          ## free, for as long as you like, so there is always a bed
 
 static func home(id: String) -> Dictionary:
 	for h in HOMES:
@@ -650,6 +705,7 @@ static func built_in() -> Dictionary:
 	var things := []
 	for b in BASE_BUILDINGS:
 		things.append({"kind": b[0], "at": [b[1], b[2]], "turn": b[3], "scale": b[4]})
+	things.append_array(greens())
 	return {"version": VERSION, "cleared": [], "lands": [], "roads": (BASE_ROADS + NEW_ROADS + SOUTH_ROADS).duplicate(true), "lakes": BASE_LAKES.duplicate(true), "basins": BASE_BASINS.duplicate(true), "buildings": things,
 		"warehouses": BASE_WAREHOUSES.duplicate(true), "garages": (BASE_GARAGES + SOUTH_PLACES.garages).duplicate(true), "fuels": (BASE_FUELS + SOUTH_PLACES.fuels).duplicate(true)}
 
@@ -687,6 +743,8 @@ static func read(path: String) -> Dictionary:
 					m[k].append_array(SOUTH_PLACES[k].duplicate(true))
 			if m.get("version", 1) < 6:
 				_widen(m)
+			if m.get("version", 1) < 7:
+				_plant(m)
 			if m.get("version", 1) < 3:
 				_move_railway(m)
 			m.version = VERSION

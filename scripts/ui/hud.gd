@@ -68,8 +68,6 @@ class Minimap extends PixelUI:
 			_call(c + (w.spot.stop - pl.pos) * k, "face", w == hud.game.fares.request and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35)
 			if w.trip != "":
 				Glyphs.put(self, Fares.TRIPS[w.trip].icon, (c + (w.spot.stop - pl.pos) * k).floor() + Vector2(3, -11))
-		for s in hud.game.mates.stuck:
-			_call(c + (s.spot.stop - pl.pos) * k, "help")
 		if hud.game.mates.saviour != null:
 			_call((c + (hud.game.mates.saviour.pos - pl.pos) * k).clamp(Vector2(7, 7), size - Vector2(7, 7)), "mate")
 		for r in hud.game.train.runs:
@@ -78,14 +76,19 @@ class Minimap extends PixelUI:
 					var q := c + (Vector2(m.position.x, m.position.z) - pl.pos) * k
 					draw_rect(Rect2(q.floor() - Vector2(2, 2), Vector2(4, 4)), Color("ff4a3a"))
 		for p in GS.city.pois:
-			if p.kind == "home" and p.id == GS.home or not MapView.listed(p):
+			if GS.should_sleep() and p.id == GS.near_bed or not MapView.listed(p):
 				continue
 			_place(c + (p.stop - pl.pos) * k, p.kind, p.kind == "warehouse" and GS.cargo.is_empty() and GS.depot_open(p.id), MapView.poi_col(p))
 			if p.kind == "warehouse" and GS.has_job(p.id):
 				Glyphs.put(self, "star", c + (p.stop - pl.pos) * k + Vector2(3, -11))
-		var home := GS.poi(GS.home) # always on the map, at its edge when far off
-		if not home.is_empty() and (not GS.should_head_home() or fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.5):
-			_place(c + (home.stop - pl.pos) * k, "home", true, MapView.OWN_HOME)
+		for o in GS.news.offers:
+			var q: Vector2 = c + (o.at - pl.pos) * k
+			if o.what == "food" and o.at.distance_to(pl.pos) < sight:
+				Glyphs.bare(self, o.icon, q.floor() - Vector2(4, 4))
+			Glyphs.put(self, "sale", q + Vector2(3, -11))
+		var bed := GS.poi(GS.near_bed) # once you are tired: at the edge of the map when far off
+		if not bed.is_empty() and GS.should_sleep() and fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.5:
+			_place(c + (bed.stop - pl.pos) * k, "home", true, MapView.poi_col(bed))
 		for i in range(GS.route.size() - 1, -1, -1):
 			if GS.route[i].has("pkg"):
 				_pin(c + (GS.stop_pos(GS.route[i]) - pl.pos) * k, str(i + 1), CityData.DISTRICT_COLORS[GS.parcel(GS.route[i].pkg).district], i == 0)
@@ -239,7 +242,7 @@ func _draw() -> void:
 			_buff(Vector2(px, b - 82), id)
 			px += 30
 	_aside(_minded(b - (100.0 if px > 8.0 else 72.0)))
-	_home_chip()
+	_bed_chip()
 	_police_chip()
 	_radio_chip()
 	# messages
@@ -286,10 +289,21 @@ func _draw() -> void:
 		for i in lines.size():
 			text(r.position + Vector2(8 + gap, 1 + i * 14), lines[i], Color.WHITE if tap else GOLD)
 
-## A buff: just the picture of what gave it, for as long as it works.
+## A buff: the picture of what gave it, and a clock hand that goes round it once while it works.
 func _buff(at: Vector2, id: String) -> void:
 	rbox(Rect2(at, Vector2(26, 25)), GLASS, 5, PERK_COL[id].darkened(0.25))
 	Glyphs.put(self, Glyphs.STALL[GS.bites[id][0]] if GS.bites.has(id) else {"full": "bowl", "awake": "cup"}[id], at + Vector2(4, 4), 2)
+	var gone := 1.0 - clampf((GS.perks[id] - GS.minute) / (GS.bites[id][1] if GS.bites.has(id) else 300.0), 0.0, 1.0)
+	var mid := at + Vector2(13, 12.5)
+	for i in ceili(gone * 32.0): # the time that has gone is in the shade
+		draw_primitive([mid, mid + _dial(i / 32.0), mid + _dial(minf((i + 1) / 32.0, gone))], [Color(0.04, 0.05, 0.09, 0.62)], [])
+	draw_line(mid, mid + _dial(gone), INK, 4.0)
+	draw_line(mid, mid + _dial(gone), Color.WHITE, 2.0)
+
+## From the middle of a buff to its edge, a part of the way round from twelve o'clock.
+static func _dial(part: float) -> Vector2:
+	var d := Vector2.UP.rotated(part * TAU)
+	return d * minf(11.0 / maxf(absf(d.x), 0.001), 10.5 / maxf(absf(d.y), 0.001))
 
 ## How the passenger and the delicate loads are doing, stacked upwards from y. Returns where the stack ends.
 func _minded(y: float) -> float:
@@ -620,12 +634,12 @@ func _name_tag(p: Vector2, s: String, col: Color, up := 3.0) -> void:
 	rbox(Rect2(at + Vector2(-w * 0.5, -17), Vector2(w, 16)), col, 5, INK)
 	text_mid(at - Vector2(0, 17), s, Color.WHITE)
 
-## Under the money: how far home is, once there is only just enough stamina left to get there.
-func _home_chip() -> void:
-	if not GS.should_head_home():
+## Under the money: how far the nearest bed is, once there is only just enough stamina left to get there.
+func _bed_chip() -> void:
+	if not GS.should_sleep():
 		return
-	var far := GS.energy < GS.home_need()
-	var s := "Head home!  %.1f km" % (GS.home_dist / 1000.0)
+	var far := GS.energy < GS.bed_need()
+	var s := "Nearest bed  %.1f km" % (GS.bed_dist / 1000.0)
 	var r := Rect2(8, 56 if not tall() else _down, width(s) + 30, 18)
 	_down += 22.0
 	var lit := fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.5
@@ -646,11 +660,12 @@ func _dash() -> void:
 	for g in [["fuel_bar", GS.fuel, 0.2], ["bike_bar", GS.condition, 0.4], ["stamina_bar", maxf(0.0, GS.energy), 0.2]]:
 		var low: bool = g[1] < g[2]
 		var ink := Color("a3231a") if low else dark
-		draw_texture(Glyphs.shape(g[0]), Vector2(r.position.x + 53, y + 3), ink)
+		var dim: bool = low and g[0] != "bike_bar" and fmod(Time.get_ticks_msec() / 1000.0, 0.7) > 0.4 # fuel and stamina flash
+		draw_texture(Glyphs.shape(g[0]), Vector2(r.position.x + 53, y + 3), Color(ink, 0.12) if dim else ink)
 		for i in 10:
 			draw_rect(Rect2(r.position.x + 65 + i * 5, y + 4, 4, 7), ink if i < ceili(g[1] * 10.0 - 0.01) else Color(dark, 0.14))
-		if g[0] == "stamina_bar": # a mark at what it takes to get home
-			var at := r.position.x + 65 + clampf(GS.home_need(), 0.0, 1.0) * 49.0
+		if g[0] == "stamina_bar": # a mark at what it takes to get to a bed
+			var at := r.position.x + 65 + clampf(GS.bed_need(), 0.0, 1.0) * 49.0
 			draw_rect(Rect2(floorf(at), y + 2, 2, 11), Color("c8281e"))
 		y += 13
 
@@ -663,18 +678,15 @@ func _street_talk() -> void:
 		if at.is_finite():
 			at = (at * size).floor() - Vector2(4, 9)
 			Glyphs.bare(self, Glyphs.STALL[v[1]], at)
-	for call in game.fares.on_offer().map(func(w): return [w.spot.door, "face"]) + game.mates.stuck.map(func(s): return [s.spot.door, "help"]):
+	for call in game.fares.on_offer().map(func(w): return [w.spot.door, "face"]):
 		if call[0].distance_to(game.player.pos) < 75.0:
 			var at: Vector2 = game.on_screen(call[0], 2.6)
 			if at.is_finite():
 				at = (at * size).floor() - Vector2(0, 8)
 				Glyphs.bare(self, call[1], at - Vector2(4, 4))
-	for s in game.mates.stuck:
-		if s.spot.door.distance_to(game.player.pos) < 26.0:
-			_name_tag(s.spot.door, "%s %s" % [s.name, Mates.TROUBLES[s.what].text], Color("b5651d"), 3.3)
 	var friend: Trouble.Hunter = game.mates.saviour
 	if friend != null and not game.mates._going:
-		_name_tag(friend.pos, "%s, your friend" % game.mates.saviour_name, Color("14915a"), 2.9)
+		_name_tag(friend.pos, "%s, riders' club" % game.mates.saviour_name, Color("14915a"), 2.9)
 	_tempers()
 	heard.clear()
 	var drawn := []
@@ -685,7 +697,7 @@ func _street_talk() -> void:
 		if not at.is_finite():
 			continue
 		at = (at * size).floor() - Vector2(0, 34 if s[0] is Trouble.Hunter and s[0] in game.trouble.cops or s[0].get("hunted") == true else 16) # over an officer's sign, or the mark of someone angry
-		var loud: bool = s[3] != Mates.KIND # friends do not snap at you
+		var loud: bool = s[3] != Mates.KIND # the riders' club does not snap at you
 		var lines := _wrap(s[1], 168.0)
 		var b := _bubble_size(lines, loud)
 		at.x = clampf(at.x, 14.0, size.x - 14.0)

@@ -319,11 +319,11 @@ func _look_ahead(pl: PlayerBike) -> void:
 		pl.in_brake = 1.0 if speed > cap + 0.7 else 0.0
 
 func _choose_goal() -> Dictionary:
-	var need := GS.home_need()
+	var need := GS.bed_need()
 	if bedtime or GS.energy < need + 0.02:
 		bedtime = true
-		why = "Tired: riding home to sleep before I pass out"
-		return GS.poi(GS.home)
+		why = "Tired: riding to bed before I pass out"
+		return GS.poi(GS.near_bed)
 	if GS.fuel < 0.2 and GS.money > 0:
 		why = "Nearly out of petrol: to the nearest station"
 		return _closest("fuel")
@@ -349,7 +349,7 @@ func _choose_goal() -> Dictionary:
 			return hungry
 	if GS.energy < need + 0.12:
 		bedtime = true
-		return GS.poi(GS.home)
+		return GS.poi(GS.near_bed)
 	if game.fares.request != null and _fares < 2 and GS.energy > need + 0.3 and game.fares.request.fee >= 40 and game.fares.request.spot.stop.distance_to(game.player.pos) < 150.0:
 		_fares += 1
 		_note("takes a passenger")
@@ -370,9 +370,9 @@ func _choose_goal() -> Dictionary:
 				most = score
 				best = p
 	if best.is_empty(): # after midnight
-		why = "The warehouses are closed: home to bed"
+		why = "The warehouses are closed: off to bed"
 		bedtime = true
-		return GS.poi(GS.home)
+		return GS.poi(GS.near_bed)
 	why = "Empty box: to %s for more parcels" % best.name
 	return best
 
@@ -418,8 +418,8 @@ func _arrive() -> void:
 			"warehouse": await _load_up()
 			"garage": await _garage()
 			"home":
-				await _say("Home. Time for bed", 1.2)
-				await _label(game.homes, "Go to bed, end the day")
+				await _say("Time for bed", 1.2)
+				await _label(game.homes, "Sleep")
 		target = {}
 		_busy = false
 
@@ -480,7 +480,7 @@ func _best_load(id: String) -> Array:
 	var list: Array = GS.offers[id].duplicate()
 	list.sort_custom(func(a, b): return a.fee / (a.slots + 1.0) > b.fee / (b.slots + 1.0))
 	var taken := []
-	var home: Vector2 = GS.poi(GS.home).stop
+	var home: Vector2 = GS.poi(GS.near_bed).stop
 	for q in list:
 		if GS.cargo.size() >= 8 or not GS.can_load(q) or q.kind == "fridge" or q.due - GS.minute < q.direct * 1.3:
 			continue

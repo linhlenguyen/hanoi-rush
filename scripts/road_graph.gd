@@ -28,6 +28,7 @@ class Edge:
 	var hot := 0.0
 	var shut := false      ## closed to traffic today: a walking street
 	var extra := 0.0       ## more traffic than usual because of an event
+	var crowd := false     ## a fair or a concert is on in it, see News
 	var party := false     ## where football fans go to celebrate
 	var half: float
 	var low := PackedFloat32Array([0.0, 0.0, 0.0])  ## how low the ground lies along it
@@ -36,6 +37,7 @@ class Edge:
 	var deck := false      ## a flyover: a road of its own above another
 	var bridge := false    ## a deck over the river: as wide as a street, from the dyke down to the far bank
 	var foot_y := 0.0      ## how high its near end stands
+	var gaps := PackedFloat32Array([-INF, -INF, -INF, -INF]) ## where a bridge's walls begin, in metres from its foot: left and right at a, left and right at b. Later on the inside of a bend, where the road needs the room
 	var clear := PackedFloat32Array([0.0, 0.0]) ## metres past the edge of the junction at a and b before it is free of the roads beside it
 	var ramp := 1.0        ## metres each end of a flyover takes to climb
 	var inner := 0.0       ## traffic keeps this far from the middle, where a ramp stands
@@ -80,6 +82,7 @@ var manned := {}          ## those of them with an officer there now: fewer at n
 var rush := 0.0           ## jam added everywhere, and the share of it all that is left
 var quiet := 1.0
 var kick_off := -1.0      ## when a match starts, or -1
+var gather := [0.0, 0.0]  ## from when until when it is crowded there
 var ordinary := false     ## leaves the events out of the sums
 var _grid := {}
 var _far := {}
@@ -446,14 +449,19 @@ func roll_day(rng: RandomNumberGenerator) -> void:
 		police[keys[rng.randi() % keys.size()]] = true
 
 ## What the calendar does to the roads.
-func set_events(events: Array) -> void:
+func set_events(events: Array, gathering := {}) -> void:
+	gather = [gathering.get("from", 0.0), gathering.get("to", 0.0)]
 	rush = 0.18 if "rush" in events else 0.0
 	quiet = 0.25 if "tet" in events else 1.0
 	kick_off = Calendar.KICK_OFF if "football" in events else -1.0
 	for e in edges:
 		e.shut = "walking" in events and e.name in Calendar.LAKE_ROADS
 		e.extra = 0.45 if "midautumn" in events and e.name in Calendar.LANTERN_ROADS else 0.0
+		e.crowd = not gathering.is_empty() and e.name == gathering.street
 		e.party = e.type > 0 and ((e.pa + e.pb) * 0.5).distance_to(Vector2(60, 30)) < 340.0
+
+func gathered(minute: float) -> bool:
+	return minute >= gather[0] and minute < gather[1]
 
 func congestion(e: Edge, minute: float, live := true) -> float:
 	var peak := exp(-pow((minute - 485.0) / 65.0, 2.0)) + exp(-pow((minute - 1055.0) / 70.0, 2.0))
@@ -468,6 +476,8 @@ func congestion(e: Edge, minute: float, live := true) -> float:
 		c *= lerpf(1.0, 0.3, smoothstep(1200.0, 1290.0, minute))
 	if not ordinary and e.type > 0:
 		c = (c + rush + e.extra) * quiet
+		if e.crowd and gathered(minute):
+			c += News.PACKED
 		if kick_off > 0.0 and minute > kick_off - 10.0:
 			if minute < Calendar.FULL_TIME: # everyone is watching
 				c *= 0.35

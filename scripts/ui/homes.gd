@@ -1,6 +1,6 @@
 class_name HomesScreen extends PixelUI
-## Where to live: rooms and houses to rent by the day or to buy. Opened at any of
-## their doors; the others can be looked at, but you have to go there to take one.
+## Where to sleep: rooms and houses to rent for a night or to buy. Going to bed in one ends
+## the day. Opened at any of their doors; the others can be looked at, but you have to go there.
 
 signal closed
 signal sleep
@@ -32,14 +32,8 @@ func _done(ok: bool, what: String) -> void:
 	else:
 		Sfx.play("deny")
 
-func _rent() -> void:
-	_done(GS.rent_home(pick), "You live here now")
-
 func _buy() -> void:
-	_done(GS.buy_home(pick), "It's yours: no more rent")
-
-func _move() -> void:
-	_done(GS.move_home(pick), "You live here now")
+	_done(GS.buy_home(pick), "It's yours: sleep here for free")
 
 ## The place on show becomes the next stop.
 func _go_there() -> void:
@@ -55,20 +49,24 @@ func _sleep() -> void:
 
 func _draw() -> void:
 	fresh()
-	var own := at == GS.home
-	var top := title_bar("Your home" if own else "Homes") + 4.0
+	var top := title_bar("Places to sleep") + 4.0
 	var y := top
 	var up := tall()
 	var wide := 232.0 if not up else size.x - 16
 	for h in CityData.HOMES:
 		_row(Rect2(8, y, wide, 33 if not up else 31), h)
 		y += 35 if not up else 32
+	var lost := 0
+	for p in GS.cargo:
+		lost += int(p.fee * 0.4)
+	var words := ["Going to bed ends the day.", "Better beds: more stamina tomorrow."]
+	if lost > 0:
+		words.append("%d undelivered: you lose %s" % [GS.cargo.size(), GS.cash(lost)])
 	if up:
-		text(Vector2(10, y), "Rent is paid when you go to bed.", DIM)
+		text(Vector2(10, y), words[0] if lost == 0 else words[2], DIM if lost == 0 else RED)
 	else:
-		text(Vector2(10, y + 2), "Rent is paid when you go to bed.", DIM)
-		text(Vector2(10, y + 16), "If you can't pay, you go back to", DIM)
-		text(Vector2(10, y + 30), "your free first room.", DIM)
+		for i in words.size():
+			text(Vector2(10, y + 2 + i * 14), words[i], DIM if i < 2 else RED)
 	var r := Rect2(248, top, size.x - 256, size.y - top - 32)
 	if up:
 		r = Rect2(8, y + 16, size.x - 16, size.y - y - 66)
@@ -76,8 +74,9 @@ func _draw() -> void:
 	if note != "":
 		text_mid(Vector2((r.position.x + size.x - 132) * 0.5 if not up else size.x * 0.5, size.y - (25 if not up else 47)), note, LIME)
 	button(Rect2(size.x - 128, size.y - 27, 120, 20), "Done  [F]", close, true, Color("56627a"))
-	if own:
-		button(Rect2(8, size.y - 27, 232 if not up else size.x - 144, 20), "Go to bed, end the day", _sleep, true, Color("8f6fd8"))
+	var b := Rect2(8, size.y - 27, 232 if not up else size.x - 144, 20)
+	button(b, "Sleep here, end the day" if GS.mine(at) else ("Rent for %s, end the day" if not up else "Rent %s, end day") % GS.cash(GS.rent(at)), _sleep, GS.can_sleep(at), Color("8f6fd8"))
+	labels["Sleep"] = b
 
 func _row(r: Rect2, h: Dictionary) -> void:
 	var over := hit(r, _look_at.bind(h.id))
@@ -85,15 +84,8 @@ func _row(r: Rect2, h: Dictionary) -> void:
 	box(r, PANEL2 if over or h.id == pick else PANEL, GOLD if h.id == pick else LINE)
 	Glyphs.put(self, "house", r.position + Vector2(6, 3), 2)
 	text(r.position + Vector2(30, 1), h.name, TEXT)
-	var state := "%s/day" % GS.cash(h.rent) if h.rent > 0 else "free"
-	var col := GOLD
-	if h.id == GS.home:
-		state = "home"
-		col = LIME
-	elif GS.homes.has(h.id):
-		state = "yours"
-		col = Color("8fc7ee")
-	text_right(Vector2(r.end.x - 6, r.position.y + 1), state, col)
+	var own := GS.mine(h.id)
+	text_right(Vector2(r.end.x - 6, r.position.y + 1), "yours" if own else GS.cash(h.rent) + " a night", LIME if own else GOLD)
 	text(r.position + Vector2(30, 16), CityData.DISTRICTS[CityData.district_of(Vector2(h.at[0], h.at[1]))], DIM)
 	text_right(Vector2(r.end.x - 6, r.position.y + 16), _stamina(h), DIM)
 
@@ -119,26 +111,17 @@ func _card(r: Rect2) -> void:
 	draw_rect(Rect2(m.position + Vector2(8, 9), Vector2(5, 5)), MapView.POI_COL.warehouse)
 	text(m.position + Vector2(17, 4), "warehouses", DIM)
 	var y := m.end.y + 5
-	var here: bool = h.id == GS.home
-	var mine := GS.homes.has(h.id)
+	var own := GS.mine(h.id)
 	var x := r.position.x + 8
-	if mine:
-		text(Vector2(x, y), "You own it: no rent.", LIME)
-	elif h.rent == 0:
-		text(Vector2(x, y), "Rent is free, for as long as you like.", LIME)
+	if own:
+		text(Vector2(x, y), "Yours: sleep here for free.", LIME)
 	else:
-		text(Vector2(x, y), "Rent %s a day" % GS.cash(h.rent), TEXT)
+		text(Vector2(x, y), "Rent %s a night" % GS.cash(h.rent), TEXT)
 		text_right(Vector2(r.end.x - 8, y), "or buy: %s" % GS.cash(h.price), TEXT)
 	text_right(Vector2(r.end.x - 8, y + 15), _stamina(h), LIME if h.rest > 1.0 else (DIM if h.rest == 1.0 else RED))
 	var a := Rect2(x, r.end.y - 27, 150, 20)
-	if here:
-		text(a.position + Vector2(0, 3), "You live here", LIME)
-	elif pick != at:
+	if pick != at:
 		button(a, "Show me the way", _go_there)
-		text_right(Vector2(r.end.x - 8, a.position.y + 3), "Ride there first" if tall() else ("Ride there to move in" if mine or h.rent == 0 else "Ride there to rent or buy"), DIM)
-	elif mine or h.rent == 0:
-		button(a, "Move in", _move if mine else _rent)
-	else:
-		button(a, "Rent  %s/day" % GS.cash(h.rent), _rent, GS.can_rent(h.id))
-	if pick == at and not mine and h.price > 0:
-		button(Rect2(r.end.x - 158, a.position.y, 150, 20), "Buy  %s" % GS.cash(h.price), _buy, GS.can_buy(h.id), GOLD)
+		text_right(Vector2(r.end.x - 8, a.position.y + 3), "Ride there first" if tall() else ("Ride there to sleep" if own else "Ride there to rent or buy"), DIM)
+	elif not own:
+		button(a, "Buy  %s" % GS.cash(h.price), _buy, GS.can_buy(h.id), GOLD)

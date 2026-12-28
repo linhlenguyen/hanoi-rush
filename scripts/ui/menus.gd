@@ -9,7 +9,7 @@ var iso := false
 var still := false
 var testing := false         ## riding a map from the editor
 
-var page := ""               ## "" the home screen, or an app: "settings", "controls", "careers", "guide"
+var page := ""               ## "" the home screen, or an app: "settings", "controls", "careers", "guide", "news"
 var leaf := 0                ## which page of the guide is open
 var _careers: Array = []     ## what is saved in each, {} when empty
 var _last := -1              ## the one played last
@@ -17,7 +17,7 @@ var _wipe := 0               ## the one about to be started over
 
 func open(m: String) -> void:
 	mode = m
-	page = "guide" if m == "guide" else ""
+	page = m if m in ["guide", "news"] else ""
 	leaf = 0
 	if m == "title":
 		_careers = range(GS.slots.size()).map(func(i): return GS.peek(i))
@@ -27,7 +27,7 @@ func open(m: String) -> void:
 
 ## Out of an app, to the phone's home screen. False when already there.
 func back() -> bool:
-	if page == "" or mode == "guide":
+	if page == "" or mode in ["guide", "news"]:
 		return false
 	turn_to("controls" if page == "guide" else "")
 	return true
@@ -48,6 +48,19 @@ func _close_guide() -> void:
 		leaf = 0
 		back()
 
+## Folds the paper away: out into the street, or back to the pause menu.
+func close_paper() -> void:
+	Sfx.play("click")
+	if mode == "news":
+		_pick("resume")
+	else:
+		back()
+
+func go_offer(o: Dictionary) -> void:
+	GS.news.head_for(o)
+	Sfx.play("click")
+	queue_redraw()
+
 func turn_to(p: String) -> void:
 	page = p
 	queue_redraw()
@@ -64,6 +77,9 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.03, 0.04, 0.08, 0.38 if mode in ["title", "guide"] else 0.66))
 	if page == "guide":
 		_guide()
+		return
+	if page == "news":
+		Paper.draw(self)
 		return
 	var y := floorf(size.y * 0.5) - 62
 	var left := cx - 268
@@ -91,7 +107,7 @@ func _draw() -> void:
 	match page:
 		"settings": _settings(s)
 		"controls": _controls(s)
-		"home": _go_home(s)
+		"sleep": _find_bed(s)
 		"careers": _pick_career(s)
 		"wipe": _confirm(s)
 		_: _home(s)
@@ -125,12 +141,14 @@ func _home(s: Rect2) -> void:
 	apps.append(["keys", "Controls", "Controls", "6a4fb0", turn_to.bind("controls")])
 	if mode == "pause":
 		if not testing:
-			apps.append(["house", "Go home", "Go home", "8f6fd8", turn_to.bind("home")])
+			apps.append(["bed", "Sleep", "Sleep", "8f6fd8", turn_to.bind("sleep")])
 		apps.append(["door", "Editor" if testing else "Quit", "Back to map editor" if testing else "Quit to title", "a83a30", _pick.bind("edit" if testing else "leave")])
 	elif not OS.has_feature("web"): # a browser tab has its own way out
 		apps.append(["door", "Quit", "Quit", "a83a30", _pick.bind("quit")])
 	for i in apps.size():
 		_app(Vector2(s.position.x + (i % 3) * 71.0, top.end.y + 16 + (i / 3) * 74), apps[i])
+	if mode == "pause" and not testing:
+		button(Rect2(s.position.x, s.end.y - 42, s.size.x, 22), "Read today's paper", turn_to.bind("news"), true, Color("8a7440"))
 	if mode == "pause":
 		text_mid(Vector2(s.get_center().x, s.end.y - 16), "Radio: " + Sfx.radio.station_name() if Sfx.radio.station >= 0 else "Radio is off", DIM)
 	elif mode == "title":
@@ -198,19 +216,19 @@ func _confirm(s: Rect2) -> void:
 	button(Rect2(s.position + Vector2(0, 92), Vector2(s.size.x, 26)), "Start over", _pick.bind("over_%d" % _wipe), true, Color("d85545"))
 	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 26)), "Keep it", turn_to.bind("careers"))
 
-## The way home, or giving up right here.
-func _go_home(s: Rect2) -> void:
-	_head(s, "Go home", 4.0)
+## The way to the nearest bed, or giving up right here.
+func _find_bed(s: Rect2) -> void:
+	_head(s, "Sleep", 4.0)
 	var lost := 0
 	for p in GS.cargo:
 		lost += int(p.fee * 0.4)
-	var short := GS.energy < GS.home_need()
-	var lines := [[CityData.home(GS.home).name, TEXT], ["%.1f km away" % (GS.home_dist / 1000.0), TEXT],
-		["Takes %d%% stamina" % ceili(GS.home_need() * 100.0), TEXT], ["You have %d%%" % roundi(GS.energy * 100.0), RED if short else LIME],
+	var short := GS.energy < GS.bed_need()
+	var lines := [[fit(CityData.home(GS.near_bed).name, s.size.x - 4), TEXT], ["%.1f km, %s" % [GS.bed_dist / 1000.0, "yours" if GS.mine(GS.near_bed) else GS.cash(GS.rent(GS.near_bed)) + " a night"], TEXT],
+		["Takes %d%% stamina" % ceili(GS.bed_need() * 100.0), TEXT], ["You have %d%%" % roundi(GS.energy * 100.0), RED if short else LIME],
 		["Too far: you may pass out!" if short else "Press F at the door to sleep.", RED if short else DIM]]
 	for i in lines.size():
 		text(s.position + Vector2(2, 42 + i * 15), lines[i][0], lines[i][1])
-	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 24)), "Show the way", _pick.bind("way_home"), true, Color("8f6fd8"))
+	button(Rect2(s.position + Vector2(0, 124), Vector2(s.size.x, 24)), "Show the way", _pick.bind("way_bed"), true, Color("8f6fd8"))
 	button(Rect2(s.position + Vector2(0, 153), Vector2(s.size.x, 24)), "Keep riding", _pick.bind("resume"))
 	text(s.position + Vector2(2, 188), "Or stop here: %d%% stamina" % roundi(GS.GROGGY * 100.0), DIM)
 	text(s.position + Vector2(2, 202), "tomorrow" + (", %d undelivered -%s" % [GS.cargo.size(), GS.cash(lost)] if GS.cargo.size() > 0 else ""), DIM)
@@ -271,10 +289,15 @@ const GUIDE := [
 		["plan", "2. Plan", "Organise your delivery route efficiently"],
 		["deliver", "3. Deliver", "Stop in the green ring to hand it over. Late ones pay less."]],
 		["W S: go and brake.  A D: steer.  Esc, Controls: all keys.", "Ride with the joystick. More under pause, Controls."]],
+	["Take passengers", [
+		["hail", "1. Find", ["Stop beside someone waving, or click a face on the map", "Stop beside someone waving, or tap a face on the map"]],
+		["seat", "2. Ride", "Ride the way they like and they tip. Too rough and they get off."],
+		["drop", "3. Drop off", "Stop in the blue ring to get paid"]],
+		"One passenger at a time, and no parcels with them."],
 	["Keep going", [
 		["fuel", ["fuel_bar", "Fuel"], "Fill up at a petrol station. If you run dry, you push."],
 		["smoke", ["bike_bar", "Bike"], "Try to keep your bike in good condition!"],
-		["sleep", ["stamina_bar", "Stamina"], "Nothing beats a good night's sleep. Go home when you are out of stamina."]],
+		["sleep", ["stamina_bar", "Stamina"], "Nothing beats a good night's sleep. Find a place to sleep when you are out of stamina."]],
 		"The three bars are next to your speed."],
 	["Get better", [
 		["garage", "Garage", "Buy and upgrade your bike"],

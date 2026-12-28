@@ -44,8 +44,6 @@ class Hunter:
 	var lost := 0.0
 	var close := 0.0
 	var wait := 0.0
-	var asked := false            ## friends have thought of telling you about this one
-	var tipped := false           ## and did
 	var mad := 0.0                ## seconds since they lost their temper
 	var solid := false            ## rides round other vehicles, not through them
 	var lift := 0.0               ## how high up a flyover
@@ -222,7 +220,7 @@ func hunted() -> Hunter: ## the nearest officer who is after you
 func spotted() -> Array[Hunter]:
 	var out: Array[Hunter] = []
 	for h in cops:
-		if h.state == HUNT or h.tipped or h.pos.distance_to(player.pos) < GS.spot_range():
+		if h.state == HUNT or h.pos.distance_to(player.pos) < GS.spot_range():
 			out.append(h)
 	return out
 
@@ -249,9 +247,13 @@ func _clear_line(a: Vector2, b: Vector2) -> bool:
 	return city.solid.ray(a, b, 2.1) >= 1.0
 
 # ---------------------------------------------------------------- the law
-## Wrong side of the road and pavement riding, with a little tolerance.
+## Wrong side of the road and pavement riding, with a little tolerance. Nobody minds someone pushing a bike.
 func _watch(dt: float) -> void:
 	warning = ""
+	if player.pushing:
+		for k in _wrong:
+			_wrong[k] = 0.0
+		return
 	if player.loc.is_empty() or player.down > 0.0:
 		return
 	var e := graph.edges[player.loc.edge]
@@ -279,7 +281,7 @@ func _watch(dt: float) -> void:
 
 ## The rider broke the law. Any officer who can see it gives chase.
 func offence(why: String) -> void:
-	if _calm > 0.0 or stopped > 0.0:
+	if _calm > 0.0 or stopped > 0.0 or player.pushing:
 		return
 	for h in cops:
 		var d := h.pos.distance_to(player.pos)
@@ -312,6 +314,12 @@ func _police(h: Hunter, dt: float) -> void:
 			h.pos = h.home
 			h.dir = h.home_dir
 			h.speed = 0.0
+		return
+	if player.pushing: # out of petrol: they let it go
+		_go_home(h)
+		if hunted() == null:
+			_calm = 2.0
+			GS.toast.emit("You lost the police", GS.GOOD)
 		return
 	h.wait -= dt
 	if h.wait > 0.0:
@@ -407,7 +415,7 @@ func _holding_up(dt: float) -> void:
 ## Standing on the carriageway for no good reason. Red lights, barriers, a jam
 ## ahead and the kerb are all good reasons.
 func _in_the_way() -> bool:
-	if player.vel.length() > 1.0 or player.down > 0.0 or player.loc.is_empty():
+	if player.pushing or player.vel.length() > 1.0 or player.down > 0.0 or player.loc.is_empty():
 		return false
 	var e := graph.edges[player.loc.edge]
 	if e.type == CityData.ALLEY or absf(player.loc.lat) > e.half - 2.0 or player.loc.dist > e.half:

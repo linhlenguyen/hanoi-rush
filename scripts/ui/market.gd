@@ -84,11 +84,12 @@ func _draw() -> void:
 	var y := title_bar(place.name) + 8.0
 	var mid := size.x * 0.5
 	var up := tall()
+	var deal := GS.news.at_place(place.id)
 	if place.kind == "bank":
 		_counter(y)
 	elif gym:
 		text_mid(Vector2(mid, y), "Training counts on every bike you ride.", TEXT)
-		text_mid(Vector2(mid, y + 15), "A session takes %d minutes." % int(Gear.SESSION), DIM)
+		text_mid(Vector2(mid, y + 15), "A session takes %d minutes." % int(Gear.SESSION) + ("" if deal.is_empty() else " %s today!" % deal.title), DIM if deal.is_empty() else GOLD)
 		y += 38
 		var wide := minf(size.x - 20, 420.0)
 		var x := floorf((size.x - wide) * 0.5)
@@ -96,7 +97,10 @@ func _draw() -> void:
 			upgrade(Rect2(x, y, wide, 38), id, _train.bind(id))
 			y += 42
 	else:
-		text_mid(Vector2(mid, y), "Things help while you wear or carry them, one of each kind. No two shops sell the same." if not up else "You can use one of each kind.", TEXT)
+		if not deal.is_empty():
+			text_mid(Vector2(mid, y), "Today only: %s" % deal.title, GOLD)
+		else:
+			text_mid(Vector2(mid, y), "Things help while you wear or carry them, one of each kind. No two shops sell the same." if not up else "You can use one of each kind.", TEXT)
 		y += 22
 		var goods := Gear.ITEMS.keys().filter(func(id): return id in place.data.sells)
 		var one: bool = up or goods.size() < 5

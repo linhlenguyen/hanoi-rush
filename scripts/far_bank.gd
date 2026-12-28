@@ -128,7 +128,23 @@ static func _bank(b: CityBuilder) -> void:
 # ---------------------------------------------------------------- the bridges
 const STEEL := Color("7a8b96")
 
+## How far from its foot a wall beside a bridge has to begin, to stand on no other road: up to
+## `most` metres before the bridge, less where the road bends away or another one comes in.
+static func _wall_from(b: CityBuilder, e: RoadGraph.Edge, far: bool, side: float, most: float) -> float:
+	var from := -most
+	var s := -most
+	while s < 8.0:
+		var p := e.at(e.length - s if far else s, (e.half + 0.55) * side)
+		for r in b.graph.streets:
+			if Geometry2D.get_closest_point_to_segment(p, r.pa, r.pb).distance_to(p) < r.half + 0.45:
+				from = s + 0.5
+				break
+		s += 0.25
+	return from
+
 static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
+	for i in 4:
+		e.gaps[i] = _wall_from(b, e, i > 1, 1.0 if i % 2 else -1.0, 5.5)
 	var k := MeshKit.new()
 	var truss: bool = e.name == "Cầu Chương Dương"
 	var cables: bool = e.name == "Cầu Nhật Tân"
@@ -146,14 +162,24 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 			Flyover._slab(k, e, s0, s1, -0.09, 0.09, y0 + 0.025, y1 + 0.025, Color("d9d6c8"))
 		for side: float in [-1.0, 1.0]:
 			var out := Vector3(e.right.x, 0, e.right.y) * side
-			var a := e.at(s0, w * side)
-			var c := e.at(s1, w * side)
-			var o := e.at(s0, (w + 0.35) * side)
-			var q := e.at(s1, (w + 0.35) * side)
+			var t0 := maxf(s0, e.gaps[int(side > 0.0)])
+			var t1 := minf(s1, e.length - e.gaps[2 + int(side > 0.0)])
+			if t0 >= t1:
+				continue
+			var h0 := e.lift(t0) + 0.035
+			var h1 := e.lift(t1) + 0.035
+			var a := e.at(t0, w * side)
+			var c := e.at(t1, w * side)
+			var o := e.at(t0, (w + 0.35) * side)
+			var q := e.at(t1, (w + 0.35) * side)
 			var up := Vector3(0, 0.75, 0)
-			k.quad(Flyover._v(a, y0), Flyover._v(c, y1), Flyover._v(c, y1) + up, Flyover._v(a, y0) + up, -out, Color("c9c4b8"))
-			k.quad(Flyover._v(a, y0) + up, Flyover._v(c, y1) + up, Flyover._v(q, y1) + up, Flyover._v(o, y0) + up, Vector3.UP, Color("dad5c8"))
-			k.quad(Flyover._v(o, y0 - 1.3), Flyover._v(q, y1 - 1.3), Flyover._v(q, y1) + up, Flyover._v(o, y0) + up, out, STEEL if truss else Color("b9b4a8"))
+			if t0 > s0: # its end, where it begins late
+				k.quad(Flyover._v(a, h0), Flyover._v(o, h0), Flyover._v(o, h0) + up, Flyover._v(a, h0) + up, Vector3(-e.dir.x, 0, -e.dir.y), Color("c9c4b8"))
+			if t1 < s1:
+				k.quad(Flyover._v(c, h1), Flyover._v(q, h1), Flyover._v(q, h1) + up, Flyover._v(c, h1) + up, Vector3(e.dir.x, 0, e.dir.y), Color("c9c4b8"))
+			k.quad(Flyover._v(a, h0), Flyover._v(c, h1), Flyover._v(c, h1) + up, Flyover._v(a, h0) + up, -out, Color("c9c4b8"))
+			k.quad(Flyover._v(a, h0) + up, Flyover._v(c, h1) + up, Flyover._v(q, h1) + up, Flyover._v(o, h0) + up, Vector3.UP, Color("dad5c8"))
+			k.quad(Flyover._v(o, h0 - 1.3), Flyover._v(q, h1 - 1.3), Flyover._v(q, h1) + up, Flyover._v(o, h0) + up, out, STEEL if truss else Color("b9b4a8"))
 		k.quad(Flyover._v(e.at(s0, -w - 0.35), y0 - 1.3), Flyover._v(e.at(s1, -w - 0.35), y1 - 1.3), Flyover._v(e.at(s1, w + 0.35), y1 - 1.3), Flyover._v(e.at(s0, w + 0.35), y0 - 1.3), Vector3.DOWN, STEEL.darkened(0.4))
 	var bay := 9.0
 	var s := 30.0
@@ -225,9 +251,10 @@ static func _bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 			var reach := 3.5 # across the river as far as the water, so that nobody rides in under the deck
 			while reach < 40.0 and dry(e.at(at + end * reach, w * side)):
 				reach += 1.0
-			var mid := e.at(at + end * (reach - 5.5) * 0.5, (w + 0.55) * side)
-			b.solid.add(mid, e.dir, Vector2((reach + 5.5) * 0.5, 0.25), 1.2)
-			b.landmark(mid, 0.45 + (Terrain.h(mid)), Vector3(0.4, 0.9, reach + 5.5), e.dir, Color("c9c4b8"))
+			var from := e.gaps[int(side > 0.0) + (0 if end > 0.0 else 2)]
+			var mid := e.at(at + end * (reach + from) * 0.5, (w + 0.55) * side)
+			b.solid.add(mid, e.dir, Vector2((reach - from) * 0.5, 0.25), 1.2)
+			b.landmark(mid, 0.45 + (Terrain.h(mid)), Vector3(0.4, 0.9, reach - from), e.dir, Color("c9c4b8"))
 		var p := e.at(at + end * 6.0, (w + 0.15) * end)
 		var up := e.lift(at + end * 6.0)
 		CityBuilder.Batch.level = 0.0
@@ -506,20 +533,14 @@ static func town_house(b: CityBuilder, c: Vector2, out: Vector2, w: float, d: fl
 	var trim := Color("f7f3e8")
 	b.block(c, hh * 0.5, Vector3(w, hh, d), out, wall)
 	b.block(c + out * 0.5, 0.15, Vector3(w + 0.3, 0.3, d + 1.5), out, Color("b8a894"))
+	b.villas[b._houses.size() - 1] = [tall, wall]
 	var f := c + out * (d * 0.5 + 0.03)
+	town_front(b, f, out, w, tall)
 	for fl in (2 if tall else 1):
 		var y := fl * 3.1
-		b.block(f - along * w * 0.2, y + 1.35, Vector3(w * 0.36, 2.2, 0.1), out, Color("6b4630") if fl == 0 else Color("47637a"))
-		b.block(f + along * w * 0.25, y + 1.6, Vector3(w * 0.26, 1.2, 0.1), out, Color("ffe2a0"), 0.45)
 		for x: float in [-1.0, 1.0]:
 			b.block(c + (along * w * 0.5 + along * 0.02) * x, y + 1.6, Vector3(0.1, 1.1, 1.1), out, Color("47637a"))
-	for x: float in [-0.46, 0.46]:
-		b.block(f + out * 1.0 + along * w * x, 1.6, Vector3(0.26, 3.0, 0.26), out, trim)
-	b.block(f + out * 0.55, 3.15, Vector3(w + 0.2, 0.2, 1.3), out, trim)
 	if tall:
-		b.block(f + out * 1.12, 4.05, Vector3(w + 0.1, 0.1, 0.1), out, trim)
-		for i in 9:
-			b.block(f + out * 1.12 + along * w * ((i + 0.5) / 9.0 - 0.5), 3.65, Vector3(0.1, 0.8, 0.1), out, trim)
 		var tile := b._pick(["a03a2c", "8a2f2a", "3f5f86", "6d4038"])
 		b._b.gable.add(Transform3D((CityBuilder.facing(out) * Basis(Vector3.UP, PI / 2)).scaled_local(Vector3(d + 1.2, 2.6, w + 0.9)), b.v3(c, hh - 0.05)), Color(tile.r, tile.g, tile.b, 0))
 		b._b.gable.add(Transform3D(CityBuilder.facing(out).scaled_local(Vector3(w * 0.5, 2.1, d * 0.6 + 1.0)), b.v3(c - along * w * 0.2 + out * (d * 0.2 + 0.6), hh)), Color(tile.r, tile.g, tile.b, 0))
@@ -531,6 +552,22 @@ static func town_house(b: CityBuilder, c: Vector2, out: Vector2, w: float, d: fl
 		b.block(f, hh + 1.1, Vector3(1.8, 0.7, 0.16), out, wall.darkened(0.1)) # the year it was built goes here
 		b.put("tank", c - out * d * 0.25 + along * w * 0.25, hh + 1.0, Vector3(1.1, 1.5, 1.1), out, Color(0.8, 0.82, 0.85, 0))
 	CityBuilder.Batch.owner = -1
+
+## Door, windows and a porch with a balcony on top of it.
+static func town_front(b: CityBuilder, f: Vector2, out: Vector2, w: float, tall: bool) -> void:
+	var along := out.orthogonal()
+	var trim := Color("f7f3e8")
+	for fl in (2 if tall else 1):
+		var y := fl * 3.1
+		b.block(f - along * w * 0.2, y + 1.35, Vector3(w * 0.36, 2.2, 0.1), out, Color("6b4630") if fl == 0 else Color("47637a"))
+		b.block(f + along * w * 0.25, y + 1.6, Vector3(w * 0.26, 1.2, 0.1), out, Color("ffe2a0"), 0.45)
+	for x: float in [-0.46, 0.46]:
+		b.block(f + out * 1.0 + along * w * x, 1.6, Vector3(0.26, 3.0, 0.26), out, trim)
+	b.block(f + out * 0.55, 3.15, Vector3(w + 0.2, 0.2, 1.3), out, trim)
+	if tall:
+		b.block(f + out * 1.12, 4.05, Vector3(w + 0.1, 0.1, 0.1), out, trim)
+		for i in 9:
+			b.block(f + out * 1.12 + along * w * ((i + 0.5) / 9.0 - 0.5), 3.65, Vector3(0.1, 0.8, 0.1), out, trim)
 
 ## An arch over the lanes that lead from the main road into each village.
 static func _gates(b: CityBuilder) -> void:

@@ -75,6 +75,23 @@ static func banyan(k: MeshKit) -> void:
 		k.blob(d * 3.3 + Vector3(0, 6.0, 0), Vector3(2.3, 1.6, 2.3), [Color("3f6f35"), Color("4a7d3b"), Color("386531")][i % 3], 7, 4)
 	k.blob(Vector3(0, 7.2, 0), Vector3(3.6, 2.0, 3.6), Color("4a7d3b"), 8, 5)
 
+## Sấu, the tall evergreen of the old avenues: a buttressed trunk, white below against insects,
+## and a crown high up that leans over the road, towards +Z.
+static func sau(k: MeshKit) -> void:
+	var bark := Color("74675a")
+	k.cyl(Vector3(0, 3.8, 0), 0.42, 7.6, bark, 7, 0.27)
+	k.cyl(Vector3(0, 0.75, 0), 0.47, 1.5, Color("e4e0d4"), 7, 0.43)
+	for i in 5:
+		var a := TAU * i / 5.0
+		Models._bar(k, Vector3(cos(a) * 0.75, 0, sin(a) * 0.75), Vector3(cos(a) * 0.2, 1.3, sin(a) * 0.2), 0.24, Color("cfcabd"))
+	for q: Vector3 in [Vector3(2.4, 9.6, 1.6), Vector3(-2.4, 9.4, 1.5), Vector3(0.2, 10.0, 3.2), Vector3(0, 10.2, -0.9)]:
+		Models._bar(k, Vector3(0, 6.6, 0), q, 0.26, bark)
+	k.blob(Vector3(0, 10.4, 1.2), Vector3(3.3, 2.1, 2.9), Color.WHITE, 8, 5, MeshKit.PAINT)
+	k.blob(Vector3(2.5, 9.7, 1.7), Vector3(2.1, 1.5, 2.0), Color.WHITE, 7, 4, MeshKit.PAINT)
+	k.blob(Vector3(-2.5, 9.5, 1.6), Vector3(2.1, 1.5, 2.0), Color.WHITE, 7, 4, MeshKit.PAINT)
+	k.blob(Vector3(0.3, 9.8, 3.6), Vector3(2.2, 1.4, 1.7), Color.WHITE, 7, 4, MeshKit.PAINT)
+	k.blob(Vector3(-0.3, 12.0, 0.9), Vector3(2.2, 1.5, 1.9), Color.WHITE, 7, 4, MeshKit.PAINT)
+
 static func papaya(k: MeshKit) -> void:
 	k.cyl(Vector3(0, 1.4, 0), 0.11, 2.8, Color("a5a184"), 6, 0.08)
 	for i in 7:

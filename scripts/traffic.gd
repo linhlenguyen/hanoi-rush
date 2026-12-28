@@ -12,8 +12,11 @@ const BICYCLE := 6
 const FLOWER_BIKE := 7
 const XICH_LO := 8
 const MODEL := ["bike", "bike_load", "car", "taxi", "truck", "bus", "bicycle", "bicycle_load", "xich_lo"]
-## What a car or taxi can look like: [model, share, own colours if any]. All fit in the space of a plain one.
+## What each kind can look like: [model, share, own colours if any]. All fit in the space of a plain one.
 const BODIES := {
+	BIKE: [["bike", 0.17], ["solo", 0.2], ["cub", 0.13, ["3f8f86", "2c5b9b", "7a1f2a", "2f7d4b", "8d9299"]], ["vespa", 0.12, ["e8dcc6", "8fd3c4", "f0a8b8", "c8322d", "f2d64b", "7fb4e0"]], ["e_moto", 0.09, ["f3f5f4", "2f7de0", "c8322d", "26282f"]],
+		["win", 0.09, ["23262e", "7a1f2a", "2f5d46"]], ["sport", 0.09, ["1f56c4", "d8322b", "26282f", "ff8a2b"]], ["family", 0.07], ["girls", 0.04, ["f3f5f4", "f0a8b8", "8fd3c4"]]],
+	BIKE_LOAD: [["bike_load", 0.28], ["courier", 0.3, ["f07a2c", "e8c33a", "2f7de0", "d8322b"]], ["water", 0.13], ["gas", 0.1], ["crates", 0.1], ["kumquat", 0.09]],
 	CAR: [["car", 0.2], ["hatch", 0.17], ["suv", 0.19], ["mpv", 0.12], ["pickup", 0.1], ["minivan", 0.1, ["e9e9e6", "c9ccd0", "2c5b9b"]], ["mini_ev", 0.08, ["f2d64b", "8fd3c4", "f0a8b8", "e9e9e6", "7fb4e0"]], ["jeep", 0.04, ["5b6b3a", "6f7a4a"]]],
 	TAXI: [["taxi", 0.45], ["taxi_hatch", 0.3], ["taxi_mpv", 0.25]],
 }
@@ -37,7 +40,7 @@ const HASH := 10.0
 
 class Agent:
 	var kind: int
-	var look := ""               ## the model of a car or taxi, "" for the one of its kind
+	var look := ""               ## which of BODIES, "" for the one model of its kind
 	var edge: RoadGraph.Edge
 	var fwd: bool
 	var s: float
@@ -222,7 +225,7 @@ func _scan_edges(minute: float) -> void:
 		if c.distance_to(player_pos) > SPAWN_MAX:
 			continue
 		var lanes: float = 0.6 if e.deck and not e.bridge else [0.10, 0.75, 1.5][e.type]
-		if e.shut or e.extra > 0.0:
+		if e.shut or e.extra > 0.0 or e.crowd and graph.gathered(minute):
 			_busy_edges.append(e)
 		if not e.deck and not _nobody(e):
 			_paths += minf(e.length, 200.0)
@@ -299,6 +302,7 @@ func _spawn(min_d: float) -> void:
 	_dress(a)
 	if liveried > 0.0 and a.kind == BIKE_LOAD and rng.randf() < liveried:
 		a.paint = Color(livery, a.paint.a)
+		a.look = "courier"
 	agents.append(a)
 
 ## A vehicle standing still, for someone else to place.

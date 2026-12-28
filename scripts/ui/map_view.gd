@@ -3,7 +3,7 @@ class_name MapView
 
 const ROAD := [Color("4b5163"), Color("6d748a"), Color("969db3")]
 const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "mark": Color("e8463a"), "home": Color("7a7f92"), "office": Color("3a8fe0"), "gym": Color("9a6fe0"), "gear": Color("e86fa8"), "bank": Color("2fa89c")}
-const OWN_HOME := Color("35c96f")   ## the one you live in; the others are grey
+const OWN_HOME := Color("35c96f")   ## the ones that are yours; the others are grey
 
 ## Offices only matter on the Company tab, except the one you work from.
 static func listed(p: Dictionary) -> bool:
@@ -14,7 +14,7 @@ static func poi_col(p: Dictionary) -> Color:
 		return GS.company.color
 	if p.kind == "warehouse" and not GS.depot_open(p.id):
 		return PixelUI.CLOSED
-	return OWN_HOME if p.kind == "home" and p.id == GS.home else POI_COL[p.kind]
+	return OWN_HOME if p.kind == "home" and GS.mine(p.id) else POI_COL[p.kind]
 
 const DECK := Color("f2ead2")        ## flyovers
 const WATER := Color("3f8fe0")
@@ -131,10 +131,18 @@ static func jam_color(c: float) -> Color:
 		return Color("d8b24a")
 	return Color("d85545")
 
+const GREEN := ["park", "flower_garden", "garden", "square", "plaza", "chua", "bach_thao", "temple_of_literature", "dong_da_mound", "two_sisters", "quan_thanh"]
+
 func base(ui: PixelUI) -> void:
 	ui.draw_rect(rect, Color("1a1d26"))
 	for l in CityData.LAKES:
 		_area(ui, CityData.lake_shape(l, 0.0, 24), Color("2f5f73"))
+	for b in CityData.BUILDINGS:
+		if b.kind in GREEN:
+			var q := Landmarks.plot(b)
+			var x: Vector2 = q[1] * q[2].x
+			var y: Vector2 = q[1].orthogonal() * q[2].y
+			_area(ui, PackedVector2Array([q[0] - x - y, q[0] + x - y, q[0] + x + y, q[0] - x + y]), Color("4a443c") if b.kind in ["square", "plaza"] else Color("2c4a30"))
 	for l in CityData.LANDS:
 		if Lands.KINDS.has(l[0]):
 			_area(ui, Lands.shape(l), Lands.KINDS[l[0]].color.darkened(0.62))
@@ -173,16 +181,25 @@ func base(ui: PixelUI) -> void:
 				continue
 			ui.police_sign(to_map(g.nodes[n]))
 
-## People who want a ride and riders in trouble, as far as word of them reaches.
+## People who want a ride, as far as word of them reaches.
 func calls(ui: PixelUI, game: Node) -> void:
 	for w in game.fares.on_offer():
 		if shows(w.spot.stop):
 			_pin(ui, w.spot.stop, "face")
 			if w.trip != "":
 				Glyphs.put(ui, Fares.TRIPS[w.trip].icon, to_map(w.spot.stop).floor() + Vector2(3, -11))
-	for s in game.mates.stuck:
-		if shows(s.spot.stop):
-			_pin(ui, s.spot.stop, "help")
+
+## What the paper has on offer, and where the crowd is.
+func news(ui: PixelUI) -> void:
+	for o in GS.news.offers:
+		if shows(o.at):
+			var c := to_map(o.at).floor()
+			if o.what == "food":
+				Glyphs.bare(ui, o.icon, c - Vector2(4, 4))
+			Glyphs.put(ui, "sale", c + Vector2(3, -11))
+	var g := GS.news.gather
+	if not g.is_empty() and GS.minute < g.to and shows(g.at):
+		Glyphs.bare(ui, g.icon, to_map(g.at).floor() - Vector2(4, 4), Color("ff9ec4"))
 
 func _pin(ui: PixelUI, p: Vector2, icon: String) -> void:
 	Glyphs.bare(ui, icon, to_map(p).floor() - Vector2(4, 4))
@@ -197,7 +214,7 @@ func poi(ui: PixelUI, p: Dictionary, bright := false, start := false) -> void:
 	if bright:
 		ui.draw_rect(Rect2(c - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
 	ui.place_badge(c, p.kind, col)
-	if p.id == CityData.FIRST_HOME and (start or GS.home == p.id): # where a new game begins
+	if p.id == CityData.FIRST_HOME and (start or GS.bed == p.id): # where a new game begins
 		var w := ui.width("START")
 		var x := clampf(c.x - floorf(w * 0.5), rect.position.x + 2, rect.end.x - w - 2)
 		var y := c.y + 9 if c.y + 24 < rect.end.y else c.y - 23
