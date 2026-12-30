@@ -100,6 +100,9 @@ void fragment() {
 	float fy = y - fl * FH;
 	vec2 dirt = vec2(x * 0.7 + seed * 3.0, y * 0.35);
 	float grime = noise(dirt * 2.0) * 0.6 + noise(dirt * 5.0) * 0.4;
+#ifdef CEL
+	grime = 0.55;
+#endif
 
 	if (abs(ln.y) > 0.5) {
 		vec2 g = floor(lp.xz * sz.xz * 1.5);

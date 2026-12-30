@@ -658,7 +658,7 @@ func _ready() -> void:
 	old = FileAccess.open(GS.save_path, FileAccess.WRITE) # and one with watches that are no longer sold
 	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{},"fuel":0.7,"condition":0.8,"won":false,"gear":["pocket","clever","courier","egg","sos","tee","football"],"worn":{"watch":"pocket","clothes":"football"}}')
 	old.close()
-	ok(GS.load_game() and GS.money == 675 and GS.worn.clothes == "" and GS.gear.has_all(["rubber", "sport", "sos"]) and GS.gear.size() == 3 and GS.worn.watch == "rubber", "old watches turn into new ones: %s %s %d" % [GS.gear, GS.worn, GS.money])
+	ok(GS.load_game() and GS.money == 915 and GS.worn.clothes == "" and GS.gear.has_all(["rubber", "sport"]) and GS.gear.size() == 2 and GS.worn.watch == "rubber", "old watches turn into new ones: %s %s %d" % [GS.gear, GS.worn, GS.money])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(GS.save_path))
 	_northern()
 	_redrawn()
@@ -1659,6 +1659,13 @@ func _sites(g: RoadGraph, city: CityBuilder) -> void:
 		ok(not city.addresses.any(func(a): return absf((a.door - q.c).dot(q.along)) < plot.x - 0.3 and absf((a.door - q.c).dot(q.out)) < plot.y + 0.9), "nobody lives in one yet")
 		var near: Dictionary = g.locate(q.c + q.out * plot.y)
 		ok(near.dist > g.edges[near.edge].half, "none stands in the road: %s, %.1f m from the middle of %s, half %.1f, deck %s, gone %s" % [q.c, near.dist, g.edges[near.edge].name, g.edges[near.edge].half, g.edges[near.edge].deck, not city.site_nodes.has(q.id)])
+	ok(city.terraces.size() > 50, "terraces under tin: %d" % city.terraces.size())
+	for i in city.terraces:
+		var deep: float = city._houses[i][3] * 2.0
+		var posts := CityBuilder.shed_posts(deep)
+		ok(posts[0] < -0.3 and posts[-1] >= 0.3, "their tin stands on posts at both ends")
+		for j in posts.size() - 1:
+			ok((posts[j + 1] - posts[j]) * deep < 5.5, "and never spans too far: %.1f m" % ((posts[j + 1] - posts[j]) * deep))
 	ok(not city.in_the_open(Vector2(48, -124)), "among houses")
 	ok(city.fields.any(func(f): return city.in_the_open(f[0])), "and out in the fields")
 	GS.condition = 1.0

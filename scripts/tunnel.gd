@@ -128,7 +128,7 @@ static var _mat: ShaderMaterial
 static func material() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
-		_mat.shader = load("res://shaders/prop.gdshader")
+		Cel.dress(_mat, "prop")
 		_mat.set_shader_parameter("low", 1.1)
 	return _mat
 

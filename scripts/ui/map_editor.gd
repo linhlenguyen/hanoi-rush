@@ -796,7 +796,7 @@ func _lay_ribbons(houses: Dictionary) -> void:
 	if _ribbons == null:
 		_ribbons = MeshInstance3D.new()
 		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/ground.gdshader")
+		Cel.dress(m, "ground")
 		_ribbons.material_override = m
 		city.add_child(_ribbons)
 	_ribbons.visible = any

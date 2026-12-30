@@ -13,6 +13,7 @@ func _ready() -> void:
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_cam.fov = 30.0
 	add_child(_cam)
+	Cel.ink(_cam)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-0.8, 0.5, 0)
 	sun.light_energy = 1.1

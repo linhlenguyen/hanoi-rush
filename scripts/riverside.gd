@@ -106,7 +106,7 @@ static func _ground(b: CityBuilder) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.build()
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/ground.gdshader")
+	Cel.dress(mat, "ground")
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	b.add_child(mi)

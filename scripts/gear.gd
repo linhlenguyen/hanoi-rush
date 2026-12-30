@@ -14,7 +14,8 @@ const BARE := {"hat": "Your old helmet", "watch": "No watch", "phone": "Your old
 ## How each of them looks on the rider is in Models._hat and Models._clothes.
 const PLAIN := "Just for looks"
 ## Things no longer sold: what an old save gets for one, another in its place or its price.
-const GONE := {"digital": "rubber", "pocket": "rubber", "clever": "sport", "egg": 140, "courier": 380, "tee": 15, "football": 40}
+const GONE := {"digital": "rubber", "pocket": "rubber", "clever": "sport", "egg": 140, "courier": 380, "tee": 15, "football": 40,
+	"club": 380, "sos": 240, "rider": 340, "vest": 200}
 const ITEMS := {
 	"cap":      {"slot": "hat", "name": "Baseball cap", "desc": PLAIN, "price": 20, "gives": {}},
 	"mu_coi":   {"slot": "hat", "name": "Mũ cối", "desc": PLAIN, "price": 35, "gives": {}},
@@ -23,7 +24,6 @@ const ITEMS := {
 	"helmet":   {"slot": "hat", "name": "Half helmet", "desc": "Harder to fall", "price": 180, "gives": {"balance": 0.9}},
 	"fullface": {"slot": "hat", "name": "Full-face helmet", "desc": "Reduce fall damage significantly, reduced vision", "price": 520, "gives": {"pad": 0.4, "narrow": 1.0}},
 	"visor":    {"slot": "hat", "name": "Visor helmet", "desc": "Harder to fall, better grip and a clearer view in rain", "price": 320, "gives": {"balance": 0.7, "dry": 0.2, "sight": 0.45}},
-	"club":     {"slot": "hat", "name": "Riders' club helmet", "desc": "Reduce fall damage, member's assistance", "price": 380, "gives": {"pad": 0.2, "rescue": 1.0}},
 	"snorkel":  {"slot": "hat", "name": "Snorkel and mask", "desc": "30% less flood damage", "price": 130, "gives": {"seal": 0.3}},
 	"cat":      {"slot": "hat", "name": "Cat-ear helmet", "desc": "+6% on-time tips", "price": 260, "gives": {"tips": 0.06}},
 	"chef":     {"slot": "hat", "name": "Chef's hat", "desc": "Food is 20% more effective", "price": 160, "gives": {"zest_food": 0.2}},
@@ -33,12 +33,10 @@ const ITEMS := {
 	"rubber":   {"slot": "watch", "name": "Rubber watch", "desc": "No penalty when less than 10 minutes late", "price": 180, "gives": {"grace": 10.0}},
 	"elastic":  {"slot": "watch", "name": "Ultra-elastic rubber watch", "desc": "No penalty when less than 30 minutes late", "price": 620, "gives": {"grace": 30.0}},
 	"sport":    {"slot": "watch", "name": "Sports watch", "desc": "+10% stamina", "price": 280, "gives": {"stamina": 0.1}},
-	"sos":      {"slot": "watch", "name": "Rider watch", "desc": "Member's assistance", "price": 240, "gives": {"rescue": 1.0}},
 	"gold":     {"slot": "watch", "name": "Gold watch", "desc": "Passengers pay 15% more", "price": 1600, "gives": {"fares": 0.15}},
 	"smart":    {"slot": "phone", "name": "Smart phone", "desc": "Maps show traffic", "price": 130, "gives": {"jams": 1.0}},
 	"dual":     {"slot": "phone", "name": "Two-SIM phone", "desc": "More passenger ride calls", "price": 270, "gives": {"jams": 1.0, "calls": 0.25}},
 	"pro":      {"slot": "phone", "name": "Hacker's phone", "desc": "Traffic lights turn green for you", "price": 390, "gives": {"jams": 1.0, "lights": 1.0}},
-	"rider":    {"slot": "phone", "name": "Riders' phone", "desc": "Member's assistance", "price": 340, "gives": {"rescue": 1.0}},
 	"flag":     {"slot": "clothes", "name": "Red star T-shirt", "desc": PLAIN, "price": 25, "gives": {}},
 	"denim":    {"slot": "clothes", "name": "Denim jacket", "desc": PLAIN, "price": 80, "gives": {}},
 	"poncho":   {"slot": "clothes", "name": "Rain poncho", "desc": "Better grip and a clearer view in rain", "price": 90, "gives": {"dry": 0.45, "sight": 0.3}},
@@ -47,10 +45,17 @@ const ITEMS := {
 	"apron":    {"slot": "clothes", "name": "Phở cook's apron", "desc": "Food lasts 20% longer", "price": 340, "gives": {"linger_food": 0.2}},
 	"sun":      {"slot": "clothes", "name": "Sun jacket", "desc": "12% more stamina", "price": 140, "gives": {"stamina": 0.12}},
 	"belt":     {"slot": "clothes", "name": "Lifting belt", "desc": "Loads feel 15% lighter", "price": 260, "gives": {"lift": 0.15}},
-	"vest":     {"slot": "clothes", "name": "Riders' club vest", "desc": "Member's assistance", "price": 200, "gives": {"rescue": 1.0}},
 	"armour":   {"slot": "clothes", "name": "Armoured jacket", "desc": "Significantly reduce fall damage", "price": 700, "gives": {"pad": 0.4}},
 	"aodai":    {"slot": "clothes", "name": "Áo dài", "desc": "Passengers pay 10% more", "price": 650, "gives": {"fares": 0.1}},
 	"suit":     {"slot": "clothes", "name": "Tailored suit", "desc": "+20% on-time tips", "price": 1300, "gives": {"tips": 0.2}},
+}
+
+## The riders' club gear, off sale while Mates.HELP is off: to bring it back, move these up into ITEMS and out of GONE.
+const CLUB := {
+	"club":     {"slot": "hat", "name": "Riders' club helmet", "desc": "Reduce fall damage, member's assistance", "price": 380, "gives": {"pad": 0.2, "rescue": 1.0}},
+	"sos":      {"slot": "watch", "name": "Rider watch", "desc": "Member's assistance", "price": 240, "gives": {"rescue": 1.0}},
+	"rider":    {"slot": "phone", "name": "Riders' phone", "desc": "Member's assistance", "price": 340, "gives": {"rescue": 1.0}},
+	"vest":     {"slot": "clothes", "name": "Riders' club vest", "desc": "Member's assistance", "price": 200, "gives": {"rescue": 1.0}},
 }
 
 const FASHION := ["hat", "clothes"]

@@ -7,7 +7,7 @@ static var _prop_mat: ShaderMaterial
 static func prop_material() -> ShaderMaterial:
 	if _prop_mat == null:
 		_prop_mat = ShaderMaterial.new()
-		_prop_mat.shader = load("res://shaders/prop.gdshader")
+		Cel.dress(_prop_mat, "prop")
 	return _prop_mat
 
 static var _solid_mat: ShaderMaterial
@@ -15,7 +15,7 @@ static var _solid_mat: ShaderMaterial
 static func solid_material() -> ShaderMaterial:
 	if _solid_mat == null:
 		_solid_mat = ShaderMaterial.new()
-		_solid_mat.shader = load("res://shaders/prop.gdshader")
+		Cel.dress(_solid_mat, "prop")
 		_solid_mat.set_shader_parameter("keep_whole", true)
 	return _solid_mat
 
@@ -76,7 +76,7 @@ static var _rice_mat: ShaderMaterial
 static func rice_material() -> ShaderMaterial:
 	if _rice_mat == null:
 		_rice_mat = ShaderMaterial.new()
-		_rice_mat.shader = load("res://shaders/rice.gdshader")
+		Cel.dress(_rice_mat, "rice")
 	return _rice_mat
 
 static var _leaf_mat: ShaderMaterial
@@ -84,7 +84,7 @@ static var _leaf_mat: ShaderMaterial
 static func leaf_material() -> ShaderMaterial:
 	if _leaf_mat == null:
 		_leaf_mat = ShaderMaterial.new()
-		_leaf_mat.shader = load("res://shaders/prop.gdshader")
+		Cel.dress(_leaf_mat, "prop")
 		_leaf_mat.set_shader_parameter("sway", 1.0)
 	return _leaf_mat
 
@@ -136,12 +136,14 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"ao_dai_pink": _ao_dai(k, Color("f291b2"), MeshKit.PLAIN, true)
 			"photographer": _photographer(k)
 			"ambulance": _ambulance(k)
+			"fire_engine": _fire_engine(k)
 			"tree": _tree(k)
 			"sau": Grove.sau(k)
 			"swept": Grove.swept(k, Vector3.ZERO, Gardens.SWEPT, Gardens.ROOF)
 			"palm": _willow(k)
 			"cage_bars", "cage_belly", "cage_tin", "cage_open", "cage_room", "cage_half", "cage_glass", "cage_cloth", "cage_window": TapThe.cage(k, id)
 			"tin_sheet": TapThe.tin_sheet(k)
+			"wedge": TapThe.wedge(k)
 			"roof_panel": TapThe.roof_panel(k)
 			"stools": _stools(k)
 			"vendor": _vendor(k)
@@ -577,6 +579,33 @@ static func _ambulance(k: MeshKit) -> void:
 		k.box(Vector3(0.75 * s, 0.9, 2.36), Vector3(0.24, 0.3, 0.05), Color("d8261c"), Vector2(0, 1.4))
 		k.box(Vector3(0.45 * s, 2.28, -0.9), Vector3(0.6, 0.2, 0.3), Color("2f7fe0") if s > 0.0 else red, Vector2(0, 2.2))
 	k.box(Vector3(0, 1.72, 2.31), Vector3(1.4, 0.5, 0.05), Color("232a33"))
+
+## A fire engine: a cab for the crew, shutters down its sides and a ladder on the roof.
+static func _fire_engine(k: MeshKit) -> void:
+	var red := Color("cf2219")
+	var white := Color("f3f1ea")
+	var steel := Color("b9bec4")
+	var glass := Color("232a33")
+	for sx: float in [-0.92, 0.92]:
+		for z: float in [-2.15, 1.7]:
+			_wheel(k, Vector3(sx, 0.46, z), 0.46)
+	k.box(Vector3(0, 0.62, 0), Vector3(2.0, 0.34, 6.5), Color("2d2f35"))
+	k.box(Vector3(0, 1.55, -2.25), Vector3(2.12, 1.7, 2.0), red)
+	k.box(Vector3(0, 1.5, 1.05), Vector3(2.16, 1.6, 4.4), red)
+	k.box(Vector3(0, 1.98, -3.26), Vector3(1.86, 0.72, 0.05), glass)
+	k.box(Vector3(0, 0.95, -3.28), Vector3(2.16, 0.3, 0.12), white)
+	k.box(Vector3(0, 2.52, -2.35), Vector3(1.9, 0.12, 0.4), Color("2d2f35"))
+	for s: float in [-1.0, 1.0]:
+		k.box(Vector3(1.07 * s, 2.0, -2.3), Vector3(0.04, 0.6, 1.5), glass)
+		k.box(Vector3(1.09 * s, 1.12, 0), Vector3(0.04, 0.16, 6.4), white)
+		for z: float in [-0.35, 1.0, 2.35]:
+			k.box(Vector3(1.09 * s, 1.76, z), Vector3(0.05, 0.86, 1.1), steel)
+		k.box(Vector3(0.76 * s, 1.25, -3.3), Vector3(0.36, 0.2, 0.06), Color("fff3c8"), Vector2(0, 2.0))
+		k.box(Vector3(0.84 * s, 1.0, 3.27), Vector3(0.26, 0.3, 0.05), Color("d8261c"), Vector2(0, 1.4))
+		k.box(Vector3(0.34 * s, 2.5, 0.7), Vector3(0.09, 0.12, 5.2), steel)
+	for i in 11:
+		k.box(Vector3(0, 2.5, -1.7 + i * 0.48), Vector3(0.62, 0.07, 0.07), steel)
+	k.box(Vector3(0, 1.6, 3.27), Vector3(1.5, 1.1, 0.05), steel)
 
 ## Honour guard in white, rifle at the shoulder.
 static func _guard(k: MeshKit) -> void:

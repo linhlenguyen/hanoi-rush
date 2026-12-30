@@ -113,6 +113,7 @@ static func _flats(b: CityBuilder, c: Vector2, out: Vector2, along: Vector2, z: 
 		var at := c + along * rng.randf_range(-3.0, 3.0) - out * 1.2
 		b.block(at, tall + 1.1, Vector3(5.2, 2.2, 4.4), out, wall.darkened(0.2))
 		sheet(b, at - out * 2.7, tall + 2.7, 5.9, 5.4, out, 0.1)
+		_under(b, at, tall + 2.2, Vector2(5.2, 4.4), 0.44, out, wall.darkened(0.2))
 	for i in 3:
 		b._tank(c + along * ((i - 1) * 4.4 + rng.randf_range(-0.6, 0.6)) + out * 2.9 * z, tall, along)
 	for i in 2:
@@ -150,6 +151,10 @@ static func sheet(b: CityBuilder, p: Vector2, y: float, w: float, d: float, out:
 	if col.a == 0.0:
 		col = b._pick(ROOFS).lightened(b.rng.randf_range(-0.12, 0.12))
 	b._b.tin_sheet.add(Transform3D((CityBuilder.facing(out) * Basis(Vector3.RIGHT, tilt)).scaled_local(Vector3(w, 1, d)), CityBuilder.v3(p, y)), Color(col.r, col.g, col.b, 0))
+
+## The walls of a room at p carried up to a sheet that slopes away along `out`: `rise` at the back, nothing in front.
+static func _under(b: CityBuilder, p: Vector2, y: float, size: Vector2, rise: float, out: Vector2, col: Color) -> void:
+	b.put("wedge", p, y, Vector3(size.x, rise, size.y), out, Color(col.r, col.g, col.b, 0))
 
 ## A cage on the wall at p with its floor at y, `wide` flats across and no deeper than `most`, under a roof of its own.
 static func _hang(b: CityBuilder, p: Vector2, y: float, face: Vector2, z: float, wide := 1.0, most := 2.0) -> void:
@@ -338,6 +343,7 @@ static func _great(b: CityBuilder, it: Dictionary) -> void:
 		var up := rng.randf_range(2.3, 2.9)
 		b.put("house", at, tall + up * 0.5, Vector3(size.x, up, size.y), out, Color(wall.r, wall.g, wall.b, 10.0 + rng.randf_range(0.05, 0.95)))
 		sheet(b, at - out * (size.y * 0.5 + 0.3), tall + up + 0.1 + size.y * 0.13, size.x + 0.8, size.y + 1.0, out, 0.12)
+		_under(b, at, tall + up, size, 0.04 + size.y * 0.13, out, wall)
 	for i in 7:
 		b._tank(c + along * ((i - 3) * 1.9 + rng.randf_range(-0.2, 0.2)) * z + out * (rng.randf_range(-0.5, 0.5)) * z, tall, along)
 	for i in 4:
@@ -385,6 +391,13 @@ static func tin_sheet(k: MeshKit) -> void:
 		k.box(Vector3((i - 4) * 0.111, 0.004, 0.5), Vector3(0.03, 0.012, 1), Color("bcbcbc"), MeshKit.TINT)
 	k.box(Vector3(0.23, 0.006, 0.86), Vector3(0.44, 0.01, 0.28), Color("8a5f45")) # rust at the lower edge
 	k.box(Vector3(-0.3, 0.006, 0.95), Vector3(0.3, 0.01, 0.1), Color("7a5038"))
+
+## What fills the gap between a flat room and a sloping roof: a metre high at the back, down to nothing in front.
+static func wedge(k: MeshKit) -> void:
+	k.quad(Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(0.5, 1, -0.5), Vector3(-0.5, 1, -0.5), Vector3(0, 0, -1), Color.WHITE, MeshKit.PAINT)
+	k.quad(Vector3(-0.5, 1, -0.5), Vector3(0.5, 1, -0.5), Vector3(0.5, 0, 0.5), Vector3(-0.5, 0, 0.5), Vector3(0, 1, 1), Color.WHITE, MeshKit.PAINT)
+	for s: float in [-0.5, 0.5]:
+		k.tri(Vector3(s, 0, -0.5), Vector3(s, 1, -0.5), Vector3(s, 0, 0.5), Vector3(s, 0, 0), Color.WHITE, MeshKit.PAINT)
 
 ## One bay of a pitched roof, a metre each way, the ridge along x at the top: three slabs a side, lapped, and the beam between bays.
 static func roof_panel(k: MeshKit) -> void:

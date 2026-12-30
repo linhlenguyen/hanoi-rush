@@ -73,6 +73,7 @@ class Agent:
 	var dodge := 0.0
 	var lift := 0.0              ## metres above the ground, on a flyover
 	var held := false            ## waiting behind the rider
+	var yielding := false        ## pulled over for an emergency vehicle
 	var giving := 0.0            ## seconds until it looks again whether the junction is free of cars crossing its way
 	var loose := false           ## off its line across a junction, picking its own way round what is there
 	var want_dir := Vector2.ZERO
@@ -112,6 +113,7 @@ var player_vel := Vector2.ZERO
 var player_dir := Vector2.UP
 var holds := {}                ## junctions the police keep closed for a convoy -> the road that may still empty into it, or -1
 var cleared := {}              ## roads a convoy comes along -> whether it goes from their a to their b
+var urgent: Emergency = null   ## the ambulance, fire engine or police car on call that everybody makes room for
 var chasers: Array = []        ## Trouble's police and angry riders on the move
 var _paths := 0.0             ## metres of road near the rider that people walk along
 var player_lift := 0.0
@@ -479,6 +481,17 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 		if ahead > 0.0 and ahead < look + hl + 1.5 and absf(to.dot(side)) < hw + 0.6:
 			want = minf(want, maxf(0.0, (ahead - hl - 1.2) * 0.9 + maxf(0.0, h.speed * h.dir.dot(a.dir))))
 
+	a.yielding = false
+	if urgent != null and not a.turning:
+		var off := urgent.ahead(a)
+		if off < INF:
+			a.yielding = true
+			a.back = 0.0
+			dodge = 0.0
+			var over := absf(a.lat) > absf(_span(a).x) - 0.3 # at the kerb by now
+			want = minf(want, 0.0 if over and off < Emergency.STAND else (2.4 if off < Emergency.STAND else 4.5))
+			if off < Emergency.STAND:
+				a.stuck = 0.0
 	if not a.turning:
 		var node := e.b if a.fwd else e.a
 		var left := (e.length - a.s if a.fwd else a.s) - graph.node_trim[node] - graph.stop_back(node, e)
@@ -531,6 +544,8 @@ func _span(a: Agent) -> Vector2:
 		lo = Convoy.ROOM + hw * 0.5
 	elif cleared.has(e.id):
 		lo = maxf(lo, 0.7) # and nobody across the middle
+	if a.yielding: # hard against the kerb
+		return Vector2(maxf(lo, hi - (0.9 if LIGHT[a.kind] else 0.15)), hi)
 	if e.dug == 1:
 		var pit := _pit(a)
 		var gone: bool = pit.y > HALF_LEN[a.kind] + 1.0
@@ -751,6 +766,8 @@ static func _touching(a: Agent, p: Vector2, d: Vector2, b: Agent) -> float:
 
 ## Room to move there: nobody in the way, or at least no deeper into those already touching.
 func _room(a: Agent, p: Vector2, d: Vector2) -> bool:
+	if urgent != null and urgent.bars(a, p, d):
+		return false
 	if a.flee > 0.0:
 		return true
 	# locked in the middle of a junction: mirrors fold in and it squeezes by, a hand's breadth at most
@@ -896,7 +913,7 @@ func _drive(a: Agent, dt: float) -> void:
 	if e.dug == 1:
 		var pit := _pit(a)
 		held = pit.x < HALF_LEN[a.kind] + 0.8 and pit.y < 0.0 and (a.lat * sgn > span.y + 0.15 or e.pit_kind == Roadworks.MIDDLE and a.lat * sgn < span.x - 0.15)
-	a.lat = move_toward(a.lat, a.want_lat, 0.9 * dt if held else clampf(a.speed * 0.4, 1.0 if cleared.get(e.id) == a.fwd else (0.8 if LIGHT[a.kind] else 0.5) if a.dodge != 0.0 else 0.0, 1.5) * dt)
+	a.lat = move_toward(a.lat, a.want_lat, 0.9 * dt if held else clampf(a.speed * 0.4, 1.0 if a.yielding or cleared.get(e.id) == a.fwd else (0.8 if LIGHT[a.kind] else 0.5) if a.dodge != 0.0 else 0.0, 1.5) * dt)
 	if held:
 		a.speed = minf(a.speed, 0.0)
 	var on := a.s + a.speed * dt * sgn
@@ -1180,7 +1197,7 @@ func _walk(w: Walker, dt: float) -> void:
 		if w.s < ends.x and w.way < 0.0 or w.s > w.edge.length - ends.y and w.way > 0.0:
 			w.way = -w.way
 			w.dir = w.edge.dir * w.way
-		if rng.randf() < dt * 0.05 and w.edge.inner == 0.0 and w.edge.dug == 0 and not cleared.has(w.edge.id) and not (w.edge.rail and _train_near(w.pos)):
+		if rng.randf() < dt * 0.05 and w.edge.inner == 0.0 and w.edge.dug == 0 and not cleared.has(w.edge.id) and not (urgent != null and urgent.roads.has(w.edge.id)) and not (w.edge.rail and _train_near(w.pos)):
 			w.cross = -signf(w.lat)
 	if w.aside != Vector2.ZERO: # a few quick steps out of the way
 		w.hop = w.hop.move_toward(w.aside, dt * 6.5)

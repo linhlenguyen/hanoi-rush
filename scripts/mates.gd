@@ -4,6 +4,8 @@ class_name Mates extends Node3D
 ## with you to hand you something: fuel, food, or a quick fix. More often with each piece you wear. Late at night, street
 ## racers come through too.
 
+const HELP := false                ## switched off for now, with all of the club's gear: see Gear.CLUB. The racers still ride
+
 const NAMES := ["Tuấn", "Hùng", "Sơn", "Dũng", "Thảo", "Long", "Vân", "Kiên", "Trang", "Nam", "Hiếu", "Oanh"]
 const KIND := Color("ffd98a")       ## friendly words: their bubble stays round
 const HERE := ["Có tôi đây!", "Để tôi giúp!", "Anh em với nhau mà!"]
@@ -72,15 +74,16 @@ func new_day() -> void:
 	rng.seed = hash("mates%d%s" % [GS.day, GS.night])
 
 func step(dt: float) -> void:
-	_call_for_help(dt)
-	_gifts(dt)
+	if HELP:
+		_call_for_help(dt)
+		_gifts(dt)
 	if GS.night:
 		_race_by(dt)
 
 # ---------------------------------------------------------------- being helped
 ## Whether you wear anything that brings them.
 func member() -> bool:
-	return GS.boon("rescue") > 0.0
+	return HELP and GS.boon("rescue") > 0.0
 
 ## Whoever is on the way to you.
 func coming() -> Array:

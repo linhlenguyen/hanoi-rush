@@ -242,6 +242,7 @@ func _settings(s: Rect2) -> void:
 	_head(s, "Settings")
 	var y := s.position.y + 27
 	var rows := [["Pixels", ["chunky", "fine", "sharp"][pixels], "pixels", true],
+			["Graphics", "cel-shaded" if Cel.on else "standard", "look", true],
 			["Camera", ("isometric" if still else "aerial") if iso else "chase", "view", true],
 			["Radio", Sfx.radio.station_name() if Sfx.radio.station >= 0 else "off", "radio", true],
 			["Radio volume", ["quiet", "normal", "loud"][Sfx.radio.level], "radio_level", Sfx.radio.station >= 0],

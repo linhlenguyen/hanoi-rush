@@ -31,7 +31,7 @@ static func raise(b: CityBuilder) -> void:
 	mi.mesh = k.build()
 	mi.transform = CityBuilder.Batch.frame
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/ground.gdshader")
+	Cel.dress(mat, "ground")
 	mi.material_override = mat
 	b.add_child(mi)
 	_court(b)

@@ -5,10 +5,10 @@ render_mode cull_disabled, diffuse_lambert, specular_disabled;
 // UV: 0 to 1 along the row, and 0 at the root to 1 at the tip.
 #include "res://shaders/linear.gdshaderinc"
 global uniform vec2 wind;       // direction times strength
+global uniform float rice_wave; // how far the waves have rolled, in radians: main.gd adds to it, faster in more wind
 global uniform vec3 rider;
 global uniform float wetness;
-uniform float strength = 0.2;   // how far a gust bends the tips, in metres
-uniform float speed = 2.2;
+uniform float strength = 0.14;   // how far a gust bends the tips, in metres
 uniform float lean = 0.13;      // rows tip a little to either side, so that none is ever seen edge on
 uniform float push_radius = 1.7;
 uniform float push_strength = 0.6;
@@ -27,15 +27,13 @@ void vertex() {
 	paint = lin(INSTANCE_CUSTOM.rgb);
 	seed = floor(h1(dot(o.xz, vec2(0.731, 1.137))) * 64.0);
 	at = vec2(UV.x * length(MODEL_MATRIX[0].xyz), UV.y);
-	float blow = length(wind);
-	vec2 dir = blow > 0.05 ? wind / blow : vec2(0.85, 0.52);
-	float along = dot(w.xz, dir);
-	float across = dot(w.xz, vec2(-dir.y, dir.x));
-	float pace = speed * (1.0 + 0.6 * min(blow, 1.5));
-	gust = sin(along * 0.35 - TIME * pace + 1.4 * sin(across * 0.09 + TIME * 0.3)) * 0.5 + 0.5;
-	float cross_wave = sin(across * 0.7 - TIME * pace * 0.7) * 0.2;
-	float flutter = sin(TIME * 5.0 + seed + w.x * 2.0) * 0.08;
-	vec2 bend = dir * (gust * gust + cross_wave + flutter) * strength * (1.0 + 1.3 * min(blow, 1.5));
+	const vec2 WAY = vec2(0.853, 0.522); // the waves always roll this way: turning them with the wind would whip the far fields about
+	float along = dot(w.xz, WAY);
+	float across = dot(w.xz, vec2(-WAY.y, WAY.x));
+	gust = sin(along * 0.35 - rice_wave + 1.4 * sin(across * 0.09 + rice_wave * 0.2)) * 0.5 + 0.5;
+	float cross_wave = sin(across * 0.7 - rice_wave * 0.7) * 0.1;
+	float flutter = sin(TIME * 1.3 + seed + w.x * 2.0) * 0.04;
+	vec2 bend = (WAY * 0.7 * (1.0 - min(length(wind), 1.0)) + wind * 1.8) * (gust * gust + cross_wave + flutter) * strength;
 	vec2 away = w.xz - rider.xz;
 	float far = length(away);
 	float push = (1.0 - smoothstep(0.2, push_radius, far)) * (1.0 - smoothstep(0.0, 1.5, abs(w.y - rider.y)));

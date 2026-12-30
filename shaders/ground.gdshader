@@ -24,6 +24,10 @@ void fragment() {
 	float fade = clamp(1.0 - length(VERTEX) / 45.0, iso, 1.0);
 	float grit = hash(floor(w.xz * 5.0)) - 0.5;
 	float patch_n = noise(w.xz * 0.23) - 0.5;
+#ifdef CEL
+	grit = 0.0;
+	patch_n = 0.0;
+#endif
 	vec3 c = v_col * (1.0 + grit * 0.22 * fade + patch_n * 0.3);
 	if (UV.x > 0.5) { // paved tiles
 		vec2 t = abs(fract(w.xz / 1.2) - 0.5);

@@ -21,6 +21,7 @@ var errand := Errand.new()     ## someone stuck at the roadside
 var mates := Mates.new()       ## riders who help you if you wear their gear, and racers
 var roadworks := Roadworks.new()
 var convoy := Convoy.new()     ## special guests under escort, now and then
+var emergency := Emergency.new() ## ambulances, fire engines and police cars on call
 var festive := Festive.new()   ## what the streets wear on special days
 var player: PlayerBike
 var cam := Camera3D.new()
@@ -159,6 +160,8 @@ func _ready() -> void:
 	roadworks.setup(self)
 	world.add_child(convoy)
 	convoy.setup(self)
+	world.add_child(emergency)
+	emergency.setup(self)
 	_lights()
 	_make_markers()
 	hud.game = self
@@ -273,6 +276,8 @@ func _lights() -> void:
 	cam.far = 700.0
 	world.add_child(cam)
 	cam.make_current()
+	Cel.ink(cam)
+	Cel.turn(_cel, env)
 	rain.amount = 420
 	rain.lifetime = 0.7
 	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -354,10 +359,12 @@ func _daylight(minute: float) -> void:
 	env.ambient_light_energy = lerpf(0.62 * shade_gain[0] * (1.0 - 0.24 * gloom), 0.5 * shade_gain[1], night)
 	env.fog_light_color = low
 	var gust := GS.weather.gust(minute, Time.get_ticks_msec() / 1000.0)
+	_blow = minf(gust.length(), 1.3)
 	RenderingServer.global_shader_parameter_set("wind", gust.limit_length(1.3)) # trees bend only so far
 	RenderingServer.global_shader_parameter_set("sky_top", Vector3(top.r, top.g, top.b)) # for the water to mirror
 	RenderingServer.global_shader_parameter_set("sky_low", Vector3(low.r, low.g, low.b))
 	env.fog_density = (0.0042 + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0) + (0.0 if _iso_on else 0.03 * _blind * minf(1.0, 12.0 / maxf(1.0, cam.position.distance_to(player.position)))) # zoomed out you still see yourself
+	Cel.fog(env.fog_density)
 	env.fog_sky_affect = 0.35 * (1.0 - 0.8 * GS.weather.gloom(minute)) + 0.75 * _blind
 	_mist_tint = low
 	RenderingServer.global_shader_parameter_set("night", clampf(night + dusk * 0.25 + grey * 0.12 + gloom * 0.1, 0.0, 1.0))
@@ -691,6 +698,7 @@ func _title() -> void:
 	errand.clear()
 	mates.clear()
 	convoy.clear()
+	emergency.clear()
 	intrigue.clear()
 	festive.clear()
 	GS.works = []
@@ -790,6 +798,7 @@ func begin_day(late := false) -> void:
 	errand.new_day()
 	mates.new_day()
 	convoy.new_day()
+	emergency.new_day()
 	intrigue.new_day()
 	festive.dress(GS.events)
 	roadworks.dress()
@@ -933,6 +942,10 @@ func _menu(what: String) -> void:
 		"pixels":
 			pixels = (pixels + 1) % 3
 			_fit_view()
+			_save_settings()
+		"look":
+			_cel = not _cel
+			Cel.turn(_cel, env)
 			_save_settings()
 		"view":
 			_switch_view()
@@ -1234,6 +1247,7 @@ func _physics_process(dt: float) -> void:
 		errand.step(dt)
 		mates.step(dt)
 		convoy.step(dt)
+		emergency.step(dt)
 		intrigue.step(dt)
 		traffic_us = lerpf(traffic_us, Time.get_ticks_usec() - t0, 0.01)
 		train.step(dt, GS.minute, player.pos)
@@ -1377,10 +1391,15 @@ func _red_lights() -> void:
 		elif d > 40.0:
 			_red_node = -1
 
+var _blow := 0.0                    ## the strength of the wind this instant
+var _rice := 0.0                    ## how far the waves have rolled over the rice, in radians
+
 func _process(dt: float) -> void:
 	if get_window().content_scale_size != _sheet():
 		_fit_view()
 	_daylight(GS.minute)
+	_rice = fposmod(_rice + minf(dt, 0.1) * (0.6 + 0.9 * minf(_blow, 1.5)), TAU * 10.0) # rice.gdshader takes 1, 0.7 and 0.2 of it, so it wraps unseen
+	RenderingServer.global_shader_parameter_set("rice_wave", _rice)
 	if _greet > 0.0 and state == RIDE:
 		_greet -= minf(dt, 0.05) # a slow first moment does not count: the street has to be seen
 		if _greet <= 0.0:
@@ -1612,11 +1631,13 @@ func on_screen(p: Vector2, y: float) -> Vector2:
 	return q if Rect2(0, 0, 1, 1).has_point(q) else Vector2.INF
 
 const SETTINGS := "user://settings.cfg"
+var _cel := OS.get_cmdline_user_args().has("--cel") ## the look chosen in Settings: true for cel-shaded
 
 func _load_settings() -> void:
 	var f := ConfigFile.new()
 	if f.load(SETTINGS) == OK:
 		pixels = clampi(int(f.get_value("view", "pixels", pixels)), 0, 2)
+		_cel = bool(f.get_value("view", "cel_shaded", _cel))
 		Touch.mode = clampi(int(f.get_value("view", "touch", 0)), 0, 2)
 		if bool(f.get_value("view", "sideways", false)):
 			Touch.lay(true)
@@ -1641,6 +1662,7 @@ func _save_settings() -> void:
 	if GS.saving:
 		var f := ConfigFile.new()
 		f.set_value("view", "pixels", pixels)
+		f.set_value("view", "cel_shaded", Cel.on)
 		f.set_value("view", "touch", Touch.mode)
 		f.set_value("view", "isometric", iso)
 		f.set_value("view", "by_hand", still)

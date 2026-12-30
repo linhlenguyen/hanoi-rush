@@ -443,7 +443,7 @@ func _in_the_way() -> bool:
 	for c in game.train.crossings:
 		if c.closed and c.at.distance_to(player.pos) < 35.0:
 			return false
-	if game.convoy.holds_up(player.pos):
+	if game.convoy.holds_up(player.pos) or game.emergency.holds_up(player.pos):
 		return false
 	for a in traffic.agents:
 		var r: Vector2 = a.pos - player.pos

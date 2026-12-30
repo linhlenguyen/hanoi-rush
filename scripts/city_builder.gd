@@ -193,9 +193,9 @@ func build(g: RoadGraph) -> void:
 	made = CityData.current()
 	rng.seed = 36
 	_sign_mat = ShaderMaterial.new()
-	_sign_mat.shader = load("res://shaders/sign.gdshader")
+	Cel.dress(_sign_mat, "sign")
 	var facade := ShaderMaterial.new()
-	facade.shader = load("res://shaders/facade.gdshader")
+	Cel.dress(facade, "facade")
 	var cube := Models.get_mesh("cube")
 	var pm := Models.prop_material()
 	_b.house = Batch.new(cube, facade, 420.0)
@@ -223,7 +223,7 @@ func build(g: RoadGraph) -> void:
 		_b[k] = Batch.new(Models.get_mesh(k), Models.leaf_material(), 230.0)
 	for k in ["well", "hip", "dinh", "cong_lang"]:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 420.0)
-	for k in TapThe.REACH.keys() + ["tin_sheet"]:
+	for k in TapThe.REACH.keys() + ["tin_sheet", "wedge"]:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 230.0)
 	_b.roof_panel = Batch.new(Models.get_mesh("roof_panel"), pm, 420.0)
 	for k in ["car", "suv", "mpv", "taxi", "taxi_hatch", "taxi_mpv", "ambulance", "bus"]: # waiting at the airport, at schools and hospitals
@@ -539,7 +539,7 @@ func _sign(text: String, p: Vector2, y: float, w: float, h: float, out: Vector2)
 # ---------------------------------------------------------------- ground
 func _roads() -> void:
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/ground.gdshader")
+	Cel.dress(mat, "ground")
 	Tunnel.open(mat, graph, true)
 	var k := MeshKit.new()
 	var pave := Color("a39a8c")
@@ -985,10 +985,15 @@ func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vecto
 		block(front - out * 0.12, hh + 0.4, Vector3(w, 0.8, 0.2), out, col.lightened(0.1))
 		var top := rng.randf()
 		if style == 0 and top < 0.35: # corrugated tin shed over the terrace
-			var bs := facing(out) * Basis(Vector3.RIGHT, 0.1)
+			var bs := facing(out) * Basis(Vector3.RIGHT, SHED_TILT)
 			_b.cube.add(Transform3D(bs.scaled_local(Vector3(w * 0.98, 0.1, depth * 0.7)), v3(c, hh + 2.3)), _pick(TIN) * Color(1, 1, 1, 0))
-			for sx in [-0.45, 0.45]:
-				block(c + e.dir * w * sx + out * depth * 0.3, hh + 1.2, Vector3(0.1, 2.2, 0.1), out, Color("6e6a61"))
+			terraces.append(_houses.size() - 1)
+			for sx in [-0.45, 0.45]: # a rail under each side, on posts from front to back
+				var iron := Color("6e6a61")
+				_b.cube.add(Transform3D(bs.scaled_local(Vector3(0.1, 0.12, depth * 0.69)), v3(c + e.dir * w * sx, hh + 2.2)), iron * Color(1, 1, 1, 0))
+				for at: float in shed_posts(depth):
+					var up := 2.16 - depth * at * tan(SHED_TILT)
+					block(c + e.dir * w * sx + out * depth * at, hh + up * 0.5, Vector3(0.12, up, 0.12), out, iron)
 		elif top < 0.7:
 			block(c - out * depth * 0.2, hh + 1.1, Vector3(w * 0.6, 2.2, 3.0), out, col.darkened(0.1))
 		if rng.randf() < 0.55: # steel water tank
@@ -1092,6 +1097,13 @@ func _tank(p: Vector2, y: float, along: Vector2) -> void:
 	var bs := facing(along) * Basis(Vector3.RIGHT, PI / 2)
 	_b.tank.add(Transform3D(bs.scaled_local(Vector3(1.05, 1.7, 1.05)), v3(p, y + 1.25)), Color(0.76, 0.79, 0.81, 0.0))
 	block(p, y + 0.35, Vector3(1.0, 0.7, 0.7), along, Color("7b7e80"))
+
+const SHED_TILT := 0.1             ## slope of the tin over a terrace
+var terraces: Array = []           ## houses with one
+
+## Where the posts of such a roof stand, as shares of the depth: at both ends, and between them on a deep house.
+static func shed_posts(depth: float) -> Array:
+	return [-0.32, 0.3] if depth < 8.0 else [-0.32, 0.0, 0.3]
 
 const CUPOLAS := 0.05               ## share of the French-style houses with a dome on top
 
@@ -1620,7 +1632,7 @@ func _promenade(way: CityData.Shore) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.build()
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/ground.gdshader")
+	Cel.dress(mat, "ground")
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
@@ -2454,6 +2466,7 @@ func sample_airport() -> Node3D:
 func _finished(n: CityBuilder) -> Node3D:
 	if n._sign_texts.size() > _sign_texts.size(): # a name no sign in the city bears yet
 		n._sign_mat = _sign_mat.duplicate()
+		Cel.dress(n._sign_mat, "sign")
 		n._b.sign.mat = n._sign_mat
 		n.ready.connect(n._make_atlas, CONNECT_ONE_SHOT)
 	for k in n._b:
@@ -2605,7 +2618,7 @@ var pools := MeshKit.new() # the surfaces of the village ponds, laid by FarBank.
 
 func _water(mesh: Mesh, at: Vector3, tint: Color, shallow := 0.0, look := "water") -> void:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/%s.gdshader" % look)
+	Cel.dress(m, look)
 	m.set_shader_parameter("tint", tint)
 	if look == "water":
 		m.set_shader_parameter("shallow", shallow)
@@ -2645,7 +2658,7 @@ func _bay(way: CityData.Shore, willows: bool, tint: Color) -> void:
 	var gm := MeshInstance3D.new()
 	gm.mesh = grass.build()
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/ground.gdshader")
+	Cel.dress(mat, "ground")
 	gm.material_override = mat
 	add_child(gm)
 	_water(water.build(), v3(way.c, 0.05), tint)
@@ -2686,7 +2699,7 @@ func _pond(c: Vector2, r: Vector2, willows: bool, tint: Color, rim := 0.0, way: 
 	var gm := MeshInstance3D.new()
 	gm.mesh = grass.build()
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/ground.gdshader")
+	Cel.dress(mat, "ground")
 	gm.material_override = mat
 	gm.transform = Batch.frame
 	add_child(gm)
@@ -2780,7 +2793,7 @@ func _river() -> void:
 	var haze := MeshInstance3D.new()
 	haze.mesh = beyond
 	var earth := ShaderMaterial.new()
-	earth.shader = load("res://shaders/earth.gdshader")
+	Cel.dress(earth, "earth")
 	Tunnel.open(earth, graph)
 	haze.material_override = earth
 	haze.position.y = -1.6
