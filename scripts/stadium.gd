@@ -117,7 +117,7 @@ static func _front(b: CityBuilder) -> void:
 	for x: float in [-20.0, -16.5, 16.5, 20.0]: # flags along the roof
 		_box(b, x, 12.2, back, Vector3(0.12, 3.4, 0.12), STEEL)
 		_box(b, x + 0.9, 13.2, back, Vector3(1.7, 1.1, 0.06), Color("d8241c"), 0.12)
-		_box(b, x + 0.9, 13.2, back, Vector3(0.4, 0.4, 0.09), Color("ffd428"), 0.25)
+		b.flag_star(Vector2(x + 0.9, back), 13.2, 1.1, D, 0.1)
 
 static func _scoreboard(b: CityBuilder) -> void:
 	for z: float in [-3.0, 3.0]:

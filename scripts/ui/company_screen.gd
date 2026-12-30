@@ -19,7 +19,7 @@ func open() -> void:
 	note = ""
 	_sure = ""
 	_scroll = 0
-	map.zoom = 1.0
+	map.zoom = 0.0 # all of it
 	map.focus = CityData.WORLD.get_center()
 	show()
 	queue_redraw()

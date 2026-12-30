@@ -156,4 +156,4 @@ static func _front(b: CityBuilder) -> void:
 		_box(b, x, 13.85, 8.3, Vector3(1.9, 0.25, 1.3), SLATE)
 	_box(b, 0, 17.0, 5.6, Vector3(0.14, 4.4, 0.14), Color("d8d8d4"))
 	_box(b, 1.3, 18.3, 5.6, Vector3(2.4, 1.6, 0.1), Color("da251d"), 0.3)
-	_box(b, 1.3, 18.3, 5.6, Vector3(0.6, 0.6, 0.16), Color("ffdf2b"), 0.4)
+	b.flag_star(Vector2(-1.3, -5.6), 18.3, 1.6, F)

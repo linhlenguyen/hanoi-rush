@@ -7,7 +7,7 @@ const HALF := Vector2(13, 10)
 const FLOORS := 10
 const RISE := 3.2
 const LOBBY := 4.8
-const LOOKS := {"HOA ĐÀO": ["f2dccf", "fbf4ec", "a8553f"]}   ## walls, trim, roof
+const LOOKS := {"HOA ĐÀO": ["f2dccf", "fbf4ec", "a8553f"], "NỘI BÀI": ["dfe6ea", "ffffff", "2c5b9b"]}   ## walls, trim, roof
 const PLAIN := ["efe6d2", "ffffff", "3f6f7c"]
 
 static func _box(b: CityBuilder, x: float, y: float, z: float, size: Vector3, col: Color, glow := 0.0) -> void:
@@ -72,3 +72,4 @@ static func raise(b: CityBuilder, label: String) -> void:
 	for i in 3:
 		_box(b, 6.6 + i * 1.5, 3.5, front + 5.4, Vector3(0.1, 7.0, 0.1), Color("d8d8d4"))
 		_box(b, 7.15 + i * 1.5, 6.3, front + 5.4, Vector3(1.0, 0.8, 0.06), [Color("da251d"), Color("f4f4ef"), roof][i], 0.2)
+	b.flag_star(Vector2(7.15, front + 5.4), 6.3, 0.8, D, 0.1)

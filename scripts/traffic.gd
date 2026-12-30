@@ -56,6 +56,7 @@ class Agent:
 	var c3: Vector2
 	var u := 0.0
 	var ulen := 1.0
+	var arc := PackedVector2Array() ## the way round a roundabout, in even steps; empty at other junctions
 	var next: RoadGraph.Edge
 	var node := -1               ## the junction being crossed
 	var next_lat: float
@@ -72,6 +73,7 @@ class Agent:
 	var dodge := 0.0
 	var lift := 0.0              ## metres above the ground, on a flyover
 	var held := false            ## waiting behind the rider
+	var giving := 0.0            ## seconds until it looks again whether the junction is free of cars crossing its way
 	var loose := false           ## off its line across a junction, picking its own way round what is there
 	var want_dir := Vector2.ZERO
 	var veer := 1.0              ## the side it went round last
@@ -108,6 +110,8 @@ var walkers: Array[Walker] = []
 var player_pos := Vector2.ZERO
 var player_vel := Vector2.ZERO
 var player_dir := Vector2.UP
+var holds := {}                ## junctions the police keep closed for a convoy -> the road that may still empty into it, or -1
+var cleared := {}              ## roads a convoy comes along -> whether it goes from their a to their b
 var chasers: Array = []        ## Trouble's police and angry riders on the move
 var _paths := 0.0             ## metres of road near the rider that people walk along
 var player_lift := 0.0
@@ -155,7 +159,7 @@ func _layer(model: String, n: int) -> MultiMesh:
 	mm.instance_count = n
 	Models.whiten(mm)
 	mm.visible_instance_count = 0
-	mm.custom_aabb = AABB(Vector3(-1200, -5, -1200), Vector3(2400, 30, 2400))
+	mm.custom_aabb = AABB(Vector3(-1500, -5, -1500), Vector3(3000, 30, 3000))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = Models.prop_material()
@@ -225,7 +229,7 @@ func _scan_edges(minute: float) -> void:
 		if c.distance_to(player_pos) > SPAWN_MAX:
 			continue
 		var lanes: float = 0.6 if e.deck and not e.bridge else [0.10, 0.75, 1.5][e.type]
-		if e.shut or e.extra > 0.0 or e.crowd and graph.gathered(minute) or e.clinic or e.school and Civic.waiting(minute) > 0.3:
+		if e.shut and e.dug == 0 or e.extra > 0.0 or e.crowd and graph.gathered(minute) or e.clinic or e.school and Civic.waiting(minute) > 0.3:
 			_busy_edges.append(e)
 		if not e.deck and not _nobody(e):
 			_paths += minf(e.length, 200.0)
@@ -260,9 +264,14 @@ func _populate(_minute: float) -> void:
 		_spawn_walker(min_d if _filling else sight - 5.0)
 	_filling = false
 
+## A spot along a street to appear at, never on a roundabout.
+func _somewhere(e: RoadGraph.Edge, margin: float) -> float:
+	var ring := RoadGraph.RING + 2.0
+	return rng.randf_range(ring if graph.rings.has(e.a) else margin, e.length - (ring if graph.rings.has(e.b) else margin))
+
 func _spawn(min_d: float) -> void:
 	var e := _pick_edge()
-	if e.rail or e.shut or e.length < 12.0:
+	if e.rail or e.shut or e.length < 12.0 or cleared.has(e.id):
 		return
 	var a := Agent.new()
 	var r := rng.randf()
@@ -284,8 +293,11 @@ func _spawn(min_d: float) -> void:
 		a.kind = BIKE
 	a.edge = e
 	a.fwd = rng.randf() < 0.5
-	a.s = rng.randf_range(4.0, e.length - 4.0)
+	a.s = _somewhere(e, 4.0)
 	a.lat = _lane(a.kind, e, a.fwd)
+	if e.dug == 1:
+		var most := _span(a).y
+		a.lat = clampf(a.lat, -most, most)
 	a.want_lat = a.lat
 	a.dir = e.way(a.s) if a.fwd else -e.way(a.s)
 	a.pos = e.at(a.s, a.lat)
@@ -376,6 +388,7 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 	var bar_wide := 0.0
 	var close: Array = []
 	_close[a] = close
+	var beside: Array = []       # everyone alongside or a little ahead, for a car that looks for a way round
 	if a.back <= 0.0 or close.is_empty():
 		var probe := a.pos + a.dir * (hl + look * 0.5)
 		var kx := floori(probe.x / HASH)
@@ -393,6 +406,8 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 					if rel.length_squared() < touch * touch:
 						close.append(b)
 					var along := rel.dot(a.dir)
+					if not LIGHT[a.kind] and along > -hl - 3.0 and along < look + hl + 5.0:
+						beside.append(b)
 					if along <= 0.1 or along > look + hl + 5.0:
 						continue
 					var across := rel.dot(side)
@@ -414,7 +429,10 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 						bar_across = across
 						bar_wide = hw + bw + 0.25
 	if bar != null:
-		dodge = _way_past(a, bar, bar_across, bar_wide)
+		if LIGHT[a.kind]:
+			dodge = _way_past(a, bar, bar_across, bar_wide)
+		elif not a.turning and bar.speed < 2.5:
+			dodge = _round(a, bar, bar_across, bar_wide, beside)
 	# the player
 	a.held = false
 	var pr := player_pos - a.pos
@@ -422,6 +440,12 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 	if absf(player_lift - a.lift) < LEVEL and pa > 0.0 and pa < look + hl + 1.5 and absf(pr.dot(side)) < hw + 0.65:
 		want = minf(want, maxf(0.0, (pa - hl - 1.3) * 0.9 + maxf(0.0, player_vel.dot(a.dir))))
 		dodge = -signf(pr.dot(side))
+		if not LIGHT[a.kind]: # a car goes round someone at the kerb when its own half has room
+			_rider.pos = player_pos
+			_rider.speed = INF
+			# someone out in the road is blocking it: the car waits, and before long somebody calls the police
+			var kerb := absf(e.lat_of(player_pos)) > e.half - 2.0
+			dodge = 0.0 if a.turning or not kerb or player_vel.length_squared() > 4.0 else _round(a, _rider, pr.dot(side), hw + 0.9, beside)
 		a.held = want < 1.2 and player_vel.length_squared() < 1.0
 		if a.honk <= 0.0 and a.speed > 1.0 and pa < 7.0:
 			a.honk = rng.randf_range(3.0, 8.0)
@@ -438,15 +462,19 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 	if not a.turning:
 		var node := e.b if a.fwd else e.a
 		var left := (e.length - a.s if a.fwd else a.s) - graph.node_trim[node] - graph.stop_back(node, e)
-		if left < 14.0 and left > 0.3:
+		if left < 14.0 and (left > 0.3 or holds.has(node)): # an officer stops those past the line as well
 			var st := graph.signal_state(node, e, clock)
 			var jumper: bool = LIGHT[a.kind] and a.bold > 0.93
-			if _knots.get(node, 0) >= (5 if LIGHT[a.kind] else 3): # let the junction clear first
+			if holds.has(node): # an officer's hand goes before the lights
+				st = 2 if _halted(a, node) else 0
+				jumper = false
+			var knot: bool = st != 2 and _knots.get(node, 0) >= (5 if LIGHT[a.kind] else 3) and a.stuck < 3.0 + a.bold * 3.0
+			if knot: # let the junction clear first, but not for ever
 				st = 2
 				jumper = false
 			if (st == 2 or (st == 1 and left > 4.0)) and not jumper:
 				want = minf(want, maxf(0.0, (left - hl - 0.8) * 0.8))
-				if left < hl + 3.0:
+				if left < hl + 3.0 and not knot:
 					a.stuck = 0.0
 	if train and not train.closed.is_empty():
 		want = _at_barrier(a, want, hl)
@@ -459,6 +487,12 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 		if a.loose:
 			_steer(a)
 
+## Whether an officer at that junction keeps it back. Those still in the convoy's lane go on ahead of it.
+func _halted(a: Agent, node: int) -> bool:
+	if holds.get(node, a.edge.id) == a.edge.id:
+		return false
+	return cleared.get(a.edge.id) != a.fwd or absf(a.lat) - HALF_WID[a.kind] > Convoy.ROOM - 0.3
+
 ## How far left and right in its own lane a vehicle may go, metres from the middle of the road.
 func _span(a: Agent) -> Vector2:
 	var e := a.edge
@@ -469,14 +503,35 @@ func _span(a: Agent) -> Vector2:
 		lo = e.inner + hw * 0.5
 	elif e.type > 0 and not e.deck and LIGHT[a.kind] and a.over > 0.0:
 		lo = -1.8 # past something that stands in the way
+	elif e.type > 0 and not e.deck and not LIGHT[a.kind] and a.over > 0.0:
+		lo = -2.2
 	elif a.kind <= BIKE_LOAD and e.type > 0 and a.bold > 0.8 and not e.deck:
 		lo = -1.0 # the brave spill over the centre line
+	if cleared.get(e.id) == a.fwd: # over to the side for the convoy
+		lo = Convoy.ROOM + hw * 0.5
+	elif cleared.has(e.id):
+		lo = maxf(lo, 0.7) # and nobody across the middle
+	if e.dug == 1:
+		var pit := _pit(a)
+		if pit.x < Roadworks.APPROACH and pit.y < HALF_LEN[a.kind] + 1.0:
+			hi = minf(hi, Roadworks.PIT[e.type] - 0.1 - hw)
 	return Vector2(minf(lo + hw * 0.5, hi), hi)
+
+## How far ahead the roadworks on this one's side of the street begin, and how far behind it they end.
+func _pit(a: Agent) -> Vector2:
+	var e := a.edge
+	if e.dug != 1 or a.fwd != (e.pit_side > 0.0):
+		return Vector2(INF, INF)
+	return Vector2(e.pit.x - a.s, a.s - e.pit.y) if a.fwd else Vector2(a.s - e.pit.y, e.pit.x - a.s)
 
 ## Which way to edge past something ahead: -1 left, 1 right, to the nearer side with room; 0 when there is none.
 func _way_past(a: Agent, b: Agent, across: float, need: float) -> float:
-	if not LIGHT[a.kind] or a.turning:
+	if a.turning:
 		return -signf(across) if across != 0.0 else (1.0 if a.bold > 0.5 else -1.0)
+	if b.dir.dot(a.dir) < -0.5 and a.lat * (1.0 if a.fwd else -1.0) < HALF_WID[a.kind] + 0.4: # on the wrong side with someone coming: back over
+		a.over = 0.0
+		a.veer = 1.0
+		return 1.0
 	if b.speed < 0.6 and a.stuck > 0.6 and a.over <= 0.0:
 		var node := a.edge.b if a.fwd else a.edge.a
 		var left := a.edge.length - a.s if a.fwd else a.s
@@ -498,12 +553,77 @@ func _way_past(a: Agent, b: Agent, across: float, need: float) -> float:
 		a.veer = best
 	return best
 
+var _rider := Agent.new()      ## stands for the player where a car looks for a way round
+
+## The same for cars and what is bigger: over to where nobody is, in its own half of the road. After
+## waiting a while behind something that does not move it may cross the middle, if nobody is coming.
+func _round(a: Agent, b: Agent, across: float, need: float, beside: Array) -> float:
+	var sgn := 1.0 if a.fwd else -1.0
+	var at := a.lat * sgn
+	var side := Vector2(-a.dir.y, a.dir.x)
+	var hw: float = HALF_WID[a.kind]
+	if b.speed < 0.4 and a.stuck > 2.0 and a.over <= 0.0 and a.edge.type > 0 and not a.edge.deck and a.edge.inner == 0.0:
+		var node := a.edge.b if a.fwd else a.edge.a
+		var left := a.edge.length - a.s if a.fwd else a.s
+		if (left > 40.0 or not graph.signals.has(node)) and _nobody_coming(a):
+			a.over = 6.0
+	var span := _span(a)
+	var best := 0.0
+	var least := INF
+	for s: float in [-1.0, 1.0]:
+		var to := at + across + need * s
+		if to < span.x - 0.02 or to > span.y + 0.02:
+			continue
+		var free := true
+		for c: Agent in beside:
+			if c == b:
+				continue
+			var r := c.pos - a.pos
+			var align := absf(c.dir.dot(a.dir))
+			var wide: float = lerpf(HALF_LEN[c.kind], HALF_WID[c.kind], align) + hw + 0.12
+			var x := r.dot(side)
+			var ahead: bool = r.dot(a.dir) > HALF_LEN[a.kind] + HALF_LEN[c.kind]
+			if ahead and c.speed > 1.5 and c.dir.dot(a.dir) > 0.5: # gone by the time we are there
+				continue
+			if x > minf(0.0, to - at) - wide and x < maxf(0.0, to - at) + wide and signf(x) == s:
+				free = false
+				break
+		var cost := absf(to - at) - (0.6 if s == a.veer else 0.0)
+		if free and cost < least:
+			least = cost
+			best = s
+	if best != 0.0:
+		a.veer = best
+	return best
+
+## Whether the other half of the road is empty far enough ahead to go round something.
+func _nobody_coming(a: Agent) -> bool:
+	for c in agents:
+		var r := c.pos - a.pos
+		var along := r.dot(a.dir)
+		if c != a and along > 0.0 and along < 26.0 and c.dir.dot(a.dir) < 0.0 and absf(c.lift - a.lift) < LEVEL and absf(r.cross(a.dir)) < 5.0:
+			return false
+	return absf(player_lift - a.lift) > LEVEL or (player_pos - a.pos).dot(a.dir) < 0.0 or (player_pos - a.pos).dot(a.dir) > 26.0 or player_vel.dot(a.dir) > -1.0
+
 const TRIES := [0.0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6]
+
+## Where a vehicle is once it has done this much of its turn, 0 to 1, and which way it moves there.
+static func _on_turn(a: Agent, u: float) -> Vector2:
+	if a.arc.is_empty():
+		return a.c0.bezier_interpolate(a.c1, a.c2, a.c3, u)
+	var f := clampf(u, 0.0, 1.0) * (a.arc.size() - 1)
+	var i := mini(int(f), a.arc.size() - 2)
+	return a.arc[i].lerp(a.arc[i + 1], f - i)
+
+static func _along_turn(a: Agent, u: float) -> Vector2:
+	if a.arc.is_empty():
+		return a.c0.bezier_derivative(a.c1, a.c2, a.c3, u)
+	return _on_turn(a, minf(u + 0.02, 1.0)) - _on_turn(a, minf(u, 0.98))
 
 ## Whether there is tarmac at a spot in or beside the junction a vehicle is crossing.
 func _tarmac(a: Agent, p: Vector2) -> bool:
 	if p.distance_to(graph.nodes[a.node]) < graph.node_trim[a.node]:
-		return true
+		return not graph.rings.has(a.node) or p.distance_to(graph.nodes[a.node]) > RoadGraph.ISLAND + 0.5
 	for e: RoadGraph.Edge in [a.edge, a.next]:
 		var r := p - e.pa
 		if absf(r.dot(e.right)) < e.half - HALF_WID[a.kind] * 0.6 and r.dot(e.dir) > 0.0 and r.dot(e.dir) < e.length:
@@ -514,6 +634,14 @@ func _tarmac(a: Agent, p: Vector2) -> bool:
 func _steer(a: Agent) -> void:
 	var out := a.next.dir if a.fwd else -a.next.dir
 	var aim := a.c3 + out * 1.5 - a.pos
+	if not a.arc.is_empty(): # a little further round the ring
+		var near := 0
+		for i in a.arc.size():
+			if a.arc[i].distance_squared_to(a.pos) < a.arc[near].distance_squared_to(a.pos):
+				near = i
+		a.u = maxf(a.u, float(near) / (a.arc.size() - 1))
+		if near + 4 < a.arc.size():
+			aim = a.arc[near + 4] - a.pos
 	if aim.length_squared() < 0.01:
 		return
 	aim = aim.normalized()
@@ -594,17 +722,24 @@ static func _touching(a: Agent, p: Vector2, d: Vector2, b: Agent) -> float:
 func _room(a: Agent, p: Vector2, d: Vector2) -> bool:
 	if a.flee > 0.0:
 		return true
+	# locked in the middle of a junction: mirrors fold in and it squeezes by, a hand's breadth at most
+	var squeeze := clampf((a.stuck - 4.0) * 0.06, 0.0, 0.3) if a.turning else 0.0
 	for b in _close.get(a, []):
 		if absf(b.lift - a.lift) > LEVEL or b.hunted and not b.fuming:
 			continue
 		var deep := _touching(a, p, d, b)
-		if deep > 0.0 and deep >= _touching(a, a.pos, a.dir, b):
+		if deep > squeeze:
+			var was := _touching(a, a.pos, a.dir, b)
+			if deep < was or deep < was + 0.002 and (p - a.pos).dot(b.pos - a.pos) < 0.0: # or driving off from someone who leans on its side
+				continue
 			return false
 	return true
 
 ## Waits behind a closed barrier; anyone already past it hurries off the track.
 func _at_barrier(a: Agent, want: float, hl: float) -> float:
 	var e := a.edge
+	if e.deck: # above or below the rails
+		return want
 	if not a.turning:
 		var node := e.b if a.fwd else e.a
 		if train.closed.has(node):
@@ -642,8 +777,23 @@ func _drive(a: Agent, dt: float) -> void:
 	a.honk = maxf(0.0, a.honk - dt)
 	if not a.turning:
 		var node := e.b if a.fwd else e.a
+		a.giving = maxf(0.0, a.giving - dt)
 		if (e.length - a.s if a.fwd else a.s) - graph.node_trim[node] <= 0.0:
-			_begin_turn(a, node)
+			if _halted(a, node):
+				a.giving = 0.35
+				a.stuck = 0.0
+			if a.giving <= 0.0:
+				var ahead := a.fwd
+				_begin_turn(a, node)
+				if _held_at_ring(a) if not a.arc.is_empty() else not LIGHT[a.kind] and a.stuck < 7.0 + a.bold * 5.0 and _crossed(a):
+					a.turning = false
+					a.fwd = ahead
+					a.giving = 0.35
+			if a.giving > 0.0: # wait at the line
+				a.speed = 0.0
+				a.back = 0.0
+				a.stuck += dt
+				return
 
 	var acc := 4.0 if want > a.speed else 11.0
 	a.speed = move_toward(a.speed, want, acc * dt)
@@ -676,8 +826,8 @@ func _drive(a: Agent, dt: float) -> void:
 	if a.turning:
 		_lean(a, 0.0, dt)
 		var to := clampf(a.u + a.speed * dt / a.ulen, 0.0, 1.0)
-		var tp := a.c0.bezier_interpolate(a.c1, a.c2, a.c3, to)
-		var td := a.c0.bezier_derivative(a.c1, a.c2, a.c3, to)
+		var tp := _on_turn(a, to)
+		var td := _along_turn(a, to)
 		if not _room(a, tp, td.normalized() if td.length_squared() > 0.01 else a.dir): # turning on the spot needs room too
 			a.speed = 0.0
 			a.back = 0.0
@@ -693,8 +843,8 @@ func _drive(a: Agent, dt: float) -> void:
 			a.want_lat = a.next_lat
 			a.dir = a.edge.way(along) if a.fwd else -a.edge.way(along)
 		else:
-			var p := a.c0.bezier_interpolate(a.c1, a.c2, a.c3, a.u)
-			var d := a.c0.bezier_derivative(a.c1, a.c2, a.c3, a.u)
+			var p := _on_turn(a, a.u)
+			var d := _along_turn(a, a.u)
 			a.pos = p
 			for t: RoadGraph.Edge in [a.edge, a.next]:
 				if t.deck:
@@ -704,14 +854,20 @@ func _drive(a: Agent, dt: float) -> void:
 		return
 	# weave through gaps, the Hanoi way
 	var sgn := 1.0 if a.fwd else -1.0
-	if a.dodge != 0.0 and LIGHT[a.kind]:
-		a.want_lat += a.dodge * sgn * dt * 2.6
+	if a.dodge != 0.0:
+		a.want_lat += a.dodge * sgn * dt * (2.6 if LIGHT[a.kind] else 1.8)
 	elif a.kind >= BICYCLE:
 		a.want_lat = move_toward(a.want_lat, (e.half - hw - 0.2) * sgn, dt * 0.5)
 	var span := _span(a)
 	a.want_lat = clampf(a.want_lat * sgn, span.x, span.y) * sgn
 	var before := a.lat
-	a.lat = move_toward(a.lat, a.want_lat, clampf(a.speed * 0.4, 0.8 if LIGHT[a.kind] and a.dodge != 0.0 else 0.0, 1.5) * dt)
+	var held := false # beside the cones already, but not over far enough to pass them
+	if e.dug == 1:
+		var pit := _pit(a)
+		held = pit.x < HALF_LEN[a.kind] + 0.8 and pit.y < 0.0 and a.lat * sgn > span.y + 0.15
+	a.lat = move_toward(a.lat, a.want_lat, 0.9 * dt if held else clampf(a.speed * 0.4, 1.0 if cleared.get(e.id) == a.fwd else (0.8 if LIGHT[a.kind] else 0.5) if a.dodge != 0.0 else 0.0, 1.5) * dt)
+	if held:
+		a.speed = minf(a.speed, 0.0)
 	var on := a.s + a.speed * dt * sgn
 	if a.back > 0.0:
 		on = clampf(on, 1.0, e.length - 1.0)
@@ -734,6 +890,8 @@ func _drive(a: Agent, dt: float) -> void:
 
 ## Wedged in a junction: take another line to the same road, round whoever is in the way.
 func _swerve(a: Agent) -> void:
+	if not a.arc.is_empty(): # there is only the one way round
+		return
 	var d2 := a.next.dir if a.fwd else -a.next.dir
 	var trim := minf(graph.node_trim[a.next.a if a.fwd else a.next.b], a.next.length * 0.45)
 	var best := -1.0
@@ -771,6 +929,64 @@ func _swerve(a: Agent) -> void:
 	a.ulen = maxf(1.0, a.c0.distance_to(a.c3) * 1.08)
 	a.u = 0.0
 
+## Whether another car or bus in the junction is on a line that crosses this one's: two of them would lock horns.
+func _crossed(a: Agent) -> bool:
+	var way := PackedVector2Array()
+	for i in 6: # on a roundabout only whoever is about to come past matters
+		way.append(_on_turn(a, i / 5.0 * (1.0 if a.arc.is_empty() else minf(1.0, 9.0 / a.ulen))))
+	for gx in range(-2, 3):
+		for gy in range(-2, 3):
+			for b: Agent in _hash.get(Vector2i(floori(a.pos.x / HASH) + gx, floori(a.pos.y / HASH) + gy), []):
+				if b == a or not b.turning or b.node != a.node or LIGHT[b.kind] or b.edge == a.edge and b.fwd == a.fwd and b.next == a.next:
+					continue
+				for i in 5:
+					var q := _on_turn(b, lerpf(b.u, 1.0 if b.arc.is_empty() else minf(1.0, b.u + 10.0 / b.ulen), i / 4.0))
+					var p := Geometry2D.get_closest_point_to_segment(q, way[0], way[1])
+					for j in range(1, 5):
+						var r := Geometry2D.get_closest_point_to_segment(q, way[j], way[j + 1])
+						if r.distance_squared_to(q) < p.distance_squared_to(q):
+							p = r
+					if p.distance_to(q) < HALF_WID[a.kind] + HALF_WID[b.kind] + 0.5:
+						return true
+	return false
+
+const RING_ROOM := 24              ## how much fits on a roundabout before nobody else is let on: a rider is 1, a car 2, a bus 4
+
+## At a roundabout whoever is on it goes first, and nobody drives on when it is full.
+func _held_at_ring(a: Agent) -> bool:
+	var c := graph.nodes[a.node]
+	var room := RING_ROOM
+	var way := PackedVector2Array()
+	for i in 4:
+		way.append(_on_turn(a, i * 1.7 / a.ulen))
+	var rush: bool = a.stuck > (2.5 if LIGHT[a.kind] else 6.0) + a.bold * 2.0 # has waited long enough to push in
+	for b: Agent in agents:
+		if b == a or not b.turning or b.node != a.node or b.pos.distance_squared_to(c) > 400.0:
+			continue
+		room -= 1 if LIGHT[b.kind] else (4 if b.kind == BUS else 2)
+		if room <= 0 and a.stuck < 12.0:
+			return true
+		if rush or b.pos.distance_squared_to(a.pos) > 150.0 or b.edge == a.edge and b.u * b.ulen < 8.0:
+			continue
+		for i in 4:
+			var q := _on_turn(b, b.u + i * 2.2 / b.ulen)
+			for p in way:
+				if p.distance_to(q) < HALF_WID[a.kind] + HALF_WID[b.kind] + 0.5:
+					return true
+	return false
+
+## Whether whoever stands at the near end of a road, going the same way, leaves no room to come out of the junction.
+func _full(e: RoadGraph.Edge, node: int) -> bool:
+	var out := e.a == node
+	var p := e.at(graph.node_trim[node] + 3.0 if out else e.length - graph.node_trim[node] - 3.0, e.half * (0.5 if out else -0.5))
+	var n := 0
+	for gx in 2:
+		for gy in 2:
+			for b: Agent in _hash.get(Vector2i(floori(p.x / HASH - 0.5) + gx, floori(p.y / HASH - 0.5) + gy), []):
+				if b.edge == e and not b.turning and b.fwd == out and b.speed < 0.6 and b.pos.distance_squared_to(p) < 30.0:
+					n += 1 if LIGHT[b.kind] else 2
+	return n >= 2
+
 func _begin_turn(a: Agent, node: int) -> void:
 	var options: Array = []
 	var total := 0.0
@@ -786,6 +1002,8 @@ func _begin_turn(a: Agent, node: int) -> void:
 		if graph.feet.has(node) and straight < 0.0:
 			continue
 		var w: float = [0.12, 1.0, 1.7][n.type] * (1.0 + maxf(0.0, straight))
+		if _full(n, node): # not into the back of a queue when there is another way
+			w *= 0.12
 		total += w
 		options.append([n, total])
 	var pick := a.edge
@@ -797,6 +1015,10 @@ func _begin_turn(a: Agent, node: int) -> void:
 	a.next = pick
 	a.fwd = pick.a == node if pick != a.edge else not a.fwd
 	a.next_lat = _lane(a.kind, pick, a.fwd)
+	if graph.rings.has(node): # near the middle line, clear of whoever comes in from the street beside it
+		a.next_lat = clampf(a.next_lat, -3.2, 3.2)
+	if cleared.get(pick.id) == a.fwd: # keep out of the convoy's lane from the start
+		a.next_lat = (1.0 if a.fwd else -1.0) * maxf(absf(a.next_lat), Convoy.ROOM + HALF_WID[a.kind] + 0.3)
 	var trim := minf(graph.node_trim[node], pick.length * 0.45)
 	var start := trim if a.fwd else pick.length - trim
 	var d2 := pick.way(start) if a.fwd else -pick.way(start)
@@ -806,10 +1028,29 @@ func _begin_turn(a: Agent, node: int) -> void:
 	a.c1 = a.c0 + a.dir * reach
 	a.c2 = a.c3 - d2 * reach
 	a.ulen = maxf(1.0, a.c0.distance_to(a.c3) * 1.08)
+	a.arc = PackedVector2Array()
+	if graph.rings.has(node):
+		_go_round(a, node, d2)
 	a.u = 0.0
 	a.turning = true
 	a.loose = false
 	a.node = node
+
+## The way round an island: cars keep to the middle of the ring, riders to whichever side they like.
+func _go_round(a: Agent, node: int, d2: Vector2) -> void:
+	var r := lerpf(RoadGraph.ISLAND + 1.5, RoadGraph.RING - 2.2, rng.randf()) if LIGHT[a.kind] else 12.0
+	var way := graph.ring_way(node, a.c0, a.c3, r, a.dir, d2)
+	var far := PackedFloat32Array([0.0])
+	for i in range(1, way.size()):
+		far.append(far[i - 1] + way[i].distance_to(way[i - 1]))
+	a.ulen = maxf(1.0, far[-1])
+	var n := maxi(6, ceili(a.ulen / 0.8))
+	var j := 0
+	for i in n + 1: # in even steps, so that the speed stays the same all the way
+		var d := a.ulen * i / n
+		while j < way.size() - 2 and far[j + 1] < d:
+			j += 1
+		a.arc.append(way[j].lerp(way[j + 1], clampf((d - far[j]) / maxf(0.001, far[j + 1] - far[j]), 0.0, 1.0)))
 
 ## The horn: riders ahead shuffle aside, people hurry.
 func horn(at: Vector2, d: Vector2, people := true) -> void:
@@ -836,9 +1077,9 @@ func _spawn_walker(min_d: float) -> void:
 		return
 	var w := Walker.new()
 	w.edge = e
-	w.s = rng.randf_range(5.0, e.length - 5.0)
+	w.s = _somewhere(e, 5.0)
 	w.lat = _path_lat(e) * (1.0 if rng.randf() < 0.5 else -1.0)
-	if e.shut: # the whole road is theirs
+	if e.shut and e.dug == 0: # the whole road is theirs
 		w.lat = rng.randf_range(-e.half, e.half)
 	w.way = 1.0 if rng.randf() < 0.5 else -1.0
 	w.pos = e.at(w.s, w.lat)
@@ -904,10 +1145,11 @@ func _walk(w: Walker, dt: float) -> void:
 			w.dir = w.edge.dir * w.way
 	else:
 		w.s += w.way * dt * (0.85 if w.look == 2 else 1.2)
-		if w.s < 3.0 and w.way < 0.0 or w.s > w.edge.length - 3.0 and w.way > 0.0:
+		var ends := Vector2(RoadGraph.RING + 1.0 if graph.rings.has(w.edge.a) else 3.0, RoadGraph.RING + 1.0 if graph.rings.has(w.edge.b) else 3.0)
+		if w.s < ends.x and w.way < 0.0 or w.s > w.edge.length - ends.y and w.way > 0.0:
 			w.way = -w.way
 			w.dir = w.edge.dir * w.way
-		if rng.randf() < dt * 0.05 and w.edge.inner == 0.0 and not (w.edge.rail and _train_near(w.pos)):
+		if rng.randf() < dt * 0.05 and w.edge.inner == 0.0 and w.edge.dug == 0 and not cleared.has(w.edge.id) and not (w.edge.rail and _train_near(w.pos)):
 			w.cross = -signf(w.lat)
 	if w.aside != Vector2.ZERO: # a few quick steps out of the way
 		w.hop = w.hop.move_toward(w.aside, dt * 6.5)

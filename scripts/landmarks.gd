@@ -37,24 +37,30 @@ const KINDS := {
 	"party_office": {"name": "Party central office", "group": "Ba Đình", "plots": [[0, 0, 17, 22]]},
 	"war_memorial": {"name": "Bắc Sơn war memorial", "group": "Ba Đình", "plots": [[0, 0, 9, 7], [0, 1.5, 24, 12]]},
 	"doan_mon": {"open": true, "name": "Đoan Môn citadel gate", "group": "Ba Đình", "plots": [[0, 0, 13, 10], [0, 12, 12, 3]]},
-	"foreign_ministry": {"name": "Foreign ministry", "group": "Ba Đình", "plots": [[0, 0, 12, 9.5]]},
+	"foreign_ministry": {"name": "Foreign ministry", "group": "Ba Đình", "plots": [[0, 0, 15, 9]]},
 	"cathedral": {"name": "St Joseph's cathedral", "group": "Sights", "plots": [[2, 0, 17, 11]], "foot": [0, 0, 14, 8]},
 	"flag_tower": {"name": "Flag tower", "group": "Sights", "plots": [[0, 0, 15, 15]], "foot": [0, 0, 12, 12]},
 	"opera": {"open": true, "name": "Opera house", "group": "Sights", "plots": [[0, 0, 17, 16]], "foot": [0, 0, 14, 11]},
 	"temple_of_literature": {"name": "Temple of Literature", "group": "Sights", "plots": [[0, 0, 30, 36]]},
 	"dong_xuan": {"name": "Đồng Xuân market", "group": "Sights", "plots": [[0, 0, 9, 17]]},
-	"water_tower": {"name": "Hàng Đậu water tower", "group": "Sights", "plots": [[0, 0, 10, 10]]},
+	"water_tower": {"name": "Hàng Đậu water tower", "group": "Sights", "plots": [[0, 0, 11.4, 11.4]]},
 	"history_museum": {"name": "History museum", "group": "Sights", "plots": [[0, 0, 11, 14]]},
-	"station": {"name": "Hanoi station", "group": "Sights", "plots": [[0, 0, 10, 24]]},
+	"station": {"name": "Hanoi station", "group": "Sights", "plots": [[0, 0, 4.3, 24]]},
 	"glass_tower": {"name": "Glass skyscraper", "group": "Sights", "plots": [[0, 0, 15, 19], [0, -21, 12, 3]]},
 	"stadium": {"open": true, "name": "Hàng Đẫy stadium", "group": "Sights", "plots": [[0, 0, 26, 22]]},
 	"bus_garage": {"open": true, "name": "Bus garage", "group": "Sights", "plots": [[0, 0, 15, 12]]},
-	"lake_hotel": {"open": true, "name": "Lakeside hotel", "group": "Sights", "plots": [[0, 0, 13, 10]]},
+	"airport_parking": {"open": true, "name": "Multi-storey car park", "group": "Sights", "plots": [[0, 0, 18, 14]]},
+	"air_cargo": {"open": true, "name": "Air cargo terminal", "group": "Sights", "plots": [[0, 0, 26, 14]]},
+	"co_loa": {"name": "Cổ Loa citadel", "group": "Sights", "plots": [[0, 0, 78, 60]]},
+	"lake_hotel": {"open": true, "name": "Big hotel", "group": "Sights", "plots": [[0, 0, 13, 10]]},
 	"twin_towers": {"name": "Three glass towers", "group": "Sights", "plots": [[0, 0, 28, 24], [0, -37, 26, 13]]},
 	"hanoi_museum": {"name": "Hanoi museum", "group": "Sights", "plots": [[0, 0, 28, 28], [36, 5, 6, 20], [0, 37, 20, 9]]},
 	"school": {"name": "School", "group": "Sights", "civic": true, "plots": [[0, 0, 17.4, 14.4]]},
 	"hospital": {"name": "Hospital", "group": "Sights", "civic": true, "plots": [[0, 0, 18.4, 14.4]]},
 	"bach_khoa": {"name": "Bách Khoa university", "group": "Sights", "plots": [[0, 0, 42, 27], [0, -33, 26, 6]]},
+	"campus_tower": {"open": true, "name": "University high-rise", "group": "Sights", "plots": [[0, 0, 21, 14.5]]},
+	"campus_library": {"open": true, "name": "University library", "group": "Sights", "plots": [[0, 0, 19, 14.5]]},
+	"campus_hall": {"name": "Lecture halls", "group": "Sights", "plots": [[0, 0, 24, 9]]},
 	"cua_bac": {"name": "Cửa Bắc church", "group": "Temples", "plots": [[0, 0, 10, 14]]},
 	"quan_thanh": {"name": "Quán Thánh temple", "group": "Temples", "plots": [[0, 0, 14, 13]]},
 	"two_sisters": {"name": "Hai Bà Trưng temple", "group": "Temples", "plots": [[0, 0, 21, 19], [0, 23, 17, 5]]},
@@ -69,7 +75,7 @@ const KINDS := {
 	"flower_garden": {"name": "Flower garden", "group": "Parks", "area": true, "w": 28.0, "d": 20.0},
 	"square": {"name": "City square", "group": "Parks", "area": true, "open": true, "w": 40.0, "d": 34.0},
 	"dong_da_mound": {"name": "Đống Đa mound", "group": "Parks", "plots": [[0, 0, 25, 26]]},
-	"thong_nhat": {"name": "Big wheel park", "group": "Parks", "plots": [[0, 0, 49, 45]], "water": true},
+	"thong_nhat": {"name": "Thống Nhất park", "group": "Parks", "plots": [[0, 0, 63, 42]], "water": true},
 	"thu_le": {"name": "Thủ Lệ island", "group": "Parks", "plots": [[0, 0, 20, 9]], "water": true},
 	"tennis": {"name": "Tennis court", "group": "Parks", "life": true, "plots": [[0, 0, 6.6, 12.6]]},
 	"pickleball": {"name": "Pickleball", "group": "Parks", "life": true, "plots": [[0, 0, 7.4, 7.4]]},
@@ -173,13 +179,19 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		"station": _station(b, o)
 		"glass_tower": _glass_tower(b, o, Vector2(20, 24), 92.0, Color("7fa3b5"))
 		"stadium": Stadium.raise(b)
+		"airport_parking": AirportTown.parking(b)
+		"air_cargo": AirportTown.cargo(b)
+		"co_loa": CoLoa.raise(b)
 		"bus_garage": BusGarage.raise(b)
 		"twin_towers": _twins(b, o)
 		"hanoi_museum": _pyramid(b, o)
 		"dong_da_mound": _mound(b, o)
 		"bach_khoa": _university(b, o)
 		"two_sisters": Gardens.sisters(b)
-		"thong_nhat": _park(b, o)
+		"thong_nhat": ThongNhat.raise(b)
+		"campus_tower": Campus.tower(b)
+		"campus_library": Campus.library(b)
+		"campus_hall": Campus.halls(b)
 		"thu_le": _zoo(b, o)
 		"tran_quoc": Gardens.tran_quoc(b)
 		"tay_ho_temple": Gardens.tay_ho(b, dry)
@@ -200,6 +212,8 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		for i in range(boxes, b.solid.c.size()):
 			b._sight_of[i] = sight
 	b.clear_frame()
+	if it.kind == "ba_dinh_square":
+		BaDinh.photos(b, at, deg_to_rad(turn), it.get("scale", 1.0))
 	if it.kind == "stadium":
 		var out := D.rotated(deg_to_rad(turn))
 		var size: float = it.get("scale", 1.0)
@@ -209,6 +223,9 @@ static func raise(b: CityBuilder, it: Dictionary) -> void:
 		var out := D.rotated(deg_to_rad(turn))
 		b.activities.append(["depot", at, out])
 		b.give_address(at, at + out * (BusGarage.HALF.y + 0.4) * it.get("scale", 1.0), out, "Gara xe buýt")
+	elif it.kind in ["airport_parking", "air_cargo"]:
+		var out := D.rotated(deg_to_rad(turn))
+		b.give_address(at, at + out * 14.4 * it.get("scale", 1.0), out, "Bãi đỗ xe sân bay" if it.kind == "airport_parking" else "Kho hàng hóa sân bay")
 
 ## Street furniture that can be put anywhere.
 static func _object(b: CityBuilder, kind: String) -> void:
@@ -295,7 +312,7 @@ static func _tree(b: CityBuilder, p: Vector2, size := 1.0) -> void:
 static func _flag(b: CityBuilder, p: Vector2, y: float) -> void:
 	b.landmark(p, y + 3.0, Vector3(0.15, 6.0, 0.15), D, Color("cfcfcf"))
 	b.landmark(p + Vector2(1.3, 0), y + 5.0, Vector3(2.4, 1.6, 0.1), D, Color("da251d"), 0.3)
-	b.landmark(p + Vector2(1.3, 0), y + 5.0, Vector3(0.6, 0.6, 0.16), D, Color("ffdf2b"), 0.4)
+	b.flag_star(p + Vector2(1.3, 0), y + 5.0, 1.6, D)
 
 # ---------------------------------------------------------------- Ba Dinh and the north
 static func _one_pillar(b: CityBuilder, c: Vector2) -> void:
@@ -331,7 +348,10 @@ static func _church(b: CityBuilder, c: Vector2) -> void:
 
 static func _water_tower(b: CityBuilder, c: Vector2) -> void:
 	var s := Color("8e8672") # Bốt Hàng Đậu
+	_round(b, "drum", c, -0.44, Vector3(24, 1.0, 24), Gardens.PAVE) # the square round it
+	_round(b, "drum", c, -0.42, Vector3(19.4, 1.0, 19.4), Gardens.DARK_PAVE)
 	_round(b, "drum", c, 6.0, Vector3(16, 12, 16), s)
+	_round(b, "drum", c, 0.5, Vector3(16.7, 1.0, 16.7), s.darkened(0.12))
 	_round(b, "drum", c, 12.2, Vector3(16.8, 0.7, 16.8), s.darkened(0.2))
 	_round(b, "cone", c, 14.0, Vector3(16.4, 3.0, 16.4), Color("6d6a66"))
 	_round(b, "drum", c, 15.6, Vector3(2.4, 1.4, 2.4), s)
@@ -339,8 +359,16 @@ static func _water_tower(b: CityBuilder, c: Vector2) -> void:
 		var d := Vector2.from_angle(TAU * i / 14.0)
 		for y in [3.0, 6.6, 10.0]:
 			b.landmark(c + d * 7.9, y, Vector3(1.0, 2.0, 0.4), d, Color("3a3732"))
+			b.landmark(c + d * 7.92, y + 1.15, Vector3(1.5, 0.3, 0.5), d, s.lightened(0.15))
 	for i in 3:
 		b.solid.add(c, Vector2.from_angle(i * PI / 6.0), Vector2(7.2, 7.2), 12.0)
+	for i in 8: # benches, lamps and low hedges in turn
+		var d := Vector2.from_angle(TAU * (i + 0.5) / 8.0)
+		if i % 2:
+			b.bench(c + d * 10.6, d)
+		else:
+			BaDinh._lamp(b, c.x + d.x * 10.9, c.y + d.y * 10.9)
+	b._sign("@THÁP NƯỚC HÀNG ĐẬU", c + Vector2(0, 8.25), 4.8, 8.0, 0.9, D)
 
 static func _market(b: CityBuilder, c: Vector2) -> void:
 	_solid(b, c, Vector2(8.5, 15.5), 9.0) # Dong Xuan market faces west
@@ -369,46 +397,34 @@ static func _museum(b: CityBuilder, c: Vector2) -> void:
 	_round(b, "drum", c + Vector2(0, -6), 22.6, Vector3(0.5, 3.0, 0.5), Color("d8b13f"))
 
 # ---------------------------------------------------------------- south
+## Between the railway and Lê Duẩn, so long and narrow: two old wings and the tall middle part, looking east.
 static func _station(b: CityBuilder, c: Vector2) -> void:
-	var e := Vector2.RIGHT # Hanoi station looks east down Tran Hung Dao
-	_solid(b, c, Vector2(8, 22), 10.0)
-	for s in [-1.0, 1.0]:
-		var p := c + Vector2(0, s * 14.0)
-		b.landmark(p, 4.2, Vector3(16, 8.4, 14), e, OCHRE.lightened(0.15))
-		_roof(b, p, 8.4, 15.5, 3.0, 17, Vector2.DOWN)
+	var e := Vector2.RIGHT
+	b._flat(c, Vector2(4.3, 24), 0.05, STONE)
+	_solid(b, c - Vector2(0.4, 0), Vector2(3.5, 23), 10.0)
+	for s: float in [-1.0, 1.0]:
+		var p := c + Vector2(-0.4, s * 15.4)
+		b.landmark(p, 4.2, Vector3(14.6, 8.4, 6.6), e, OCHRE.lightened(0.15))
+		b.landmark(p, 0.5, Vector3(14.9, 1.0, 6.9), e, STONE)
+		b.landmark(p, 8.35, Vector3(15.2, 0.45, 7.4), e, CREAM)
+		_roof(b, p, 8.5, 7.2, 2.6, 15.4, Vector2.DOWN)
 		for i in 5:
-			b.landmark(p + Vector2(7.1, (i - 2) * 3.0), 4.6, Vector3(1.5, 4.6, 0.25), e, Color("4a6058"), 0.5)
-	b.landmark(c, 7.5, Vector3(12.5, 15, 15.5), e, Color("cfcac0"))
-	for i in 7:
-		b.landmark(c + Vector2(8.1, (i - 3) * 1.75), 7.6, Vector3(0.5, 12.5, 0.7), e, Color("eeeae0"))
-	b.landmark(c + Vector2(7.85, 0), 7.4, Vector3(11.5, 11.0, 0.3), e, Color("30424c"), 0.45)
-	b._sign("@GA HÀ NỘI", c + Vector2(8.6, 0), 15.6, 11.0, 2.2, e)
-	_round(b, "drum", c + Vector2(8.5, 0), 11.5, Vector3(2.6, 2.6, 0.5), CREAM, 0.7)
-
-static func _park(b: CityBuilder, c: Vector2) -> void:
-	for i in 40:
-		var a := TAU * i / 40.0
-		var p := c + Vector2(cos(a) * 45.0, sin(a) * 40.0) + Vector2(b.rng.randf_range(-3, 3), b.rng.randf_range(-3, 3))
-		b._flat(p, Vector2(5.5, 5.5), 0.028, Color("6f9a4a"))
-		if i % 2:
-			_tree(b, p)
-	var isle := c + Vector2(6, 2)
-	b.landmark(isle, 0.15, Vector3(12, 0.5, 9), D, Color("6b8a45"))
-	_round(b, "drum", isle, 1.8, Vector3(4.4, 2.8, 4.4), CREAM)
-	_round(b, "cone", isle, 4.2, Vector3(6.4, 2.2, 6.4), Color("b3342a"))
-	_boats(b, c, 12.0, 4)
-	# ferris wheel
-	var w := c + Vector2(-38, 38)
-	_solid(b, w, Vector2(3, 1.5), 8.0)
-	for i in 16:
-		var a := TAU * i / 16.0
-		var q := Vector3(w.x + cos(a) * 9.0, 11.5 + sin(a) * 9.0, w.y)
-		b._b.far.add(Transform3D(Basis(Vector3.BACK, a + PI / 2).scaled_local(Vector3(3.7, 0.35, 0.35)), q), Color(0.9, 0.9, 0.92, 0.2))
-		if i % 2 == 0:
-			b._b.far.add(Transform3D(Basis(Vector3.BACK, a).scaled_local(Vector3(18.0, 0.18, 0.18)), Vector3(w.x, 11.5, w.y)), Color(0.8, 0.8, 0.84, 0.0))
-		_round(b, "dome", Vector2(q.x, q.z), q.y - 1.0, Vector3(1.7, 1.7, 1.7), Color.from_hsv(i / 16.0, 0.65, 0.95), 0.5)
-	for s in [-1.0, 1.0]:
-		b._b.far.add(Transform3D(Basis(Vector3.BACK, s * 0.3).scaled_local(Vector3(0.6, 12.0, 0.6)), Vector3(w.x + s * 1.8, 5.7, w.y + 1.0)), Color(0.85, 0.3, 0.3, 0.0))
+			for y: float in [2.6, 6.1]:
+				b.landmark(p + Vector2(3.34, (i - 2) * 2.8), y, Vector3(1.7, 2.4, 0.2), e, CREAM)
+				b.landmark(p + Vector2(3.42, (i - 2) * 2.8), y, Vector3(1.3, 2.0, 0.2), e, Color("4a6058"), 0.5 if (i + int(y)) % 3 else 0.1)
+				b.landmark(p + Vector2(-3.4, (i - 2) * 2.8), y, Vector3(1.3, 2.0, 0.2), e, Color("4a6058"), 0.3)
+	b.landmark(c - Vector2(0.4, 0), 7.5, Vector3(15.8, 15, 7.0), e, Color("cfcac0"))
+	for i in 9:
+		b.landmark(c + Vector2(3.3, (i - 4) * 1.75), 8.2, Vector3(0.45, 12.6, 0.8), e, Color("eeeae0"))
+	b.landmark(c + Vector2(3.15, 0), 8.0, Vector3(14.6, 11.4, 0.3), e, Color("30424c"), 0.45)
+	b.landmark(c + Vector2(-4.0, 0), 8.4, Vector3(12.0, 9.0, 0.3), e, Color("30424c"), 0.3)
+	b.landmark(c + Vector2(4.1, 0), 3.5, Vector3(17.0, 0.35, 2.6), e, Color("eeeae0"), 0.15) # canopy over the doors
+	b.landmark(c + Vector2(3.6, 0), 1.6, Vector3(9.0, 3.0, 0.2), e, Color("22303a"), 0.7)
+	b._sign("@GA HÀ NỘI", c + Vector2(3.75, 0), 15.9, 11.0, 2.2, e)
+	b._sign("@GA HÀ NỘI", c + Vector2(-4.15, 0), 14.0, 9.0, 1.7, -e)
+	_round(b, "drum", c + Vector2(3.4, 0), 12.6, Vector3(0.7, 2.6, 2.6), CREAM, 0.7)
+	for s: float in [-1.0, 1.0]: # an awning over the platform behind
+		b.landmark(c + Vector2(-4.5, s * 15.4), 3.9, Vector3(14.0, 0.2, 1.4), e, Color("5b7f8c"))
 
 static func _university(b: CityBuilder, c: Vector2) -> void:
 	var n := Vector2.UP # the parabola gate opens north to Lê Thanh Nghị
@@ -552,37 +568,57 @@ static func _rail_bridge(b: CityBuilder) -> void:
 	var end := Train.LINE[-1].y
 	var k := MeshKit.new()
 	var long := from.y - shore
-	k.box(Vector3(x, y - 0.35, from.y - long * 0.5), Vector3(6.8, 0.7, long), steel)
+	var up := func(z: float) -> float: return Train.height(Vector2(x, minf(z, from.y - 0.01)))
+	for q in [[from.y, Train.CREST], [Train.CREST, shore]]:
+		var drop: float = up.call(q[1]) - up.call(q[0])
+		k.box(Vector3(x, (up.call(q[0]) + up.call(q[1])) * 0.5 - 0.35, (q[0] + q[1]) * 0.5), Vector3(6.8, 0.7, Vector2(q[0] - q[1], drop).length()), steel, MeshKit.PLAIN, Basis(Vector3.RIGHT, atan2(drop, q[0] - q[1])))
 	var n := roundi(long / 20.0)
 	var bay := (long - 3.0) / n
-	var slope := Basis(Vector3.RIGHT, atan2(5.4, bay * 0.5))
-	var lean := Basis(Vector3.RIGHT, -atan2(5.4, bay * 0.5))
-	var beam := Vector3(0.3, 0.3, Vector2(5.4, bay * 0.5).length())
 	for i in n + 1:
 		var z := from.y - 1.5 - i * bay
+		var a: float = up.call(z)
+		var c: float = up.call(z - bay)
+		var m := (a + c) * 0.5 + 5.4
 		for side: float in [-3.2, 3.2]:
-			k.box(Vector3(x + side, y + 2.7, z), Vector3(0.4, 5.4, 0.4), steel)
+			k.box(Vector3(x + side, a + 2.7, z), Vector3(0.4, 5.4, 0.4), steel)
 			if i < n: # the top rail, and braces that meet it halfway along each bay
-				k.box(Vector3(x + side, y + 5.4, z - bay * 0.5), Vector3(0.4, 0.5, bay), steel)
-				k.box(Vector3(x + side, y + 2.7, z - bay * 0.25), beam, steel, MeshKit.PLAIN, slope)
-				k.box(Vector3(x + side, y + 2.7, z - bay * 0.75), beam, steel, MeshKit.PLAIN, lean)
-				k.box(Vector3(x + side, y + 1.1, z - bay * 0.5), Vector3(0.12, 0.12, bay), steel)
-		k.box(Vector3(x, y + 5.4, z), Vector3(6.4, 0.35, 0.35), steel)
+				Models._bar(k, Vector3(x + side, a + 5.4, z), Vector3(x + side, c + 5.4, z - bay), 0.45, steel)
+				Models._bar(k, Vector3(x + side, a, z), Vector3(x + side, m, z - bay * 0.5), 0.3, steel)
+				Models._bar(k, Vector3(x + side, m, z - bay * 0.5), Vector3(x + side, c, z - bay), 0.3, steel)
+				Models._bar(k, Vector3(x + side, a + 1.1, z), Vector3(x + side, c + 1.1, z - bay), 0.12, steel)
+		k.box(Vector3(x, a + 5.4, z), Vector3(6.4, 0.35, 0.35), steel)
 		if z < Outskirts.south(x) + 6.0 and i < n:
-			k.box(Vector3(x, (y - 0.7 - 2.5) * 0.5, z), Vector3(7.4, y - 0.7 + 2.5, 2.4), stone)
+			k.box(Vector3(x, (a - 0.7 - 2.5) * 0.5, z), Vector3(7.4, a - 0.7 + 2.5, 2.4), stone)
 	# the far bank
-	k.box(Vector3(x, y * 0.5 - 0.9, shore), Vector3(8.4, y + 1.7, 3.0), stone)
-	for side: float in [-1.0, 1.0]:
-		k.quad(Vector3(x + 3.2 * side, y, shore), Vector3(x + 3.2 * side, y, end), Vector3(x + 8.5 * side, -0.1, end), Vector3(x + 8.5 * side, -0.1, shore), Vector3(side, 1, 0), Color("6d8a45"))
-	k.quad(Vector3(x - 3.2, y, shore), Vector3(x + 3.2, y, shore), Vector3(x + 3.2, y, end), Vector3(x - 3.2, y, end), Vector3.UP, Color("7d776c"))
-	b._reserved.add(Vector2(x, (shore + end) * 0.5), Vector2.RIGHT, Vector2(9.5, absf(end - shore) * 0.5 + 3.0))
+	var foot: float = up.call(shore)
+	k.box(Vector3(x, foot * 0.5 - 1.05, shore), Vector3(8.4, foot + 1.4, 3.0), stone)
+	var bank := [[shore, foot], [Train.DOWN, 0.06]] # it comes down to the ground
+	for i in 1:
+		var p: Array = bank[i]
+		var q: Array = bank[i + 1]
+		for side: float in [-1.0, 1.0]:
+			k.quad(Vector3(x + 3.2 * side, p[1], p[0]), Vector3(x + 3.2 * side, q[1], q[0]), Vector3(x + (3.2 + q[1] * 1.8) * side, -0.1, q[0]), Vector3(x + (3.2 + p[1] * 1.8) * side, -0.1, p[0]), Vector3(side, 1, 0), Color("6d8a45"))
+		k.quad(Vector3(x - 3.2, p[1], p[0]), Vector3(x + 3.2, p[1], p[0]), Vector3(x + 3.2, q[1], q[0]), Vector3(x - 3.2, q[1], q[0]), Vector3.UP, Color("7d776c"))
+	b._reserved.add(Vector2(x, (shore + Train.DOWN) * 0.5), Vector2.RIGHT, Vector2(9.5, absf(Train.DOWN - shore) * 0.5 + 3.0))
+	b._reserved.add(Vector2(x, (Train.DOWN + end) * 0.5), Vector2.RIGHT, Vector2(5.0, absf(end - Train.DOWN) * 0.5))
+	var low := lerpf(shore, Train.DOWN, 0.6) # too steep to ride up until here
+	b.solid.add(Vector2(x, (shore + low) * 0.5), Vector2.RIGHT, Vector2(4.6, absf(low - shore) * 0.5), 0.6)
+	var stony := Train.DOWN
+	while stony > end: # gravel, but not over the streets that cross
+		var c := Vector2(x, stony - 1.0)
+		if b._off_road(c, 1.4):
+			k.quad(Vector3(x - 2.6, 0.06, stony), Vector3(x + 2.6, 0.06, stony), Vector3(x + 2.6, 0.06, stony - 2.0), Vector3(x - 2.6, 0.06, stony - 2.0), Vector3.UP, Color("7d776c"))
+		stony -= 2.0
 	# the track
 	var z := from.y - 0.4
 	while z > end:
-		k.box(Vector3(x, y + 0.03, z), Vector3(2.2, 0.08, 0.35), Color("5b4a3a"))
+		k.box(Vector3(x, Train.height(Vector2(x, z)) + 0.05, z), Vector3(2.2, 0.08, 0.35), Color("5b4a3a"))
 		z -= 1.1
 	for side: float in [-0.6, 0.6]:
-		k.box(Vector3(x + side, y + 0.09, (from.y + end) * 0.5), Vector3(0.14, 0.14, from.y - end), Color("b8b4ab"))
+		for q in [[from.y, Train.CREST], [Train.CREST, Train.DOWN], [Train.DOWN, end]]:
+			var ya := Train.height(Vector2(x, q[0] - 0.01)) + 0.11
+			var yb := Train.height(Vector2(x, q[1])) + 0.11
+			k.box(Vector3(x + side, (ya + yb) * 0.5, (q[0] + q[1]) * 0.5), Vector3(0.14, 0.14, Vector2(q[0] - q[1], ya - yb).length()), Color("b8b4ab"), MeshKit.PLAIN, Basis(Vector3.RIGHT, atan2(yb - ya, q[0] - q[1])))
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.build()
 	mi.material_override = Models.prop_material()

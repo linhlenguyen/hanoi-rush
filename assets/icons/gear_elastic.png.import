@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bg43conjw1qdt"
-path="res://.godot/imported/gear_courier.png-68f2e7f3d9c677fb1ed8e053ca942558.ctex"
+uid="uid://dfglaugfhb6mg"
+path="res://.godot/imported/gear_elastic.png-c8429e1dc25605f1a38e6751c614423b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/gear_courier.png"
-dest_files=["res://.godot/imported/gear_courier.png-68f2e7f3d9c677fb1ed8e053ca942558.ctex"]
+source_file="res://assets/icons/gear_elastic.png"
+dest_files=["res://.godot/imported/gear_elastic.png-c8429e1dc25605f1a38e6751c614423b.ctex"]
 
 [params]
 

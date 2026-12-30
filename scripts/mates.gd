@@ -1,6 +1,7 @@
 class_name Mates extends Node3D
 ## Other riders. With something of the riders' club on (Gear: `rescue`), one of them turns up
-## when the tank is empty or the bike has broken down completely. Late at night, street
+## when the tank is empty or the bike has broken down completely, and now and then one catches up
+## with you to hand you something: fuel, food, or a quick fix. More often with each piece you wear. Late at night, street
 ## racers come through too.
 
 const NAMES := ["Tuấn", "Hùng", "Sơn", "Dũng", "Thảo", "Long", "Vân", "Kiên", "Trang", "Nam", "Hiếu", "Oanh"]
@@ -10,6 +11,13 @@ const CALL_AFTER := 6.0            ## seconds in trouble before you ring round
 const CALL_AGAIN := 55.0
 const LEND_FUEL := 0.25
 const LEND_FIX := 0.2            ## bike health they get you back to
+const GIFT_EVERY := [0.0, 210.0, 140.0, 90.0, 50.0] ## seconds of riding between two gifts, by pieces of club gear
+const GIFT_FUEL := 0.15
+const GIFT_FIX := 0.12
+const GIFT_ROOM := 0.9            ## no fuel or fixing for a bike with more than this
+const GIVE_UP := 40.0              ## seconds they try to catch you
+const GIVING := {"fuel": ["Xăng đây, đổ thêm nhé!", "Còn dư ít xăng, cầm lấy!"], "bike": ["Xe kêu kìa, để tôi siết lại!", "Xong rồi đấy, đi tiếp đi!"], "food": ["Ăn gì chưa? Cầm lấy này!", "Mua thừa một suất, cho bạn này!"]}
+const TREATS := {"full": ["banh_mi", "alley_food"], "awake": ["tra_da", "cafe"]}   ## of GS.MENU, by what they do
 const RACE_FROM := 1380.0          ## 23:00
 const PACK := [3, 8]               ## racers in a group: fewest and most
 const RACE_HIT := 1.15             ## how close one has to come to knock you off
@@ -26,6 +34,12 @@ var trouble: Trouble
 var saviour: Trouble.Hunter = null  ## the rider on the way to you
 var saviour_name := ""
 var racers: Array[Racer] = []
+var giver: Trouble.Hunter = null    ## the one catching up with something for you
+var giver_name := ""
+var _gave := false
+var _gift := 1.0                   ## what is left of the wait for the next one: 1 is a whole one
+var _gift_path := 0.0
+var _near := 0.0                   ## seconds they have been close by
 var _need := ""
 var _since := 0.0
 var _ask := 0.0
@@ -42,10 +56,12 @@ func setup(g: Node) -> void:
 	trouble = g.trouble
 
 func clear() -> void:
-	for h: Trouble.Hunter in Array(racers) + ([saviour] if saviour != null else []):
+	for h: Trouble.Hunter in Array(racers) + ([saviour] if saviour != null else []) + ([giver] if giver != null else []):
 		h.node.queue_free()
 	racers.clear()
 	saviour = null
+	giver = null
+	_gave = false
 	_going = false
 	_since = 0.0
 	_ask = 0.0
@@ -57,6 +73,7 @@ func new_day() -> void:
 
 func step(dt: float) -> void:
 	_call_for_help(dt)
+	_gifts(dt)
 	if GS.night:
 		_race_by(dt)
 
@@ -64,6 +81,111 @@ func step(dt: float) -> void:
 ## Whether you wear anything that brings them.
 func member() -> bool:
 	return GS.boon("rescue") > 0.0
+
+## Whoever is on the way to you.
+func coming() -> Array:
+	return ([saviour] if saviour != null and not _going else []) + ([giver] if giver != null and not _gave else [])
+
+## What somebody could give you now: nothing you have enough of.
+func wants() -> Array:
+	var out := []
+	if GS.fuel < GIFT_ROOM:
+		out.append("fuel")
+	if GS.condition < GIFT_ROOM:
+		out.append("bike")
+	for perk in TREATS:
+		if not GS.has_perk(perk):
+			out.append(perk)
+	return out
+
+func _gifts(dt: float) -> void:
+	if giver != null:
+		_catch_up(dt)
+		return
+	if not member() or need() != "" or saviour != null or player.down > 0.0 or trouble.hunted() != null or trouble.stopped > 0.0 or game.busy() or wants().is_empty():
+		return
+	_gift -= dt / GIFT_EVERY[clampi(roundi(GS.boon("rescue")), 1, GIFT_EVERY.size() - 1)]
+	if _gift <= 0.0:
+		_gift = rng.randf_range(0.6, 1.4)
+		bring()
+
+## One of them sets out from a junction behind you.
+func bring() -> void:
+	var from := player.pos
+	var best := INF
+	for n in graph.nodes.size():
+		var r := graph.nodes[n] - player.pos
+		var d := r.length() * (1.6 + r.normalized().dot(player.forward()))
+		if r.length() > 45.0 and d < best:
+			best = d
+			from = graph.nodes[n]
+	var i := rng.randi() % NAMES.size()
+	giver_name = NAMES[i]
+	giver = _rider("mate_%d" % (i % 4), from)
+	giver.dir = (player.pos - from).normalized()
+	giver.speed = 10.0
+	_gave = false
+	_near = 0.0
+	_gift_path = 0.0
+
+func _catch_up(dt: float) -> void:
+	var h := giver
+	h.time += dt
+	var d := h.pos.distance_to(player.pos)
+	if _gave:
+		if trouble._follow_path(h, dt, 13.0) or d > 90.0:
+			h.node.queue_free()
+			giver = null
+			return
+		_show(h, 1.6)
+		return
+	if h.time > GIVE_UP or wants().is_empty():
+		_ride_off()
+		return
+	var fwd := player.forward()
+	var beside := player.pos + fwd * 4.5 + fwd.orthogonal() * 1.7 # where you can see them
+	_near = _near + dt if d < 9.0 else 0.0
+	if (h.pos.distance_to(beside) < 1.6 or _near > 6.0) and player.down <= 0.0 and trouble.stopped <= 0.0 and graph.deck_at(h.pos, h.deck) == player.deck:
+		if not game.busy():
+			give()
+			_ride_off()
+		_show(h, 1.6)
+		return
+	var pace := maxf(13.0, player.vel.length() + 7.0)
+	if d < 12.0:
+		trouble._move(h, beside, minf(pace, player.vel.length() + 1.0 + h.pos.distance_to(beside)), dt)
+	else:
+		_gift_path -= dt
+		if _gift_path <= 0.0:
+			_gift_path = 1.2
+			h.path = trouble._route(h.pos, player.pos)
+			if h.path.size() > 1: # not back to the last corner
+				h.path.remove_at(0)
+		trouble._follow_path(h, dt, pace)
+	_show(h, clampf((d - 2.0) * 0.3, 1.2, 1.8))
+
+func _ride_off() -> void:
+	_gave = true
+	giver.path = trouble._route(giver.pos, graph.nodes[rng.randi() % graph.nodes.size()])
+
+## Hands over whatever you need most.
+func give() -> void:
+	var all := wants()
+	var what: String = all[rng.randi() % all.size()]
+	if need() != "":
+		what = need()
+	var says: Array = GIVING.get(what, GIVING.food)
+	trouble.shout(giver, says[rng.randi() % says.size()], KIND)
+	Sfx.play("rank", -8.0)
+	match what:
+		"fuel":
+			GS.fuel = minf(1.0, GS.fuel + GIFT_FUEL)
+			GS.toast.emit("%s gave you %s: +%d%%" % [giver_name, "a spare battery" if GS.electric() else "fuel", roundi(GIFT_FUEL * 100.0)], GS.GOOD)
+		"bike":
+			GS.condition = minf(1.0, GS.condition + GIFT_FIX)
+			GS.toast.emit("%s fixed your bike: now %d%%" % [giver_name, roundi(GS.condition * 100.0)], GS.GOOD)
+		_:
+			GS.finish_meal(TREATS[what][rng.randi() % TREATS[what].size()])
 
 ## They come only when a bar is empty, not when it is low.
 func need() -> String:
@@ -219,7 +341,7 @@ func _race_by(dt: float) -> void:
 		var before := h.pos.distance_to(player.pos)
 		var done := trouble._follow_path(h, dt, h.vmax)
 		var road := graph.edges[h.deck if h.deck >= 0 else graph.locate(h.pos).edge]
-		h.aside = move_toward(h.aside, clampf(h.lane + sin(h.time * 1.6 + h.sway) * 0.8, 0.2, maxf(0.3, road.half - 1.6)), 2.5 * dt) # weaving, but off the kerb
+		h.aside = move_toward(h.aside, clampf(h.lane + sin(h.time * 1.6 + h.sway) * 0.8, 0.2, maxf(0.3, road.room((h.pos - road.pa).dot(road.dir), signf(h.dir.dot(road.dir))) - 1.6 - (road.inner + 1.6 if road.canal else 0.0))), 2.5 * dt) # weaving, but off the kerb
 		_show(h, h.aside)
 		var d := (h.pos - h.dir.orthogonal() * h.aside).distance_to(player.pos)
 		if before < 45.0 and h.close <= 0.0:

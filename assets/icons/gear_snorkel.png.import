@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://diw3wra7ga7q3"
-path="res://.godot/imported/gear_pocket.png-b967b878b21175beb5decdc007a010a2.ctex"
+uid="uid://btihg6u2r30t1"
+path="res://.godot/imported/gear_snorkel.png-8456dc62c7deb7f44a670ddc95647894.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/gear_pocket.png"
-dest_files=["res://.godot/imported/gear_pocket.png-b967b878b21175beb5decdc007a010a2.ctex"]
+source_file="res://assets/icons/gear_snorkel.png"
+dest_files=["res://.godot/imported/gear_snorkel.png-8456dc62c7deb7f44a670ddc95647894.ctex"]
 
 [params]
 

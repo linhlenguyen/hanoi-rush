@@ -9,6 +9,8 @@ const FLOW := [8.0, 11.5, 14.5]      ## free-flowing speed, m/s
 const SIGNAL_WAIT := 3.5
 const CYCLE := 26.0
 const CELL := 40.0
+const RING := 17.0                   ## a roundabout: from its middle to the outer kerb,
+const ISLAND := 7.0                  ## and to the kerb of the island
 const DECK := 5.0                   ## how high a flyover rises
 const DECK_HALF := 3.2
 const BEND := [26.0, 14.0]          ## a bent flyover: metres of straight ramp, and metres it takes to turn
@@ -30,6 +32,10 @@ class Edge:
 	var shut := false      ## closed to traffic today: a walking street
 	var closed := false    ## and for good, behind barriers: see CityData.CLOSED
 	var extra := 0.0       ## more traffic than usual because of an event
+	var dug := 0           ## roadworks today: 1 along one side, 2 all of it, see Roadworks
+	var pit := Vector2.ZERO  ## from where to where they are, metres,
+	var pit_side := 1.0    ## and on which side
+	var detour := 0.0      ## the traffic that comes this way because of others
 	var crowd := false     ## a fair or a concert is on in it, see News
 	var school := false    ## a school gate opens on it: packed when class is over, see Civic
 	var clinic := false    ## and a hospital's, busy at any hour
@@ -51,9 +57,16 @@ class Edge:
 	var base := 0.0        ## how high the ground is where a flyover stands
 	var bow := 0.0         ## where the road below bends: how steeply a flyover's ramps lean to its right, off the straight line between its feet
 	var ramp := 1.0        ## metres each end of a flyover takes to climb
-	var inner := 0.0       ## traffic keeps this far from the middle, where a ramp stands
+	var inner := 0.0       ## traffic keeps this far from the middle, where a ramp stands or a canal runs
+	var canal := false     ## a canal, see Canal: whoever wants to be on the other side goes round by the next bridge
 	var high := false      ## some of it lies on the embankment
 	var steep := false     ## and it goes up or down
+	## Nobody can be called to a spot on it today.
+	func barred() -> bool:
+		return shut or dug > 0
+	## How far from the middle there is road on that side.
+	func room(s: float, side: float) -> float:
+		return Roadworks.PIT[type] if dug == 1 and side * pit_side > 0.0 and s > pit.x - 1.0 and s < pit.y + 1.0 else half
 	## Height of a flyover's deck above the ground, eased in at both ends of the ramp.
 	func lift(s: float) -> float:
 		if not deck:
@@ -109,6 +122,7 @@ var decks: Array[Edge] = []     ## and the flyovers
 var feet := {}                  ## nodes where a flyover meets the ground
 var signals := {}         ## node -> axis Vector2 of phase group 0
 var big := {}             ## signals where avenues cross: these have zebra crossings
+var rings := {}           ## roundabouts: node -> true. Traffic goes round these anticlockwise
 var weather: Weather      ## null = always dry
 var police := {}          ## node -> true, re-rolled daily
 var manned := {}          ## those of them with an officer there now: fewer at night, see Trouble.new_day
@@ -148,9 +162,10 @@ func build() -> void:
 			var p := pts[i]
 			var q := pts[i + 1]
 			var cuts := [[0.0, p], [1.0, q]]
-			var over = _cross(p, q, Vector2(Train.LAND, Train.EAST[-1].y), Train.EAST[-1]) # a level crossing needs a junction
-			if over != null:
-				cuts.append([(over - p).length() / (q - p).length(), over])
+			for track in [[Vector2(Train.LAND, Train.EAST[-1].y), Train.EAST[-1]], [Vector2(Train.LINE[-1].x, Train.DOWN), Train.LINE[-1]]]:
+				var over = _cross(p, q, track[0], track[1]) # a level crossing needs a junction
+				if over != null:
+					cuts.append([(over - p).length() / (q - p).length(), over])
 			for rj in roads.size():
 				if rj == ri:
 					continue
@@ -162,6 +177,10 @@ func build() -> void:
 			if kinds[ri][1] == CityData.ALLEY: # a lane ends where the airport has been put on it
 				for end in _fence(p, q):
 					cuts.append([(end - p).length() / (q - p).length(), end])
+			if kinds[ri][1] == CityData.ALLEY:
+				cuts = cuts.filter(func(c): return not Airport.holds(c[1], FENCE - 0.1))
+				if cuts.size() < 2:
+					continue
 			cuts.sort_custom(func(m, n): return m[0] < n[0])
 			var prev := _node(cuts[0][1])
 			for k in range(1, cuts.size()):
@@ -189,15 +208,25 @@ func build() -> void:
 			if not spans.has(i):
 				unbuilt.append(["bridges", i, "%s is not joined to the rest" % CityData.BRIDGES[i][0], feet_at[i][0]])
 	for f in CityData.FLYOVERS:
-		_flyover(f[0], Vector2(f[1], f[2]))
+		if f.size() > 3:
+			_long_flyover(f[0], Vector2(f[1], f[2]), [Vector2(f[3], f[4]), Vector2(f[5], f[6])], f[7])
+		else:
+			_flyover(f[0], Vector2(f[1], f[2]))
 	for f in CityData.TUNNELS:
-		_flyover(f[0], Vector2(f[1], f[2]), true)
+		if f.size() > 3:
+			_long_tunnel(f[0], Vector2(f[1], f[2]), Vector2(f[3], f[4]))
+		else:
+			_flyover(f[0], Vector2(f[1], f[2]), true)
 	for e in edges:
 		(decks if e.deck else streets).append(e)
 	_finish()
 	for e in decks:
 		if e.under:
 			e.cover = Tunnel.roof(self, e)
+	for e in streets:
+		if e.name in CityData.CANALS and e.type == CityData.AVENUE and e.inner == 0.0 and not e.high:
+			e.canal = true
+			e.inner = Canal.INNER
 	for q in CityData.CLOSED:
 		for e in streets:
 			if e.name == q[0] and Geometry2D.get_closest_point_to_segment(Vector2(q[1], q[2]), e.pa, e.pb).distance_to(Vector2(q[1], q[2])) < 3.0:
@@ -368,29 +397,102 @@ func _flyover(road: String, near_to: Vector2, under := false) -> void:
 				best = [edges[i], edges[j], d0.dot(d1)]
 	if best.is_empty():
 		return
+	_raise_deck(road, [x, x], best, under)
+
+## A tunnel under two junctions close to each other, or a junction and a level crossing.
+func _long_tunnel(road: String, first: Vector2, last: Vector2) -> void:
+	var at := [-1, -1]
+	for n in nodes.size():
+		for k in 2:
+			if nodes[n].distance_to([first, last][k]) < 6.0 and node_edges[n].size() > 2:
+				at[k] = n
+	if at[0] < 0 or at[1] < 0:
+		return
+	var between: Edge = null
+	for i in node_edges[at[0]]:
+		if edges[i].other(at[0]) == at[1]:
+			between = edges[i]
+	if between == null or between.type != CityData.AVENUE:
+		return
+	var on := (nodes[at[1]] - nodes[at[0]]).normalized()
+	var arms := [null, null]
+	for k in 2:
+		for i in node_edges[at[k]]:
+			var e := edges[i]
+			var d := (nodes[e.other(at[k])] - nodes[at[k]]).normalized()
+			if e != between and e.type == CityData.AVENUE and road.contains(e.name) and d.dot(-on if k == 0 else on) > 0.9:
+				arms[k] = e
+	if arms[0] != null and arms[1] != null:
+		_raise_deck(road, at, arms, true)
+
+## A flyover over several junctions of a straight avenue, with its feet where they are told to be.
+func _long_flyover(road: String, over: Vector2, foot_at: Array, climb: float) -> void:
+	var x := -1
+	for n in nodes.size():
+		if nodes[n].distance_to(over) < 6.0 and node_edges[n].size() > 2:
+			x = n
+	if x < 0:
+		return
+	var arms := [[], []] # the stretches it runs above, from the junction outwards
+	for k in 2:
+		var on: Vector2 = (foot_at[k] - nodes[x]).normalized()
+		var far: float = foot_at[k].distance_to(nodes[x])
+		var n := x
+		while true:
+			var next: Edge = null
+			for i in node_edges[n]:
+				var e := edges[i]
+				if e.type == CityData.AVENUE and road.contains(e.name) and not e.deck and e.inner == 0.0 and (nodes[e.other(n)] - nodes[n]).normalized().dot(on) > 0.998:
+					next = e
+			if next == null:
+				return
+			arms[k].append([next, n])
+			n = next.other(n)
+			var gone := nodes[n].distance_to(nodes[x])
+			if gone > far + 9.0:
+				break
+			if gone > far - 9.0: # a junction at its foot
+				return
+	var ends := []
+	for k in 2:
+		for i in arms[k].size() - 1:
+			arms[k][i][0].inner = DECK_HALF + 1.0
+		var last: Array = arms[k][-1]
+		ends.append(_foot_on(last[0], last[1], foot_at[k].distance_to(nodes[last[1]])))
+	_lay_deck(road, ends, over, false)
+	edges[-1].ramp = climb
+
+## Cuts the avenue at both feet and lays the deck: `at` the junctions it crosses first and last, `best` the arms that lead away from them.
+func _raise_deck(road: String, at: Array, best: Array, under: bool) -> void:
 	var reach := minf(60.0, minf(best[0].length, best[1].length) - 12.0)
 	if reach < 38.0:
 		return
 	var ends := []
 	for k in 2:
-		var e: Edge = best[k]
-		var far := e.other(x)
-		var foot := nodes.size()
-		nodes.append(nodes[x] + (nodes[far] - nodes[x]).normalized() * reach)
-		node_edges.append(PackedInt32Array())
-		var list: PackedInt32Array = node_edges[far]
-		list.remove_at(list.find(e.id))
-		node_edges[far] = list
-		if e.a == x:
-			e.b = foot
-		else:
-			e.a = foot
-		_fit(e)
-		e.inner = DECK_HALF + 1.0
-		node_edges[foot].append(e.id)
-		_add_edge(foot, far, e.type, e.name)
-		feet[foot] = true
-		ends.append(foot)
+		ends.append(_foot_on(best[k], at[k], reach))
+	_lay_deck(road, ends, (nodes[at[0]] + nodes[at[1]]) * 0.5, under)
+
+## Cuts a road `reach` metres from its end at node x, where a deck comes down.
+func _foot_on(e: Edge, x: int, reach: float) -> int:
+	var far := e.other(x)
+	var foot := nodes.size()
+	nodes.append(nodes[x] + (nodes[far] - nodes[x]).normalized() * reach)
+	node_edges.append(PackedInt32Array())
+	var list: PackedInt32Array = node_edges[far]
+	list.remove_at(list.find(e.id))
+	node_edges[far] = list
+	if e.a == x:
+		e.b = foot
+	else:
+		e.a = foot
+	_fit(e)
+	e.inner = DECK_HALF + 1.0
+	node_edges[foot].append(e.id)
+	_add_edge(foot, far, e.type, e.name)
+	feet[foot] = true
+	return foot
+
+func _lay_deck(road: String, ends: Array, mid: Vector2, under: bool) -> void:
 	_add_edge(ends[0], ends[1], CityData.AVENUE, road.get_slice("|", 1))
 	var deck := edges[-1]
 	deck.deck = true
@@ -399,7 +501,7 @@ func _flyover(road: String, near_to: Vector2, under := false) -> void:
 	deck.low.fill(0.0)
 	deck.lowest = 0.0
 	deck.ramp = deck.length * 0.5 - 9.0
-	var lean := (nodes[x] - deck.pa).dot(deck.right) / (nodes[x] - deck.pa).dot(deck.dir)
+	var lean := (mid - deck.pa).dot(deck.right) / (mid - deck.pa).dot(deck.dir)
 	if absf(lean) > 0.08: # less than that is within the width of the ramps
 		deck.bow = lean
 	deck.base = minf(Terrain.h(deck.pa), Terrain.h(deck.pb))
@@ -542,6 +644,10 @@ func _finish() -> void:
 				if axis == Vector2.ZERO:
 					axis = e.dir
 		node_trim[n] = 5.0 if feet.has(n) else trim
+		if wide >= 3 and not feet.has(n) and CityData.ROUNDABOUTS.any(func(q): return nodes[n].distance_to(Vector2(q[0], q[1])) < 4.0) and Array(node_edges[n]).all(func(i): return edges[i].length > RING + 10.0):
+			rings[n] = true
+			node_trim[n] = RING
+			continue # nobody needs lights there
 		if avenues >= 1 and wide >= 3 and node_edges[n].size() >= 3:
 			signals[n] = axis
 			if avenues >= 3:
@@ -627,6 +733,8 @@ func set_events(events: Array, gathering := {}) -> void:
 	kick_off = Calendar.KICK_OFF if "football" in events else -1.0
 	for e in edges:
 		e.shut = e.closed or "walking" in events and e.name in Calendar.LAKE_ROADS
+		e.dug = 0
+		e.detour = 0.0
 		e.extra = 0.45 if "midautumn" in events and e.name in Calendar.LANTERN_ROADS else 0.0
 		e.crowd = not gathering.is_empty() and e.name == gathering.street
 		e.party = e.type > 0 and ((e.pa + e.pb) * 0.5).distance_to(Vector2(60, 30)) < 340.0
@@ -643,6 +751,8 @@ func congestion(e: Edge, minute: float, live := true) -> float:
 		c = 0.2 + 0.36 * peak
 	if live:
 		c += e.hot
+	if not ordinary:
+		c += e.detour
 	if minute > 1200.0: # the city goes to bed
 		c *= lerpf(1.0, 0.3, smoothstep(1200.0, 1290.0, minute))
 	if e.school:
@@ -737,7 +847,40 @@ func locate(p: Vector2) -> Dictionary:
 		if score < best.dist:
 			best = {"edge": ei, "s": s, "dist": score, "lat": (p - e.pa).dot(e.right)}
 	best.dist += edges[best.edge].half * 0.3
+	for n in rings: # all of the ring is road, whichever arm is nearest
+		if p.distance_squared_to(nodes[n]) < RING * RING:
+			var half: float = edges[best.edge].half
+			best.dist = minf(best.dist, half * 0.5)
+			best.lat = clampf(best.lat, -half + 2.2, half - 2.2)
 	return best
+
+## The way round a roundabout from one spot on or near its edge to another, `r` metres from the middle:
+## in along `way_in`, anticlockwise round the island, and out along `way_out`.
+func ring_way(n: int, from: Vector2, to: Vector2, r: float, way_in: Vector2, way_out: Vector2) -> PackedVector2Array:
+	var c := nodes[n]
+	var a0 := (from - c).angle()
+	var sweep := fposmod(a0 - (to - c).angle(), TAU)
+	var out := PackedVector2Array()
+	var ease := 0.62
+	if sweep < ease * 2.0 + 0.1: # the next arm: straight into the turn
+		var reach := from.distance_to(to) * 0.4
+		for i in 9:
+			out.append(from.bezier_interpolate(from + way_in * reach, to - way_out * reach, to, i / 8.0))
+		return out
+	var on := func(a: float) -> Vector2: return c + Vector2.from_angle(a) * r
+	var along := func(a: float) -> Vector2: return Vector2(sin(a), -cos(a))
+	var p: Vector2 = on.call(a0 - ease)
+	var q: Vector2 = on.call(a0 - sweep + ease)
+	var h0 := from.distance_to(p) * 0.4
+	var h1 := to.distance_to(q) * 0.4
+	for i in 6:
+		out.append(from.bezier_interpolate(from + way_in * h0, p - along.call(a0 - ease) * h0, p, i / 6.0))
+	var steps := maxi(2, ceili((sweep - ease * 2.0) / 0.16))
+	for i in steps:
+		out.append(on.call(lerpf(a0 - ease, a0 - sweep + ease, float(i) / steps)))
+	for i in 7:
+		out.append(q.bezier_interpolate(q + along.call(a0 - sweep + ease) * h1, to - way_out * h1, to, i / 6.0))
+	return out
 
 ## Seconds to every node from a location.
 var shy := []                      ## the auto-player's dislike of [alleys, streets, avenues, rails and flyovers]; empty for everyone else
@@ -760,6 +903,10 @@ func explore(loc: Dictionary, minute: float, speed_mult := 1.0, live := true) ->
 	cost[e0.a] = loc.s / v0
 	cost[e0.b] = (e0.length - loc.s) / v0
 	var open: Array[int] = [e0.a, e0.b]
+	if e0.canal and absf(loc.get("lat", 0.0)) > 1.0: # only the way this side of the water goes
+		var back: int = e0.a if loc.lat > 0.0 else e0.b
+		cost[back] = INF
+		open = [e0.other(back)]
 	while not open.is_empty():
 		var bi := 0
 		for i in open.size():
@@ -785,11 +932,38 @@ func explore(loc: Dictionary, minute: float, speed_mult := 1.0, live := true) ->
 				open.append(w)
 	return {"from": loc, "cost": cost, "prev": prev, "via": via, "minute": minute, "mult": speed_mult, "live": live}
 
+## Whether you can ride straight from one spot to another on the same road: always, but for a canal in between.
+func _same_bank(e: Edge, from: Dictionary, to: Dictionary) -> bool:
+	var side: int = to.get("side", 0)
+	if not e.canal or side == 0 or absf(from.get("lat", 0.0)) < 1.0:
+		return true
+	return from.lat * side > 0.0 and (to.s - from.s) * side > -8.0 # a little past it is no reason to go round again
+
+## The points of a way with its stretches along a canal moved onto the right-hand lanes.
+func beside_canals(path: Dictionary) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var pts: PackedVector2Array = path.points
+	for i in pts.size() - 1:
+		var e := edges[path.edges[mini(i, path.edges.size() - 1)]]
+		var d := pts[i + 1] - pts[i]
+		if e.canal and d.length() > 1.0:
+			var by := -d.normalized().orthogonal() * (e.inner + 1.6)
+			var clear := minf(5.0, d.length() * 0.3)
+			out.append(pts[i] + by + d.normalized() * clear)
+			out.append(pts[i + 1] + by - d.normalized() * clear)
+		else:
+			out.append(pts[i])
+			if i == pts.size() - 2:
+				out.append(pts[i + 1])
+	return out
+
 func time_to(x: Dictionary, to: Dictionary) -> float:
 	var e := edges[to.edge]
 	var v: float = drive_speed(e, x.minute, x.live) * x.mult
 	var t := minf(x.cost[e.a] + to.s / v, x.cost[e.b] + (e.length - to.s) / v)
-	if x.from.edge == to.edge:
+	if e.canal and to.get("side", 0) != 0:
+		t = x.cost[e.a] + to.s / v if to.side > 0 else x.cost[e.b] + (e.length - to.s) / v
+	if x.from.edge == to.edge and _same_bank(e, x.from, to):
 		t = minf(t, absf(x.from.s - to.s) / v)
 	return t
 
@@ -799,13 +973,18 @@ func path_to(x: Dictionary, to: Dictionary) -> Dictionary:
 	var v: float = drive_speed(e, x.minute, x.live) * x.mult
 	var ta: float = x.cost[e.a] + to.s / v
 	var tb: float = x.cost[e.b] + (e.length - to.s) / v
+	if e.canal and to.get("side", 0) != 0: # come in on the side it is on
+		if to.side > 0:
+			tb = INF
+		else:
+			ta = INF
 	var start: Vector2 = edges[x.from.edge].at(x.from.s)
 	var goal := e.at(to.s)
 	var pts := PackedVector2Array()
 	var ns: Array[int] = []
 	var es: Array[int] = []
 	var t := minf(ta, tb)
-	if x.from.edge == to.edge and absf(x.from.s - to.s) / v <= t:
+	if x.from.edge == to.edge and _same_bank(e, x.from, to) and absf(x.from.s - to.s) / v <= t:
 		t = absf(x.from.s - to.s) / v
 		es.append(to.edge)
 	else:
@@ -819,6 +998,19 @@ func path_to(x: Dictionary, to: Dictionary) -> Dictionary:
 	for n in ns:
 		pts.append(nodes[n])
 	pts.append(goal)
+	for k in range(ns.size() - 1, -1, -1): # round the island, not over it
+		if rings.has(ns[k]):
+			var c := nodes[ns[k]]
+			var d0 := (c - pts[k]).normalized()
+			var d1 := (pts[k + 2] - c).normalized()
+			var entry := c - d0 * minf(RING, c.distance_to(pts[k]))
+			var leave := c + d1 * minf(RING, c.distance_to(pts[k + 2]))
+			var way := ring_way(ns[k], entry, leave, 11.8, d0, d1)
+			pts.remove_at(k + 1)
+			for i in range(way.size() - 1, -1, -1):
+				pts.insert(k + 1, way[i])
+			for i in way.size() - 1:
+				es.insert(k, es[k])
 	for i in range(es.size() - 1, -1, -1): # round the bend of a flyover
 		var c := edges[es[i]]
 		if c.bow != 0.0:

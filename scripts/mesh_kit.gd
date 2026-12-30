@@ -50,6 +50,21 @@ func box(center: Vector3, size: Vector3, col: Color, tag := PLAIN, rot := Basis.
 			quad(center + rot * (o - u - w), center + rot * (o + u - w), center + rot * (o + u + w), center + rot * (o - u + w), rot * n, col, tag)
 	return self
 
+## A five-pointed star that stands upright and faces along Z, `r` from its middle to a tip.
+func star(center: Vector3, r: float, deep: float, col: Color, tag := PLAIN, rot := Basis.IDENTITY) -> MeshKit:
+	var rim: Array[Vector3] = []
+	for i in 10:
+		var a := PI * 0.5 + TAU * i / 10.0
+		rim.append(Vector3(cos(a), sin(a), 0.0) * (r if i % 2 == 0 else r * 0.382))
+	var z := Vector3(0, 0, deep * 0.5)
+	for i in 10:
+		var p := rim[i]
+		var q := rim[(i + 1) % 10]
+		tri(center + rot * z, center + rot * (p + z), center + rot * (q + z), rot * Vector3.BACK, col, tag)
+		tri(center - rot * z, center + rot * (p - z), center + rot * (q - z), rot * Vector3.FORWARD, col, tag)
+		quad(center + rot * (p - z), center + rot * (q - z), center + rot * (q + z), center + rot * (p + z), rot * (p + q), col, tag)
+	return self
+
 ## Cylinder / cone along local Y.
 func cyl(center: Vector3, r: float, height: float, col: Color, sides := 8, top := -1.0, tag := PLAIN, rot := Basis.IDENTITY) -> MeshKit:
 	if top < 0.0:

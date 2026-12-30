@@ -76,7 +76,7 @@ static func _person(b: CityBuilder, x: float, z: float, out: Vector2, kind := "f
 static func _emblem(b: CityBuilder, x: float, y: float, z: float, r: float) -> void:
 	b._b.drum.add(Transform3D(Basis(Vector3.RIGHT, PI / 2).scaled_local(Vector3(r * 2, 0.3, r * 2)), Vector3(x, y, z)), Color(0.94, 0.75, 0.25, 0.3))
 	b._b.drum.add(Transform3D(Basis(Vector3.RIGHT, PI / 2).scaled_local(Vector3(r * 1.6, 0.4, r * 1.6)), Vector3(x, y, z)), Color(0.85, 0.15, 0.12, 0.3))
-	_box(b, x, y, z + 0.1, Vector3(r * 0.6, r * 0.6, 0.4), Color("ffdf2b"), 0.4)
+	b.flag_star(Vector2(x, z + 0.1), y, r * 1.1, D, 0.4)
 
 # ---------------------------------------------------------------- the square
 static func _square(b: CityBuilder) -> void:
@@ -90,7 +90,7 @@ static func _square(b: CityBuilder) -> void:
 	_wall(b, pole.x, 0, 3.0, 3.0, 1.2)
 	_box(b, pole.x, 14.5, 0, Vector3(0.32, 28.0, 0.32), Color("dedede"))
 	_box(b, pole.x + 3.3, 26.0, 0, Vector3(6.4, 4.2, 0.14), Color("da251d"), 0.35)
-	_box(b, pole.x + 3.3, 26.0, 0, Vector3(1.6, 1.6, 0.24), Color("ffdf2b"), 0.5)
+	b.flag_star(Vector2(pole.x + 3.3, 0), 26.0, 4.2, D, 0.24)
 	for z in range(-54, 55, 12):
 		if absi(z) > 5:
 			_lamp(b, -29.0, z)
@@ -101,6 +101,30 @@ static func _square(b: CityBuilder) -> void:
 		var x := b.rng.randf_range(-27.0, 26.0)
 		var z := b.rng.randf_range(-52.0, 52.0) if i % 2 else b.rng.randf_range(-5.0, 5.0)
 		_person(b, x, z, Vector2(-1, b.rng.randf_range(-0.6, 0.6)).normalized(), "folk" if i % 3 else "folk_hat")
+
+const PHOTOS := 46                 ## groups of visitors in áo dài having their picture taken
+
+## All over the square and on the closed street in front of the mausoleum, most with it behind them.
+static func photos(b: CityBuilder, at: Vector2, turn: float, size: float) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 1945
+	var taken := PackedVector2Array([Vector2(-23, 0)]) # the flagpole
+	for i in PHOTOS * 12:
+		if taken.size() > PHOTOS:
+			break
+		var p := Vector2(r.randf_range(-26.0, 23.0), r.randf_range(-52.0, 52.0))
+		if i % 4 == 0:
+			p = Vector2(r.randf_range(-48.0, -39.0), r.randf_range(-34.0, 34.0))
+		var close := false
+		for q in taken:
+			close = close or q.distance_to(p) < 6.4
+		if close:
+			continue
+		var spot := at + p.rotated(turn) * size
+		if b.graph.edges.any(func(e): return not e.closed and Geometry2D.get_closest_point_to_segment(spot, e.pa, e.pb).distance_to(spot) < e.half + 5.0):
+			continue
+		taken.append(p)
+		b.activities.append(["photos", spot, Vector2(1, r.randf_range(-0.35, 0.35)).normalized().rotated(turn + (PI if taken.size() % 6 == 0 else 0.0))])
 
 static func _mausoleum(b: CityBuilder) -> void:
 	var g := GRANITE
@@ -243,19 +267,47 @@ static func _party_office(b: CityBuilder) -> void:
 		b.plant(Vector2(x, 17.5), 1.1)
 
 ## The Indochina-style ministry: tiled roofs in tiers round an eight-sided tower.
+## The Foreign Ministry: an ochre palace with tiled roofs in tiers, a wing to either side and an
+## eight-sided tower over the door, in a walled garden.
 static func _ministry(b: CityBuilder) -> void:
-	_lawn(b, 0, 0, 12, 9.5, 0.03, Color("b7a98c"))
-	_wall(b, 0, -1.5, 11, 7, 12.0)
-	_box(b, 0, 4.6, -1.5, Vector3(21, 9.0, 11), OCHRE)
-	_all_round(b, Vector2(0, -1.5), 21, 11, 2.6, [2.8, 6.6], Vector2(1.1, 2.1))
-	for t in 2: # double eaves
-		_tiles(b, 0, 4.6 + t * 4.5, -1.5, 24.0 - t, 14.0 - t, 0.8 + t * 2.4, TILE)
-	for i in 3:
-		var r := 8.6 - i * 1.6
-		Landmarks._round(b, "drum", Vector2(0, 2.6), 5.0 + i * 5.0, Vector3(r, 10.0 if i == 0 else 4.4, r), OCHRE.lightened(0.05))
-		Landmarks._round(b, "cone", Vector2(0, 2.6), 10.8 + i * 4.6, Vector3(r + 3.6, 2.2, r + 3.6), TILE)
-	_box(b, 0, 2.6, 7.0, Vector3(2.6, 4.4, 0.4), Color("4a3426"), 0.3)
-	Landmarks._flag(b, Vector2(0, 2.6), 21.0)
+	_lawn(b, 0, 0, 15, 9, 0.05, Color("b7a98c"))
+	_wall(b, 0, -3.0, 14.4, 5.4, 13.0)
+	_box(b, 0, 0.6, -3.0, Vector3(28.8, 1.2, 10.8), PALE)
+	_box(b, 0, 6.2, -3.0, Vector3(17, 10.4, 9.6), OCHRE)
+	_all_round(b, Vector2(0, -3.0), 17, 9.6, 2.4, [3.3, 6.9, 10.0], Vector2(1.05, 1.9))
+	for s: float in [-1.0, 1.0]:
+		_box(b, s * 11.2, 4.8, -3.0, Vector3(6.0, 7.6, 10.4), OCHRE.lightened(0.05))
+		_all_round(b, Vector2(s * 11.2, -3.0), 6.0, 10.4, 2.3, [3.3, 6.9], Vector2(1.05, 1.9))
+		for t in 2:
+			_tiles(b, s * 11.2, 8.6 + t * 1.5, -3.0, 7.6 - t * 1.6, 12.0 - t * 2.4, 1.4 + t * 0.6, TILE)
+	for t in 2: # double eaves over the middle
+		_tiles(b, 0, 11.4 + t * 2.0, -3.0, 19.4 - t * 2.6, 12.2 - t * 2.8, 1.8 + t * 1.2, TILE)
+	for i in 3: # the tower
+		var r := 7.4 - i * 1.5
+		Landmarks._round(b, "drum", Vector2(0, 1.6), 5.8 + i * 6.0, Vector3(r, 11.4 if i == 0 else 4.4, r), OCHRE.lightened(0.08))
+		Landmarks._round(b, "cone", Vector2(0, 1.6), 12.6 + i * 4.4, Vector3(r + 3.0, 2.0, r + 3.0), TILE)
+		for k in 8:
+			var d := Vector2.from_angle(TAU * k / 8.0)
+			b.landmark(Vector2(0, 1.6) + d * r * 0.49, 9.4 + i * 4.8, Vector3(0.9, 1.8, 0.3), d, SHUTTER, 0.4 if k % 3 else 0.0)
+	_wall(b, 0, 2.0, 3.6, 3.4, 12.0)
+	_box(b, 0, 3.2, 5.4, Vector3(2.6, 4.0, 0.4), Color("4a3426"), 0.3)
+	_box(b, 0, 5.6, 6.0, Vector3(4.6, 0.35, 2.2), TRIM)
+	for i in 4:
+		_box(b, 0, 0.14 + i * 0.26, 7.2 - i * 0.4, Vector3(5.4 - i * 0.3, 0.28, 0.5), PALE)
+	Landmarks._flag(b, Vector2(0, 1.6), 23.0)
+	_emblem(b, 0, 7.2, 5.4, 0.75)
+	for s: float in [-1.0, 1.0]: # the garden wall and its gate
+		_box(b, s * 9.0, 0.5, 8.6, Vector3(11.6, 1.0, 0.4), PALE)
+		for i in 10:
+			_box(b, s * (3.9 + i * 1.15), 1.7, 8.6, Vector3(0.09, 1.5, 0.09), Color("2f3a38"))
+		_wall(b, s * 9.0, 8.6, 5.8, 0.3, 2.4)
+		_box(b, s * 2.9, 1.7, 8.6, Vector3(0.9, 3.4, 0.9), OCHRE)
+		_box(b, s * 2.9, 3.5, 8.6, Vector3(1.3, 0.3, 1.3), TILE)
+		_wall(b, s * 2.9, 8.6, 0.5, 0.5, 3.4)
+		_box(b, s * 8.6, 0.55, 6.4, Vector3(6.0, 0.7, 1.4), Color("c8485a") if s < 0.0 else Color("e8b83a"))
+		b.plant(Vector2(s * 13.4, 5.6), 0.8)
+		_person(b, s * 1.9, 8.0, D, "guard")
+	b._sign("@BỘ NGOẠI GIAO", Vector2(8.6, 8.85), 1.6, 7.6, 1.0, D)
 
 static func _memorial(b: CityBuilder) -> void:
 	_lawn(b, 0, 1.0, 23, 10.5, 0.02)

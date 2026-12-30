@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://yvww14puywgt"
-path="res://.godot/imported/tumble.png-19e54c87a6782b8eb76b604e0e5fff80.ctex"
+uid="uid://cdjitkeheealc"
+path="res://.godot/imported/gear_waders.png-90b99db4d85522c526bf3be6add080ab.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/tumble.png"
-dest_files=["res://.godot/imported/tumble.png-19e54c87a6782b8eb76b604e0e5fff80.ctex"]
+source_file="res://assets/icons/gear_waders.png"
+dest_files=["res://.godot/imported/gear_waders.png-90b99db4d85522c526bf3be6add080ab.ctex"]
 
 [params]
 

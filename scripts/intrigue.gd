@@ -172,7 +172,7 @@ func _begin_tail() -> void:
 	for i in 40:
 		var a: Dictionary = GS.city.addresses[rng.randi() % GS.city.addresses.size()]
 		var d: float = a.stop.distance_to(player.pos)
-		if d < TAIL_LONG[0] or d > TAIL_LONG[1] or graph.edges[a.edge].type == 0 or graph.edges[a.edge].shut:
+		if d < TAIL_LONG[0] or d > TAIL_LONG[1] or graph.edges[a.edge].type == 0 or graph.edges[a.edge].barred():
 			continue
 		var way: PackedVector2Array = graph.path_to(x, a).points
 		if way.size() < 3 or (way[1] - way[0]).dot(player.forward()) < 0.0 and i < 25: # better not behind your back
@@ -214,7 +214,7 @@ func _tail(dt: float) -> void:
 		v = 0.0
 	if _time > LONGEST: # stuck in a jam somewhere: they go in at the nearest door
 		for a in GS.city.addresses:
-			if not graph.edges[a.edge].shut and a.stop.distance_squared_to(rider.pos) < _to.stop.distance_squared_to(rider.pos):
+			if not graph.edges[a.edge].barred() and a.stop.distance_squared_to(rider.pos) < _to.stop.distance_squared_to(rider.pos):
 				_to = a
 	if game.trouble._follow_path(rider, dt, v) or _time > LONGEST:
 		_arrived()

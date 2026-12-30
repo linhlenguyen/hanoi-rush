@@ -3,6 +3,7 @@ class_name PlayerBike extends Node3D
 
 signal crashed(force: float)
 signal nudged(who: Object, force: float, mine: bool)   ## a light knock; mine: the rider rode into them
+signal honked
 signal bumped(who: Traffic.Agent, force: float)   ## rode into someone
 
 const RADIUS := 0.5
@@ -32,6 +33,9 @@ var odometer := 0.0
 var wide := 0.0                  ## half width of the load where it sticks out past the bike, else 0
 var sway := 0.0                  ## how far a heavy bike has tipped in a bend: it goes over at 1
 
+var _heavy := 0.0                ## GS.top_heavy now
+var _swing := 0.0                ## how far a heavy load hangs out of the bend, and how fast it is going
+var _swung := 0.0
 var _wedge := 0.0
 var _lean := 0.0
 var _steer := 0.0
@@ -55,7 +59,7 @@ var _spin := 0.0
 var _y := 0.0
 var water := 0.0                   ## metres of flood under the wheels
 var _spray := CPUParticles3D.new()
-var _drowned := 0.0
+var soaked := 0.0                  ## how much water the engine has taken in: 1 is more than it can stand
 var _smoke := CPUParticles3D.new()
 var _age := 0.0
 var _cough := 0.0                   ## seconds the engine still cuts out
@@ -144,7 +148,7 @@ func refresh_look() -> void:
 	var guest := GS.passenger()
 	_pillion.mesh = null if guest.is_empty() else Models.get_mesh("pillion_%d" % guest.look)
 	_cargo.position.z = 0.0 if guest.is_empty() else 0.24 # shoved back to make room
-	_cargo.mesh = Models.cargo(Models.rack_size(GS.capacity()), float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return p.slots), GS.cargo.map(func(p): return p.kind).filter(func(k): return k in GS.JOBS))
+	_cargo.mesh = Models.cargo(Models.rack_size(GS.capacity()), float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return [p.get("name", ""), GS.HEAVY[p.name].half if GS.HEAVY.has(p.get("name", "")) else 0.32 + 0.1 * p.slots]), GS.cargo.map(func(p): return p.kind).filter(func(k): return k in GS.JOBS))
 	wide = GS.girth() if GS.girth() > RADIUS else 0.0
 
 func forward() -> Vector2:
@@ -156,6 +160,9 @@ func place(p: Vector2, d: Vector2) -> void:
 	vel = Vector2.ZERO
 	down = 0.0
 	sway = 0.0
+	_steer = 0.0
+	_swing = 0.0
+	_swung = 0.0
 	grace = 1.5
 	deck = -1
 	lift = 0.0
@@ -190,6 +197,11 @@ func read_input() -> void:
 func honk() -> void:
 	Sfx.play("horn", -2.0)
 	traffic.horn(pos, forward())
+	honked.emit()
+
+## How much of what the bike holds on with a wet road takes away, 0 to 1: nearly all of it from poor tyres.
+static func slick(wet: float, tires: float) -> float:
+	return wet * clampf(1.0 - 0.24 * tires, 0.1, 1.0)
 
 func step(dt: float) -> void:
 	grace = maxf(0.0, grace - dt)
@@ -206,6 +218,7 @@ func step(dt: float) -> void:
 	water = Weather.depth(Weather.bowl(pos), GS.weather.water(GS.minute)) if deck < 0 else 0.0
 	wet = maxf(wet, minf(1.0, water * 8.0))
 	var tires := GS.stat("grip")
+	wet = slick(wet, tires)
 	var top := GS.top_speed()
 	if GS.fuel <= 0.0:
 		top = WALK_SPEED
@@ -213,20 +226,26 @@ func step(dt: float) -> void:
 	if not on_road:
 		top *= 0.7
 	top *= Weather.wade(water)
+	if not pushing: # a typhoon holds you back, or carries you along
+		top *= clampf(1.0 + 0.3 * GS.weather.gale(GS.minute) * blown.dot(forward()), 0.55, 1.12)
 	var f := forward()
 	var v := vel.dot(f)
-	var pull: float = GS.stat("pull") * (1.0 - 0.6 * GS.load_drag())
+	_heavy = GS.top_heavy()
+	var burden := GS.burden()
+	var pull: float = GS.stat("pull") * (1.0 - 0.6 * GS.load_drag()) * (1.0 - LABOURS * burden)
 	if in_throttle > 0.0 and v < top and _cough <= 0.0:
-		vel += f * pull * in_throttle * dt * (1.0 if v < top * 0.6 else lerpf(1.0, 0.25, (v / top - 0.6) / 0.4))
+		vel += f * pull * in_throttle * dt * (1.0 - 0.3 * wet) * (1.0 if v < top * 0.6 else lerpf(1.0, 0.25, (v / top - 0.6) / 0.4))
 	if v > top:
 		vel -= f * minf(v - top, 6.0 * dt)
 	if in_brake > 0.0:
 		if v > 0.3:
-			vel -= f * minf(v, (10.0 + 1.6 * tires) * (1.0 - 0.3 * wet) * in_brake * dt)
+			vel -= f * minf(v, (10.0 + 1.6 * tires) * (1.0 - 0.52 * wet) * (1.0 - 0.2 * _heavy) * (1.0 - RUNS_ON * burden) * in_brake * dt)
 		elif not frozen and v > -2.6:
 			vel -= f * 4.0 * dt
 	if in_throttle == 0.0 and in_brake == 0.0:
 		vel = vel.move_toward(Vector2.ZERO, 1.7 * dt)
+	if v < -0.3 and in_brake == 0.0 or v < -2.7: # rolling backwards: feet down
+		vel += f * minf(-v, FEET * dt)
 	if absf(slope) > 0.01 and absf(v) > 0.5: # hills cost and give a little speed
 		vel -= f * slope * 4.0 * dt
 	v = vel.dot(f)
@@ -242,13 +261,14 @@ func step(dt: float) -> void:
 	var agility := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.35 * GS.load_drag()) * GS.stat("nimble")
 	if in_slide:
 		agility *= 1.45
-	_steer = move_toward(_steer, in_steer + bad, dt * 6.0)
+	bad -= _load_swing(agility / GS.stat("nimble") * v, dt)
+	_steer = move_toward(_steer, in_steer + bad, dt * 6.0 * (1.0 - 0.55 * _heavy)) # slow to lean in, and to come up again
 	heading = wrapf(heading + _steer * agility * clampf(v / 3.0, -1.0, 1.0) * dt, -PI, PI)
 	_tip(absf(_steer) * agility / GS.stat("nimble") * v, wet, dt)
 	f = forward()
 	var side := Vector2(-f.y, f.x)
 	var slip := vel.dot(side)
-	var grip := (8.5 + 1.4 * tires) * (1.0 - 0.4 * GS.unruly()) * (1.0 - 0.45 * wet) * (0.22 if in_slide else 1.0)
+	var grip := (8.5 + 1.4 * tires) * (1.0 - 0.4 * GS.shaky()) * (1.0 - 0.68 * wet) * (0.22 if in_slide else 1.0)
 	vel -= side * slip * (1.0 - exp(-grip * dt))
 	_blow(side, v, dt)
 	if in_slide and v > 0.0:
@@ -286,7 +306,7 @@ func step(dt: float) -> void:
 			if next.is_empty():
 				break
 			pos += next[1] * minf(next[2], 0.25)
-			vel += next[1] * maxf(0.0, -(vel - next[0].dir * next[0].speed).dot(next[1]))
+			_shove(next[1], -(vel - next[0].dir * next[0].speed).dot(next[1]))
 		if closing > 0.0:
 			if hard_hit(rel, -c[1]):
 				if vel.dot(-c[1]) > 3.0: # you rode into them, not they into you
@@ -295,7 +315,7 @@ func step(dt: float) -> void:
 				a.speed *= 0.3
 			else: # felt and heard, but no damage and no fall
 				nudged.emit(a, closing, vel.dot(-c[1]) > 0.8)
-				vel += c[1] * closing * 1.02
+				_shove(c[1], closing * 1.02)
 				a.speed *= 0.8
 		if in_throttle + in_brake > 0.0 and vel.length() < 1.5:
 			_wedge += dt
@@ -351,7 +371,7 @@ const WIND := 15.0                 ## how hard a full gale shoves the bike sidew
 func _blow(side: Vector2, v: float, dt: float) -> void:
 	blown = GS.weather.gust(GS.minute, _age) * ((0.0 if graph.edges[deck].under else 1.5) if deck >= 0 else [0.25, 0.8, 1.0][graph.edges[loc.edge].type] if not loc.is_empty() else 1.0)
 	if blown.length() > 0.12 and not pushing:
-		vel += side * blown.dot(side) * WIND * clampf(v / 9.0, 0.0, 1.2) * dt
+		vel += side * blown.dot(side) * WIND * clampf(v / 9.0, 0.35 * GS.weather.gale(GS.minute), 1.2) * dt
 
 ## The kerbs of a flyover: [position kept on the deck, normal of the side touched].
 func _parapet() -> Array:
@@ -404,20 +424,38 @@ func _clip_traffic() -> void:
 		traffic.nudge(a, -hit[1] * minf(hit[2], 0.08))
 		if closing > 0.0:
 			nudged.emit(a, closing, vel.dot(-hit[1]) > 0.8)
-			vel += hit[1] * closing * 0.6
+			_shove(hit[1], closing * 0.6)
 
-const TIPS_AT := [27.0, 12.5]      ## sideways pull (m/s2) that tips a bike with a light load, and with the heaviest
+const SWING := [9.0, 1.6, 0.64]    ## what pulls the load back, what calms it, what a bend does to it
+const SWING_STEERS := 0.14
+
+## A heavy load swings behind you like a pendulum: it is late into a bend, wants to carry on when you
+## straighten up, and weaves if you jerk the bars. Riding straight or smoothly it lies still.
+func _load_swing(bend: float, dt: float) -> float:
+	if _heavy <= 0.0 or down > 0.0 or pushing:
+		_swing = 0.0
+		_swung = 0.0
+		return 0.0
+	_swung += (_steer * bend * SWING[2] - _swing * SWING[0] - _swung * SWING[1]) * dt
+	_swing += _swung * dt
+	return clampf(_swung * SWING_STEERS, -0.5, 0.5) * _heavy
+
+const LABOURS := 0.62              ## share of its acceleration a bike loses under more than it can take,
+const RUNS_ON := 0.45              ## and of its brakes
+const UNWIELDY := 0.32             ## how much sooner the bulkiest load tips a bike, whatever it weighs
+const TIPS_AT := [25.0, 12.5]      ## sideways pull (m/s2) that tips a bike with a light load, and with the heaviest
 
 ## A heavy load leans on in a bend. Turn too sharply for too long and the bike goes over.
 func _tip(pull: float, wet: float, dt: float) -> void:
-	var heavy := GS.top_heavy()
-	var most: float = lerpf(TIPS_AT[0], TIPS_AT[1], heavy) * (1.0 + 0.06 * GS.up.reflex) * (1.0 - 0.15 * wet)
-	if heavy <= 0.0 or pull <= most or down > 0.0 or grace > 0.0 or pushing:
-		sway = maxf(0.0, sway - 2.0 * dt)
+	var heavy := _heavy
+	var bulk := GS.bulk()
+	var most: float = lerpf(TIPS_AT[0], TIPS_AT[1], heavy) * (1.0 + 0.06 * GS.up.reflex) * (1.0 - 0.25 * wet) * (1.0 - 0.25 * GS.overloaded()) * (1.0 - UNWIELDY * bulk)
+	if maxf(heavy, bulk) <= 0.0 or pull <= most or down > 0.0 or grace > 0.0 or pushing:
+		sway = maxf(0.0, sway - (2.0 - 0.8 * heavy) * dt)
 		return
 	if sway <= 0.0:
 		Sfx.play("bump", -8.0, 0.7)
-	sway += (0.7 + 3.0 * (pull / most - 1.0)) * dt
+	sway += (0.7 + 3.0 * (pull / most - 1.0)) * (1.0 + 0.5 * bulk * clampf(vel.length() / 10.0, 0.0, 1.0)) * dt # the faster, the less time to save it
 	if sway >= 1.0:
 		sway = 0.0
 		_crash(4.5)
@@ -429,20 +467,29 @@ const SQUARE_ON := 0.75            ## and so is a glancing blow: 1 is dead centr
 static func hard_hit(rel: Vector2, toward: Vector2) -> bool:
 	return rel.dot(toward) >= HARD_HIT and rel.normalized().dot(toward) >= SQUARE_ON
 
-const DEEP := 0.22                 ## deeper than this, riding fast floods the engine
-const DEEP_SPEED := 3.6            ## m/s that is still safe in deep water
+const SHALLOW := 0.1               ## metres of water an engine does not mind
+const GULP := 8.0                  ## seconds at speed through the deepest flood until it is full
+const DRY_OUT := 14.0              ## and seconds on dry ground until it is empty again
+const RUSH := 6.0                  ## m/s at which the bow wave comes in fastest; slowly takes a third of that
 
 func _wade(dt: float, v: float) -> void:
 	_spray.emitting = water > 0.03 and absf(v) > 2.0
 	_spray.position.y = water
 	_spray.initial_velocity_min = 1.0 + absf(v) * 0.15
 	_spray.initial_velocity_max = 2.0 + absf(v) * 0.35
-	_drowned = maxf(0.0, _drowned - dt)
-	if water > DEEP and v > DEEP_SPEED:
-		GS.condition = maxf(0.0, GS.condition - 0.014 * dt)
-		if _drowned <= 0.0:
-			GS.toast.emit("Water in the engine! Slow down or turn back", GS.BAD)
-		_drowned = 9.0
+	var deep := clampf((water - SHALLOW) / (Weather.DEPTH - SHALLOW), 0.0, 1.0)
+	if deep <= 0.0 or pushing: # the engine is off
+		soaked = maxf(0.0, soaked - dt / DRY_OUT)
+		return
+	var before := soaked
+	soaked = minf(1.0, soaked + dt / GULP * lerpf(0.35, 1.0, deep) * lerpf(0.33, 1.0, clampf(absf(v) / RUSH, 0.0, 1.0)) * GS.sealed())
+	if soaked >= 1.0:
+		if before < 1.0:
+			GS.toast.emit("Water in the engine! Turn back", GS.BAD)
+		GS.drown(deep, dt)
+		if _cough <= 0.0 and v > 1.0 and randf() < dt * 0.5: # it splutters
+			_cough = randf_range(0.15, 0.4)
+			Sfx.play("cough", -4.0, randf_range(0.8, 1.2))
 
 ## What a battered bike does to you: it smokes, and once it is all but finished it pulls to
 ## one side, weaves and now and then misses a beat. Returns the steering it adds by itself.
@@ -454,7 +501,7 @@ func _ailing(dt: float, v: float) -> float:
 		GS.toast.emit("The bike is damaged: get it fixed at a garage", GS.BAD)
 	_smoking = w > 0.0
 	if w <= 0.0:
-		_cough = 0.0
+		_cough = maxf(0.0, _cough - dt)
 		return 0.0
 	var soot := Color("c9c9c6").lerp(Color("26242a"), w)
 	soot.a = lerpf(0.35, 0.75, w)
@@ -465,32 +512,43 @@ func _ailing(dt: float, v: float) -> float:
 	if _cough <= 0.0 and v > 1.0 and randf() < dt * 0.9 * maxf(0.0, w - 0.25):
 		_cough = randf_range(0.15, 0.2 + 0.4 * w)
 		Sfx.play("cough", -4.0, randf_range(0.8, 1.2))
+	w = GS.shaky()
 	var pull := 0.16 + 0.34 * sin(_age * 2.1) + 0.22 * sin(_age * 5.3 + 1.0)
 	return pull * w * clampf(v / 6.0, 0.0, 1.0)
 
+const REBOUND := 2.5               ## m/s: the fastest anything can send you off
+const FEET := 9.0                  ## m/s2 with which you stop a bike that rolls backwards
+
+## Pushes the bike along n. Whatever hit you, and however fast it came, you never bounce off faster
+## than REBOUND; if you were already going that way faster, you just keep going.
+func _shove(n: Vector2, by: float) -> void:
+	var was := vel.dot(n)
+	vel += n * maxf(0.0, minf(was + by, maxf(was, REBOUND)) - was)
+
 ## Hit by someone who caught up with you.
 func struck(away: Vector2) -> void:
-	vel += away * 3.2
+	_shove(away, 3.2)
 	_crash(5.0)
 
 func _impact(n: Vector2, closing: float, weight: float) -> void:
 	if closing <= 0.0:
 		return
-	vel += n * closing * 1.12
+	_shove(n, closing * 1.12)
 	vel *= 0.82 if closing > 2.0 else 0.985
 	var force := closing * weight
 	if grace > 0.0 or down > 0.0:
 		return
-	if force > GS.balance():
+	if force > GS.balance() * (1.0 - 0.25 * _heavy):
 		_crash(force)
 	elif force > 2.4:
 		grace = 0.35
 		GS.hurt(force * 0.5)
+		sway = minf(0.9, sway + 0.3 * _heavy)
 		Sfx.play("bump", -2.0)
 		crashed.emit(force * 0.4)
 
 func _crash(force: float) -> void:
-	down = maxf(0.45, 1.7 - 0.35 * GS.up.reflex - GS.boon("up"))
+	down = maxf(0.45, 1.7 - 0.35 * GS.up.reflex)
 	vel *= 0.45
 	GS.fall(force)
 	Sfx.play("crash")
@@ -508,7 +566,7 @@ func _sync(dt: float) -> void:
 	if down > 0.0:
 		fall = clampf(minf(down * 4.0, 1.0), 0.0, 1.0) * 1.35
 	var going := smoothstep(1.0, 6.0, vel.length()) # upright at a standstill, whatever the wind and the state of the bike
-	_tilt.rotation.z = -_lean - going * blown.dot(Vector2(-forward().y, forward().x)) * 0.16 - (0.09 * near_side if pushing else 0.0) - fall - signf(_steer) * sway * (0.35 + 0.08 * sin(Time.get_ticks_msec() * 0.03))
+	_tilt.rotation.z = -_lean - _swing * _heavy * 0.06 - going * blown.dot(Vector2(-forward().y, forward().x)) * 0.16 - (0.09 * near_side if pushing else 0.0) - fall - signf(_steer) * sway * (0.35 + 0.08 * sin(Time.get_ticks_msec() * 0.03))
 	var w := GS.wreck() * going # a loose, rattling frame
 	_tilt.position = Vector3(sin(_age * 47.0) * 0.022, absf(sin(_age * 39.0)) * 0.05, 0) * w
 	_tilt.rotation.z += sin(_age * 31.0) * 0.05 * w

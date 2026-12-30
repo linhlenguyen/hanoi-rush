@@ -35,12 +35,14 @@ const ART := {
 	"fruit": ["....NGG..", "....NG...", ".OOOOOO..", "OOYOOOOO.", "OYOOOOOO.", "OOOOOOOO.", "OOOOOOOO.", ".OOOOOO..", "........."],
 	# other trades
 	"basket": ["..NNNNN..", ".N.....N.", ".N.....N.", "RRRRRRRRR", "RYRYRYRYR", "RYRYRYRYR", ".RYRYRYR.", ".RRRRRRR.", "........."],
-	"wrench": ["......gg.", ".....gg..", ".....gg.g", ".....gggg", "....gggg.", "...ggg...", "..ggg....", "gggg.....", ".gg......"],
-	"patch": ["......OO.", ".....OO..", ".....OO.O", ".....OOOO", "....OOOO.", "...OOO...", "..OOO....", "OOOO.....", ".OO......"],
+	# a spanner across a screwdriver: steel for a garage, orange for someone at the kerb
+	"wrench": ["..g....RR..", "..gg..RRr..", "g..g.RRr...", "ggggg.r....", ".gggKK.....", "....KgK....", "...K.KgK...", "..KK..KgK..", ".KK....KgK.", "KK......KK.", "..........."],
+	"patch": ["..O....NN..", "..OO..NNN..", "O..O.NNN...", "OOOOO.N....", ".OOOyy.....", "....yyy....", "...w.yyy...", "..ww..yyy..", ".ww....yyy.", "ww......yy.", "..........."],
 	"scissors": ["g.......g", ".g.....g.", "..g...g..", "...g.g...", "....g....", "..RR.RR..", ".R..R..R.", ".R..R..R.", "..RR.RR.."],
 	"cross": ["...GGG...", "...GGG...", "...GGG...", "GGGGGGGGG", "GGGGGGGGG", "GGGGGGGGG", "...GGG...", "...GGG...", "...GGG..."],
 	# kinds of rides
 	"plane": ["....W....", "....W....", "...WWW...", "..WWWWW..", "BBBBBBBBB", "B..WWW..B", "...WWW...", "..RRRRR..", "....R...."],
+	"train": [".RRRRRRR.", "RRRRRRRRR", "RCCCRCCCR", "RCCCRCCCR", "RRRRRRRRR", "RYRRRRRYR", "rrrrrrrrr", ".gg...gg.", "ggggggggg"],
 	"village": ["....Y....", "...YYY...", "..YYYYY..", ".YYYYYYY.", "yyyyyyyyy", "..n...n..", "G.n.N.n.G", "GGnNNNnGG", "ddddddddd"],
 	"photo": [".........", "...gggg..", ".WWWWWWW.", "WWWKKKWRW", "WWKCCKKWW", "WWKCBCKWW", "WWKKCKKWW", ".WWKKKWW.", "........."],
 	"leaf": [".....GGG.", "...GGGGG.", "..GGGdGG.", ".GGGdGGG.", ".GGdGGG..", ".GdGGG...", ".dGG.....", "d........", "........."],
@@ -81,13 +83,16 @@ const ART := {
 	"person": ["...KKK...", "..KnnnK..", "...nnn...", "..CCCCC..", ".CCCCCCC.", ".CCCCCCC.", ".n.CCC.n.", "...K.K...", "...K.K..."],
 	"mark": ["..K......", "..KRRRR..", "..KRRRRRR", "..KRRRRR.", "..KRRR...", "..K......", "..K......", "..K......", ".KKK....."],   # a spot of your own choosing
 	"face": ["..NNNNN..", ".NNNNNNN.", "NNsssssNN", "NsssssssN", "NsKsssKsN", ".sssssss.", ".sRsssRs.", "..sRRRs..", "...sss..."], # someone who wants a ride
+	"spanner": [".....gg..", "....gg..g", "....gg.gg", "....ggggg", "...RRggg.", "..RRR....", ".RRR.....", "RRR......", "RR......."],
 	"help": [".........", "....R....", "...RRR...", "...RWR...", "..RRWRR..", "..RRWRR..", ".RRRRRRR.", ".RRRWRRR.", "RRRRRRRRR"],
+	"drip": ["....C....", "....C....", "...CCC...", "...CBC...", "..CBBBC..", ".CBBBBBC.", ".CWBBBBC.", ".CBWBBBC.", "..CCCCC.."],
 	"mate": [".........", ".RR...RR.", "RRRR.RRRR", "RRRRRRRRR", "RRRRRRRRR", ".RRRRRRR.", "..RRRRR..", "...RRR...", "....R...."],
 	"ball": ["..WWWWW..", ".WWKKKWW.", "WWWKKKWWW", "KWWWKWWWK", "KKWWWWWKK", "KWWWWWWWK", "WWKKWKKWW", ".WKKWKKW.", "..WWWWW.."],
 	"lantern": ["....K....", "..YYYYY..", ".RRRRRRR.", "RRYRYRYRR", "RRYRYRYRR", "RRYRYRYRR", ".RRRRRRR.", "..YYYYY..", "....Y...."],
 	"peach": ["..PP.PP..", ".PPPPPPP.", ".PPYPPYP.", "PPPNPNPPP", ".P.NNN.P.", "....N....", "....N....", "..rrrrr..", "...rrr..."],
 	# money, rating, clock
 	"coin": ["..yyyyy..", ".yYYYYYy.", "yYYYYYYYy", "yYYyyyYYy", "yYYy.yYYy", "yYYyyyYYy", "yYYYYYYYy", ".yYYYYYy.", "..yyyyy.."],
+	"works": [".........", "OOWWOOWWO", "OWWOOWWOO", ".g.....g.", "OOWWOOWWO", "OWWOOWWOO", ".g.....g.", ".g.....g.", "ggg...ggg"], # roadworks
 	"sale": ["RRRRRRRRR", "RWWRRRWRR", "RWWRRWWRR", "RRRRWWRRR", "RRRWWRRRR", "RRWWRRRRR", "RRWRRRWWR", "RRRRRRWWR", "RRRRRRRRR"], # cheap today
 	"star": ["....Y....", "....Y....", "...YYY...", "YYYYYYYYY", ".YYYYYYY.", "..YYYYY..", "..YYYYY..", ".YY...YY.", ".Y.....Y."],
 	# weather, 13 wide
@@ -109,8 +114,9 @@ const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "buncha"], ["BÚN", "bowl"], 
 	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["NGÂN HÀNG", "bank"], ["GA ", ""]]
 ## Sellers you can order from, and the places that keep a rider going.
 const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "buncha", "tra_da": "glass", "sua_xe": "patch", "xang_le": "jerry"}
-const PLACE := {"warehouse": "depot", "garage": "wrench", "fuel": "pump", "fare": "face", "mark": "mark", "home": "house", "office": "office", "gym": "dumbbell", "gear": "shirt", "bank": "bank"}
+const PLACE := {"warehouse": "depot", "garage": "wrench", "fuel": "pump", "fare": "face", "stuck_fuel": "jerry", "stuck_tool": "spanner", "mark": "mark", "home": "house", "office": "office", "gym": "dumbbell", "gear": "shirt", "tech": "phone", "bank": "bank"}
 
+const LARGE := {"wrench": 1, "patch": 1}   ## pixels these stick out on each side of the 9 the others have
 static var _made := {}
 
 static func tex(id: String) -> ImageTexture:
@@ -140,6 +146,7 @@ static func sky(kind: String, minute: float) -> String:
 ## The same with a thin outline and nothing behind it, to stand on its own over streets and maps.
 static func bare(ci: CanvasItem, id: String, p: Vector2, line := Color(0, 0, 0, 0.75)) -> void:
 	var t := tex(id)
+	p -= Vector2.ONE * float(LARGE.get(id, 0))
 	for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		ci.draw_texture_rect(shape(id), Rect2(p.floor() + d, t.get_size()), false, line)
 	ci.draw_texture_rect(t, Rect2(p.floor(), t.get_size()), false)
@@ -158,4 +165,5 @@ static func shape(id: String) -> ImageTexture:
 ## Draws one at a whole number of times its size.
 static func put(ci: CanvasItem, id: String, p: Vector2, times := 1) -> void:
 	var t := tex(id)
+	p -= Vector2.ONE * float(LARGE.get(id, 0) * times)
 	ci.draw_texture_rect(t, Rect2(p.floor(), t.get_size() * times), false)

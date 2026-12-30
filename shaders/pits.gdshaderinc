@@ -1,7 +1,7 @@
-// Openings in the ground where a road goes down into a tunnel, see scripts/tunnel.gd.
+// Openings in the ground: where a road goes down into a tunnel, see scripts/tunnel.gd, and canals, see scripts/canal.gd.
 uniform int pit_n = 0;
-uniform vec4 pit_at[8];     // centre x, z and the way it runs
-uniform vec4 pit_size[8];   // half length, half width, half length of the roof over the middle
+uniform vec4 pit_at[16];     // centre x, z and the way it runs
+uniform vec4 pit_size[16];   // half length, half width, half length of the roof over the middle
 
 bool in_pit(vec2 p, bool roofed, float wider) {
 	for (int i = 0; i < pit_n; i++) {

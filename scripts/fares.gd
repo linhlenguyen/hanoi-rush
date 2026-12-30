@@ -20,14 +20,20 @@ const TRIPS := {
 	"airport": {"name": "Airport", "icon": "plane", "pay": 1.25, "from": 360.0, "to": 1800.0},
 	"village": {"name": "Village", "icon": "village", "pay": 1.2, "from": 360.0, "to": 1260.0},
 	"tour":    {"name": "City tour", "icon": "photo", "pay": 1.3, "from": 420.0, "to": 1140.0},
+	"train":   {"name": "Train", "icon": "train", "pay": 1.15, "from": 300.0, "to": 1380.0},
+	"clinic":  {"name": "Hospital", "icon": "cross", "pay": 1.15, "from": 0.0, "to": 1800.0},
+	"study":   {"name": "Classes", "icon": "book", "pay": 1.1, "from": 390.0, "to": 1230.0},
+	"work":    {"name": "Office", "icon": "office", "pay": 1.15, "from": 390.0, "to": 1140.0},
+	"hotel":   {"name": "Hotel", "icon": "bed", "pay": 1.2, "from": 480.0, "to": 1800.0},
+	"market":  {"name": "Market", "icon": "basket", "pay": 1.1, "from": 300.0, "to": 1140.0},
+	"temple":  {"name": "Temple", "icon": "lantern", "pay": 1.1, "from": 330.0, "to": 1200.0},
+	"leisure": {"name": "Day out", "icon": "leaf", "pay": 1.1, "from": 330.0, "to": 1320.0},
 }
 const TRIP_ODDS := 0.5             ## how often someone wants one of these, if nobody near by does yet
+const HOME := 0.4                  ## how often someone on one of these is on the way back instead
 const TRIP_FAR := 1600.0           ## and how far apart the ends may be, metres as the crow flies
 const SIGHTS_SEEN := 3             ## stops on a tour
 const PHOTOS := 4.0                ## minutes at each
-const SIGHTS := {"turtle_tower": "Hồ Gươm", "cathedral": "Nhà Thờ Lớn", "opera": "Nhà Hát Lớn", "temple_of_literature": "Văn Miếu", "mausoleum": "Lăng Bác",
-	"one_pillar": "Chùa Một Cột", "tran_quoc": "Chùa Trấn Quốc", "dong_xuan": "Chợ Đồng Xuân", "quan_thanh": "Đền Quán Thánh", "flag_tower": "Cột Cờ",
-	"history_museum": "Bảo Tàng Lịch Sử", "thong_nhat": "Công Viên Thống Nhất", "tay_ho_temple": "Phủ Tây Hồ", "two_sisters": "Đền Hai Bà Trưng"}
 const NAMES := ["Lan", "Hương", "Minh", "Tùng", "Bà Tâm", "Ông Lộc", "Quỳnh", "Đức", "Ngọc", "Hải", "Cô Thu", "Chú Bình", "Mai", "Khánh", "Yến", "Phúc"]
 const LINES := {
 	"board": ["Đi thôi!", "Đợi mãi!", "Đi nhé!", "Chào nhé!", "May quá, có xe rồi!", "Ngồi chắc rồi, đi thôi!"],
@@ -85,6 +91,7 @@ var rng := RandomNumberGenerator.new()
 var _port := []                    ## addresses at the airport,
 var _farms := []                   ## in the villages,
 var _town := []                    ## in the city,
+var places := []                   ## at every landmark, see Places,
 var _sights := []                  ## and at what tourists come to see
 
 func setup(g: Node) -> void:
@@ -111,29 +118,11 @@ func new_day() -> void:
 ## Where the longer rides may go. Done anew every day, as the map can be edited.
 func _survey() -> void:
 	var all: Array = GS.city.addresses
-	_port = all.filter(func(a): return "Nội Bài" in a.label)
-	_farms = all.filter(func(a): return a.district == FarBank.DISTRICT and not "Nội Bài" in a.label)
+	_port = all.filter(func(a): return "Sân bay Nội Bài" in a.label)
+	_farms = all.filter(func(a): return a.district == FarBank.DISTRICT and not "Sân bay Nội Bài" in a.label)
 	_town = all.filter(func(a): return a.district != FarBank.DISTRICT)
-	_sights.clear()
-	for b in CityData.BUILDINGS:
-		if not SIGHTS.has(b.kind):
-			continue
-		var c := Vector2(b.at[0], b.at[1])
-		var best: RoadGraph.Edge = null
-		var least := 95.0
-		for e in graph.edges: # the nearest proper street
-			if e.type == CityData.ALLEY or e.deck or e.bridge or e.rail or e.closed or e.length < 24.0:
-				continue
-			var d := Geometry2D.get_closest_point_to_segment(c, e.pa, e.pb).distance_to(c)
-			if d < least:
-				least = d
-				best = e
-		if best == null:
-			continue
-		var s := clampf((c - best.pa).dot(best.dir), 11.0, best.length - 11.0)
-		var side := 1.0 if (c - best.at(s)).dot(best.right) > 0.0 else -1.0
-		_sights.append({"edge": best.id, "s": s, "side": int(side), "no": 0, "label": SIGHTS[b.kind], "stop": best.at(s, (best.half - 1.1) * side),
-			"door": best.at(s, (best.half + 0.8) * side), "out": best.right * -side, "district": CityData.district_of(c)})
+	places = Places.all(graph)
+	_sights = places.filter(func(a): return a.sight)
 
 ## Clock times when the date changes under way.
 func new_date() -> void:
@@ -160,7 +149,7 @@ func step(dt: float) -> void:
 			var w := people[i]
 			if GS.minute > w.until or w != booked and w.spot.stop.distance_to(player.pos) > 420.0:
 				if w == booked:
-					GS.toast.emit("%s gave up waiting" % w.name, GS.BAD)
+					GS.walked_out.emit(w.name, "%s gave up waiting" % w.name, "You took too long")
 					_unbook()
 				if w == request:
 					request = null
@@ -169,7 +158,7 @@ func step(dt: float) -> void:
 				people.remove_at(i)
 		if people.size() < WANTED:
 			_appear()
-	var full := not GS.cargo.is_empty()
+	var full := not _open()
 	for w in people:
 		w.node.visible = not full
 	_phone_calls(dt)
@@ -179,7 +168,7 @@ func step(dt: float) -> void:
 func _phone_calls(dt: float) -> void:
 	if booked != null and not GS.route.has(_stop_of(booked)): # taken off the route in the planner
 		_unbook()
-	var idle: bool = game.mates.need() == "" and GS.cargo.is_empty() and booked == null and game.trouble.hunted() == null and not game.busy()
+	var idle: bool = game.mates.need() == "" and _open() and booked == null and game.trouble.hunted() == null and not game.busy()
 	if request != null:
 		ringing -= dt
 		if ringing <= 0.0 or not request in people or not idle or game.trouble.hunted() != null:
@@ -213,7 +202,7 @@ func ask(w: Waiting) -> void:
 		_unbook()
 		_refused.append(w) # they will not ring you about it, but their face can be tapped again
 		Sfx.play("click")
-	elif GS.cargo.is_empty():
+	elif _open():
 		_asked_at = Time.get_ticks_msec()
 		book(w)
 	else:
@@ -275,15 +264,18 @@ func _unbook() -> void:
 func _appear() -> void:
 	var from := _address(func(a):
 		var d: float = a.stop.distance_to(player.pos)
-		return d > 45.0 and d < 330.0 and graph.edges[a.edge].type > 0 and people.all(func(w): return w.spot.stop.distance_to(a.stop) > 55.0))
+		return d > 45.0 and d < 330.0 and graph.edges[a.edge].type > 0 and not graph.edges[a.edge].barred() and people.all(func(w): return w.spot.stop.distance_to(a.stop) > 55.0))
 	if from.is_empty():
 		return
 	if rng.randf() < TRIP_ODDS and _long_ride(from):
 		return
 	var far := GS.reach()
-	var to := _address(func(a):
+	var fits := func(a):
 		var d: float = a.stop.distance_to(from.stop)
-		return d > 170.0 and d < far)
+		return d > 170.0 and d < far
+	var to := _address(fits, places) if rng.randf() < 0.25 else {}
+	if to.is_empty():
+		to = _address(fits)
 	if to.is_empty():
 		return
 	add(from, to, TEMPERS.keys()[rng.randi() % TEMPERS.size()]).twist = game.intrigue.twist()
@@ -298,7 +290,7 @@ func _long_ride(from: Dictionary) -> bool:
 	if trip == "tour":
 		if out:
 			return false
-		var some := _sights.filter(func(a): return not graph.edges[a.edge].shut and a.stop.distance_to(from.stop) < 700.0)
+		var some := _sights.filter(func(a): return not graph.edges[a.edge].barred() and a.stop.distance_to(from.stop) < 700.0)
 		var at: Vector2 = from.stop
 		var way := []
 		while way.size() < SIGHTS_SEEN: # one of the two nearest each time, so that no two tours need be the same
@@ -309,6 +301,19 @@ func _long_ride(from: Dictionary) -> bool:
 			way.append(some.pop_at(rng.randi() % mini(2, some.size())))
 			at = way[-1].stop
 		add(from, way[0], "tourist", trip, way.slice(1))
+		return true
+	if not trip in ["airport", "village"]: # to somewhere of that sort, or home from there
+		var there := places.filter(func(a): return a.trip == trip)
+		var back := there.filter(func(a): return a.stop.distance_to(player.pos) > 45.0 and a.stop.distance_to(player.pos) < 330.0 and not graph.edges[a.edge].barred() and people.all(func(w): return w.spot.stop.distance_to(a.stop) > 55.0))
+		var goal := {}
+		if not back.is_empty() and rng.randf() < HOME:
+			from = back[rng.randi() % back.size()]
+			goal = _address(func(a): return a.stop.distance_to(from.stop) > 250.0 and a.stop.distance_to(from.stop) < 900.0, _town)
+		else:
+			goal = _address(func(a): return a.stop.distance_to(from.stop) > 200.0 and a.stop.distance_to(from.stop) < TRIP_FAR, there)
+		if goal.is_empty():
+			return false
+		add(from, goal, TEMPERS.keys()[rng.randi() % TEMPERS.size()], trip)
 		return true
 	var ends := _farms if trip == "village" else _port
 	var to := {}
@@ -330,7 +335,7 @@ func _address(fits: Callable, all: Array = GS.city.addresses) -> Dictionary:
 		return {}
 	for i in 60:
 		var a: Dictionary = all[rng.randi() % all.size()]
-		if not graph.edges[a.edge].shut and fits.call(a):
+		if not graph.edges[a.edge].barred() and fits.call(a):
 			return a
 	return {}
 
@@ -354,7 +359,7 @@ func way(w: Waiting) -> Dictionary:
 func dest(w: Waiting) -> String:
 	if w.trip == "tour":
 		return "%d sights" % stops(w).size()
-	return "Nội Bài airport" if "Nội Bài" in w.to.label else graph.edges[w.to.edge].name
+	return "Nội Bài airport" if "Sân bay Nội Bài" in w.to.label else graph.edges[w.to.edge].name
 
 ## The passenger has seen one sight of their tour.
 func photo(p: Dictionary) -> void:
@@ -390,10 +395,14 @@ func add(from: Dictionary, to: Dictionary, temper: String, trip := "", legs := [
 	people.append(w)
 	return w
 
+## Room for a passenger: no parcels, nobody on the seat, and nobody at the roadside counting on you.
+func _open() -> bool:
+	return GS.cargo.is_empty() and not game.errand.booked
+
 ## Those who can be picked up: nobody asks while there is someone on your seat, or a parcel in the box.
 func on_offer() -> Array[Waiting]:
 	var none: Array[Waiting] = []
-	return people if GS.cargo.is_empty() else none
+	return people if _open() else none
 
 func near() -> Waiting:
 	for w in on_offer():
@@ -405,7 +414,7 @@ func offer(w: Waiting) -> String:
 	return "[F] Take %s (%s) to %s  %.1f km, %s" % [w.name, TEMPERS[w.temper].tag, dest(w), w.metres / 1000.0, GS.cash(w.fee)]
 
 func board(w: Waiting) -> bool:
-	if not GS.cargo.is_empty():
+	if not _open():
 		return false
 	if w == booked:
 		_unbook()
@@ -428,12 +437,33 @@ func board(w: Waiting) -> bool:
 ## Now and then the passenger says whatever comes to mind.
 func _chat(p: Dictionary, v: float, dt: float) -> void:
 	_next_talk -= dt
+	var sky := _sky()
+	if sky != _sky_was: # everybody has something to say when the weather turns
+		if _sky_was != "":
+			_next_talk = minf(_next_talk, 2.5)
+			_turned = "cleared" if _sky_was in WET and not sky in WET else sky
+		_sky_was = sky
 	if _next_talk > 0.0 or player.down > 0.0 or game.busy() or game.trouble.stopped > 0.0:
 		return
 	var line := Chatter.pick(_about(p, v), _told, rng).format({"to": graph.edges[p.edge].name, "here": graph.edges[player.loc.edge].name})
+	_turned = ""
 	line = "%s: %s" % [p.name, line]
 	game.trouble.shout(player, line, Color("bfe8ff"))
 	_next_talk = Trouble.reading(line) + rng.randf_range(TALK_GAP[0], TALK_GAP[1])
+
+const WET := ["drizzle", "rain", "storm", "typhoon"]
+var _sky_was := ""
+var _turned := ""                  ## what the weather has just turned to, until somebody has said so
+
+## The weather as people see it.
+func _sky() -> String:
+	var m := GS.minute
+	var k: String = GS.weather.kind(m)
+	if GS.weather.brewing(m) > 0.35 and GS.weather.rain(m) < 0.1 and GS.weather.gloom(m + 6.0) >= GS.weather.gloom(m):
+		return "brewing"
+	if k == "sunny" and (fmod(m, 1440.0) < 360.0 or fmod(m, 1440.0) > 1050.0):
+		return "" # a clear night is nothing to talk about
+	return k
 
 ## Which of Chatter's lists fit the moment.
 func _about(p: Dictionary, v: float) -> Array:
@@ -445,12 +475,19 @@ func _about(p: Dictionary, v: float) -> Array:
 		return [game.intrigue.kind]
 	if p.stop.distance_to(player.pos) < 130.0:
 		return ["near"]
+	if game.convoy.on() and game.convoy.near(player.pos):
+		return ["convoy"]
+	if _turned != "":
+		return [_turned]
 	var out: Array = [TEMPERS[p.temper].tag, "district%d" % CityData.district_of(player.pos)]
 	if p.trip != "":
 		out.append(p.trip)
-	if GS.weather.rain(GS.minute) > 0.2:
+	var sky := _sky()
+	if sky != "":
+		out.append(sky)
+	if sky in ["storm", "typhoon"]:
 		out.append("rain")
-	elif h > 11.0 and h < 15.0 and GS.weather.kind(GS.minute) == "sunny":
+	elif h > 11.0 and h < 15.0 and sky == "sunny":
 		out.append("heat")
 	if graph.flooded(e, GS.minute) > 0.04:
 		out.append("flood")

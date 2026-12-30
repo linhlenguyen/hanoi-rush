@@ -103,6 +103,8 @@ static func pieces(graph: RoadGraph, land: Array, later: Array) -> Array:
 		if box.grow(half).intersects(Rect2(e.pa, Vector2.ZERO).expand(e.pb).grow(0.1)):
 			var r := e.right * half
 			parts = _carve(parts, PackedVector2Array([e.pa - r, e.pb - r, e.pb + r, e.pa + r]))
+	for n in graph.rings:
+		wide[n] = RoadGraph.RING + RoadGraph.WALK[1]
 	for n in wide:
 		if box.grow(wide[n]).has_point(graph.nodes[n]):
 			var c := PackedVector2Array()

@@ -13,16 +13,15 @@ const MARGIN := 0.06               ## the road lies this much above the ground w
 
 ## Half the length of the roof: it carries the junction with its crossings.
 static func roof(g: RoadGraph, e: RoadGraph.Edge) -> float:
-	var mid := (e.pa + e.pb) * 0.5
-	var x := 0
-	for n in g.nodes.size():
-		if g.nodes[n].distance_squared_to(mid) < g.nodes[x].distance_squared_to(mid):
-			x = n
 	var most := 11.0
-	for ei in g.node_edges[x]:
-		var o := g.edges[ei]
-		if o.inner > 0.0:
-			most = maxf(most, g.node_trim[x] + g.stop_back(x, o) + 1.2)
+	for x in g.nodes.size(): # more than one, where it runs under two junctions
+		var s := (g.nodes[x] - e.pa).dot(e.dir)
+		if s < 26.0 or s > e.length - 26.0 or absf((g.nodes[x] - e.pa).dot(e.right)) > 4.0:
+			continue
+		for ei in g.node_edges[x]:
+			var o := g.edges[ei]
+			if o.inner > 0.0:
+				most = maxf(most, absf(s - e.length * 0.5) + g.node_trim[x] + g.stop_back(x, o) + 1.2)
 	return minf(most, e.length * 0.5 - 26.0)
 
 ## Where the ground opens: metres from the foot.
@@ -133,8 +132,8 @@ static func material() -> ShaderMaterial:
 		_mat.set_shader_parameter("low", 1.1)
 	return _mat
 
-## Tells a ground material where the openings are.
-static func open(mat: ShaderMaterial, g: RoadGraph) -> void:
+## Tells a ground material where the openings are, those of the canals too if it lies that high.
+static func open(mat: ShaderMaterial, g: RoadGraph, canals := false) -> void:
 	var at := PackedVector4Array()
 	var size := PackedVector4Array()
 	for e in g.decks:
@@ -142,8 +141,13 @@ static func open(mat: ShaderMaterial, g: RoadGraph) -> void:
 			var c := (e.pa + e.pb) * 0.5
 			at.append(Vector4(c.x, c.y, e.dir.x, e.dir.y))
 			size.append(Vector4(e.length * 0.5 - mouth(e), e.half + THICK * 0.5, e.cover, 0))
-	mat.set_shader_parameter("pit_n", at.size())
-	at.resize(8)
-	size.resize(8)
+	for e in Canal.all(g) if canals else []:
+		var r := Canal.reach(g, e)
+		var c: Vector2 = e.at((r[0] + r[1]) * 0.5)
+		at.append(Vector4(c.x, c.y, e.dir.x, e.dir.y))
+		size.append(Vector4((r[1] - r[0]) * 0.5, Canal.HALF, 0, 0))
+	mat.set_shader_parameter("pit_n", mini(at.size(), 16))
+	at.resize(16)
+	size.resize(16)
 	mat.set_shader_parameter("pit_at", at)
 	mat.set_shader_parameter("pit_size", size)

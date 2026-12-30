@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dmcu06wfee6uu"
-path="res://.godot/imported/gear_clever.png-daf66b4f8c5727bc03614d63add123c6.ctex"
+uid="uid://wamku3rdjb1w"
+path="res://.godot/imported/gear_chef.png-db42fd7265dbd1e89a18f34f5e1d5c55.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/gear_clever.png"
-dest_files=["res://.godot/imported/gear_clever.png-daf66b4f8c5727bc03614d63add123c6.ctex"]
+source_file="res://assets/icons/gear_chef.png"
+dest_files=["res://.godot/imported/gear_chef.png-db42fd7265dbd1e89a18f34f5e1d5c55.ctex"]
 
 [params]
 

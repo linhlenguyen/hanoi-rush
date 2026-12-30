@@ -17,7 +17,7 @@ const OWN_BONUS := 1.1             ## your own parcels from a warehouse you rent
 ## Headquarters. desks: how many staff fit. Riders start and end the day there, so a
 ## far corner of town costs them trips.
 const OFFICES := [
-	{"id": "of_giangvo", "name": "Tầng Trệt Giảng Võ", "at": [-300, 40], "rent": 60, "price": 2000, "desks": 4, "floors": 2, "wall": "d9c9a0", "roof": "flat", "text": "One room at street level."},
+	{"id": "of_giangvo", "name": "Tầng Trệt Cát Linh", "at": [-300, 40], "rent": 60, "price": 2000, "desks": 4, "floors": 2, "wall": "d9c9a0", "roof": "flat", "text": "One room at street level."},
 	{"id": "of_longbien", "name": "Nhà Xưởng Long Biên", "at": [520, 90], "rent": 90, "price": 3000, "desks": 9, "floors": 1, "wall": "b9c4c9", "roof": "tin", "text": "Big and cheap, but over the river."},
 	{"id": "of_phoco", "name": "Nhà Ống Hàng Bông", "at": [-40, -70], "rent": 150, "price": 5000, "desks": 7, "floors": 4, "wall": "e3b04b", "roof": "tile", "text": "Tube house, close to everything."},
 	{"id": "of_caugiay", "name": "Văn Phòng Cầu Giấy", "at": [-500, 0], "rent": 190, "price": 6500, "desks": 11, "floors": 7, "wall": "cfd8df", "roof": "flat", "text": "Office block among the online shops."},

@@ -345,7 +345,7 @@ func _choose_goal() -> Dictionary:
 		_no_food = 60.0
 		hungry = _food()
 		if not hungry.is_empty():
-			why = "Stopping for %s: fewer falls, better tips" % GS.MENU[hungry.meal].name
+			why = "Stopping for %s: harder to fall, better tips" % GS.MENU[hungry.meal].name
 			return hungry
 	if GS.energy < need + 0.12:
 		bedtime = true

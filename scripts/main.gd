@@ -17,13 +17,18 @@ var leisure := Leisure.new()   ## joggers, sport and exercise by the lakes
 var trouble := Trouble.new()   ## police, and people with a grudge
 var fares := Fares.new()       ## passengers
 var intrigue := Intrigue.new() ## passengers with a secret
+var errand := Errand.new()     ## someone stuck at the roadside
 var mates := Mates.new()       ## riders who help you if you wear their gear, and racers
+var roadworks := Roadworks.new()
+var convoy := Convoy.new()     ## special guests under escort, now and then
 var festive := Festive.new()   ## what the streets wear on special days
 var player: PlayerBike
 var cam := Camera3D.new()
 var sun := DirectionalLight3D.new()
 var env := Environment.new()
-var sky := ProceduralSkyMaterial.new()
+var sky := ShaderMaterial.new()
+var _drift := Vector2.ZERO      ## how far the clouds have blown
+var _churn := 0.0
 var view := SubViewportContainer.new()
 var world := SubViewport.new()
 var hud := Hud.new()
@@ -78,6 +83,10 @@ var _tilt := 0.0               ## the slope it looks along
 var _beneath := -1            ## the flyover or bridge the rider has gone under, while it is in the way
 var _eye := 0.0                ## ground height the camera has settled on
 var _rain_drop := BoxMesh.new()
+var _mist := ColorRect.new()    ## heavy rain in the views from above, where there is no distance to fog
+var _mist_tint := Color.GRAY
+var _visor := ColorRect.new()   ## the edges of a full-face helmet
+var _blind := 0.0               ## how much of the view the rain takes now, 0..1
 ## Day and night light levels against the desktop renderer, matched to screenshots for browsers.
 var sun_gain := [0.22, 0.3] if Models.plain_colours() else [1.0, 1.0]
 var shade_gain := [0.98, 0.98] if Models.plain_colours() else [1.0, 1.0]
@@ -140,10 +149,16 @@ func _ready() -> void:
 	fares.setup(self)
 	world.add_child(mates)
 	mates.setup(self)
+	world.add_child(errand)
+	errand.setup(self)
 	world.add_child(intrigue)
 	intrigue.setup(self)
 	world.add_child(festive)
 	festive.setup(self)
+	world.add_child(roadworks)
+	roadworks.setup(self)
+	world.add_child(convoy)
+	convoy.setup(self)
 	_lights()
 	_make_markers()
 	hud.game = self
@@ -240,6 +255,7 @@ func _lights() -> void:
 	sun.shadow_blur = 0.4
 	world.add_child(sun)
 	var s := Sky.new()
+	sky.shader = load("res://shaders/sky.gdshader")
 	s.sky_material = sky
 	s.radiance_size = Sky.RADIANCE_SIZE_64
 	env.background_mode = Environment.BG_SKY
@@ -260,8 +276,7 @@ func _lights() -> void:
 	rain.amount = 420
 	rain.lifetime = 0.7
 	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	rain.emission_box_extents = Vector3(13, 0.5, 13)
-	rain.direction = Vector3(0.1, -1, 0)
+	rain.particle_flag_align_y = true # each streak lies the way it falls
 	rain.spread = 2.0
 	rain.gravity = Vector3.ZERO
 	rain.initial_velocity_min = 17.0
@@ -272,10 +287,27 @@ func _lights() -> void:
 	m.albedo_color = Color(0.78, 0.85, 0.92, 0.5)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.render_priority = 1 # after the river and the ponds, which would paint over it
 	q.material = m
 	rain.mesh = q
 	rain.emitting = false
 	world.add_child(rain)
+	var over := CanvasLayer.new()
+	world.add_child(over)
+	var wash := ShaderMaterial.new()
+	wash.shader = load("res://shaders/downpour.gdshader")
+	_mist.material = wash
+	_mist.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mist.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mist.hide()
+	over.add_child(_mist)
+	var rim := ShaderMaterial.new()
+	rim.shader = load("res://shaders/visor.gdshader")
+	_visor.material = rim
+	_visor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_visor.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_visor.hide()
+	over.add_child(_visor)
 	_leaves.amount = 60 # torn off the trees in a gale
 	_leaves.lifetime = 2.2
 	_leaves.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -303,29 +335,29 @@ func _daylight(minute: float) -> void:
 	var grey := 0.8 * GS.weather.grey(minute)
 	var haze := GS.weather.fog(minute)
 	var hard := GS.weather.rain(minute)
-	var warm := maxf(dawn, dusk)
+	var gloom := GS.weather.gloom(minute)
+	var warm := maxf(dawn, dusk) * (1.0 - 0.6 * gloom)
 	var clear := 1.0 - grey
 	var gold := smoothstep(13.3, 16.6, h) * (1.0 - night) * float(h < 24.0) # the afternoon turns yellow, then orange
 	var noon := smoothstep(8.5, 11.5, h) * (1.0 - smoothstep(13.0, 15.5, h))
-	var top := Color("5fa3cf").lerp(Color("3f8fd6"), noon).lerp(Color("8f9fb0"), gold * 0.45).lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(Color("10162e"), night)
-	var low := Color("d3e0e4").lerp(Color("b9d6ea"), noon).lerp(Color("f0d493"), gold * 0.8).lerp(Color("ffb068"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(Color("3d3350"), night)
-	sky.sky_top_color = top
-	sky.sky_horizon_color = low
-	sky.ground_horizon_color = low
-	sky.ground_bottom_color = low.darkened(0.3)
+	var top := Color("5fa3cf").lerp(Color("3f8fd6"), noon).lerp(Color("8f9fb0"), gold * 0.45).lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(Color("2c4365"), gloom * 0.95).lerp(Color("10162e"), night)
+	var low := Color("d3e0e4").lerp(Color("b9d6ea"), noon).lerp(Color("f0d493"), gold * 0.8).lerp(Color("ffb068"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(Color("667c9c"), gloom * 0.9).lerp(Color("3d3350"), night)
+	_clouds(top, low, grey, gloom, night, warm * clear)
 	var arc := clampf((h - 5.5) / 13.0, 0.0, 1.0)
 	sun.rotation = Vector3(-lerpf(0.35, 1.0, sin(arc * PI)), lerpf(1.9, -1.6, arc) + 0.3, 0)
 	sun.light_color = Color("fffaf0").lerp(Color("ffd27a"), gold * 0.85 * clear).lerp(Color("ff8f45"), warm * 0.8 * (0.35 + 0.65 * clear)).lerp(Color("7f93d8"), night)
-	sun.light_energy = lerpf((lerpf(1.4, 1.05, warm) - 0.1 * gold) * (1.0 - 0.65 * grey), 0.16, night) * lerpf(sun_gain[0], sun_gain[1], night)
-	env.ambient_light_color = Color("b7c4cf").lerp(Color("bdd0e4").lerp(Color("86b4f0"), noon), clear).lerp(Color("cfae88"), gold * 0.6 * clear).lerp(Color("d6a080"), warm * 0.5).lerp(Color("5a5f92"), night)
-	env.ambient_light_energy = lerpf(0.62 * shade_gain[0], 0.5 * shade_gain[1], night)
+	sun.light_energy = lerpf((lerpf(1.4, 1.05, warm) - 0.1 * gold) * (1.0 - 0.65 * grey) * (1.0 - 0.4 * gloom), 0.16, night) * lerpf(sun_gain[0], sun_gain[1], night)
+	env.ambient_light_color = Color("b7c4cf").lerp(Color("bdd0e4").lerp(Color("86b4f0"), noon), clear).lerp(Color("cfae88"), gold * 0.6 * clear).lerp(Color("d6a080"), warm * 0.5).lerp(Color("8fa6cc"), gloom * 0.7).lerp(Color("5a5f92"), night)
+	env.ambient_light_energy = lerpf(0.62 * shade_gain[0] * (1.0 - 0.12 * gloom), 0.5 * shade_gain[1], night)
 	env.fog_light_color = low
 	var gust := GS.weather.gust(minute, Time.get_ticks_msec() / 1000.0)
-	RenderingServer.global_shader_parameter_set("wind", gust)
+	RenderingServer.global_shader_parameter_set("wind", gust.limit_length(1.3)) # trees bend only so far
 	RenderingServer.global_shader_parameter_set("sky_top", Vector3(top.r, top.g, top.b)) # for the water to mirror
 	RenderingServer.global_shader_parameter_set("sky_low", Vector3(low.r, low.g, low.b))
-	env.fog_density = (0.0042 + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0)
-	RenderingServer.global_shader_parameter_set("night", clampf(night + dusk * 0.25 + grey * 0.12, 0.0, 1.0))
+	env.fog_density = (0.0042 + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0) + (0.0 if _iso_on else 0.03 * _blind * minf(1.0, 12.0 / maxf(1.0, cam.position.distance_to(player.position)))) # zoomed out you still see yourself
+	env.fog_sky_affect = 0.35 * (1.0 - 0.8 * GS.weather.gloom(minute)) + 0.75 * _blind
+	_mist_tint = low
+	RenderingServer.global_shader_parameter_set("night", clampf(night + dusk * 0.25 + grey * 0.12 + gloom * 0.1, 0.0, 1.0))
 	RenderingServer.global_shader_parameter_set("wetness", GS.weather.wet(minute))
 	RenderingServer.global_shader_parameter_set("flood", GS.weather.water(minute))
 	RenderingServer.global_shader_parameter_set("rainfall", hard)
@@ -333,6 +365,17 @@ func _daylight(minute: float) -> void:
 	if _flash > 0.0:
 		env.ambient_light_energy += _flash
 		env.ambient_light_color = env.ambient_light_color.lerp(Color("cdd8ff"), minf(1.0, _flash))
+
+## The sky itself. Clouds blow with the wind; before rain they come up dark from where it blows.
+func _clouds(top: Color, low: Color, grey: float, gloom: float, night: float, warm: float) -> void:
+	var dt := minf(get_process_delta_time(), 0.1)
+	var brew := GS.weather.brewing(GS.minute)
+	_drift -= GS.weather.from * dt * (0.008 + 0.03 * minf(1.0, GS.weather.wind(GS.minute)) + 0.022 * brew)
+	_churn += dt * (0.01 + 0.03 * gloom)
+	var lit := Color("dfe5e8").lerp(Color("ffd2a0"), warm * 0.6).lerp(Color("aeb6bb"), minf(1.0, grey * 0.8)).lerp(Color("62789a"), gloom * 0.95).lerp(Color("2a2f4a"), night)
+	var belly := Color("b4bdc4").lerp(Color("7f898f"), grey).lerp(Color("1c2a42"), gloom).lerp(Color("12172a"), night)
+	for q in [["top", top], ["low", low], ["under", low.darkened(0.3)], ["lit", lit], ["belly", belly], ["cover", clampf(maxf(grey * 0.75, 0.25 * grey + 0.8 * gloom), 0.0, 1.0)], ["front", -GS.weather.from * 0.4 * brew], ["drift", _drift], ["churn", _churn]]:
+		sky.set_shader_parameter(q[0], q[1])
 
 ## Rain, lightning and word of what the sky is about to do.
 var _rain_level := -1
@@ -345,15 +388,62 @@ func _set_rain(hard: float) -> void:
 	var level := 0 if hard < 0.03 else (1 if hard < 0.45 else (2 if hard < 0.85 else 3))
 	if level != _rain_level:
 		_rain_level = level
-		rain.amount = int((1500 if _iso_on else 420) * [0.3, 0.3, 0.9, 1.6][level])
-		rain.direction = Vector3.DOWN
-	rain.emitting = level > 0 and state != TITLE
+	rain.emitting = level > 0 and state != TITLE and state != EDIT
 	var blow := GS.weather.from * GS.weather.wind(GS.minute) # the streaks lean with the wind
-	rain.basis = Basis(Quaternion(Vector3.DOWN, Vector3(blow.x * 0.8, -1, blow.y * 0.8).normalized()))
+	_lay_rain(Vector3(blow.x * 0.8, -1, blow.y * 0.8).normalized())
 	_leaves.emitting = blow.length() > 0.45 and state != TITLE
 	_leaves.direction = Vector3(blow.x, 0.05, blow.y)
 	_leaves.position = Vector3(player.pos.x - blow.x * 14.0, player.height + 2.2, player.pos.y - blow.y * 14.0)
 	Sfx.blow(GS.weather.gust(GS.minute, Time.get_ticks_msec() / 1000.0).length() if state != TITLE and state != EDIT else 0.0)
+
+const SEE := [50.0, 23.0]       ## metres you can see from above, in rain that hardly blinds you and in a storm
+
+## Heavy rain hides what is far off. From the street that is fog; from above it is mist round the rider.
+func _set_blind(dt: float) -> void:
+	var to := GS.blinded() if rain.visible and state != TITLE and state != EDIT else 0.0
+	_blind = move_toward(_blind, to, dt * 0.7)
+	_visor.visible = GS.boon("narrow") > 0.0 and state != EDIT and state != TITLE
+	_mist.visible = _iso_on and _blind > 0.01 and state != EDIT and state != TITLE
+	if not _mist.visible:
+		return
+	var m: ShaderMaterial = _mist.material
+	var far := lerpf(SEE[0], SEE[1], _blind)
+	m.set_shader_parameter("at", cam.unproject_position(Vector3(player.pos.x, player.height + 0.8, player.pos.y)) / Vector2(world.size))
+	m.set_shader_parameter("metres", Vector2(cam.size * world.size.x / maxf(1.0, world.size.y), cam.size))
+	m.set_shader_parameter("tint", Vector3(_mist_tint.r, _mist_tint.g, _mist_tint.b))
+	m.set_shader_parameter("thick", 0.8 * minf(1.0, _blind * 2.5))
+	m.set_shader_parameter("near", far * 0.35)
+	m.set_shader_parameter("far", far)
+
+const RAIN_DEEP := 16.0          ## metres in front of the high cameras, above every roof
+
+## Rain where the camera looks. In the street it falls around the camera. From high up it falls just
+## in front of it, over all of the picture however wide that is, and looks the same from any height.
+func _lay_rain(fall: Vector3) -> void:
+	var n := 420.0
+	var k := 1.0
+	if _iso_on:
+		k = cam.size / ISO_SIZE
+		var wide := float(world.size.x) / maxf(1.0, world.size.y)
+		# how far a drop gets across the picture before it is gone, with the rider moving on meanwhile
+		var way := cam.basis.inverse() * (fall * 18.5 * k - Vector3(player.vel.x, 0, player.vel.y)) * rain.lifetime
+		rain.basis = cam.basis
+		rain.position = cam.position - cam.basis.z * RAIN_DEEP - cam.basis * Vector3(way.x, way.y, 0) * 0.5
+		rain.emission_box_extents = Vector3((cam.size * wide + absf(way.x)) * 0.5 + 1.0, (cam.size + absf(way.y)) * 0.5 + 1.0, 1.0)
+		rain.direction = cam.basis.inverse() * fall
+		n = 1500.0 * clampf((ISO_SIZE * wide + 4.0) / 64.0, 0.35, 1.6)
+	else:
+		rain.basis = Basis(Quaternion(Vector3.DOWN, fall))
+		rain.position = cam.position + Vector3(0, 6, 0) - cam.global_basis.z * 5.0
+		rain.emission_box_extents = Vector3(13, 0.5, 13)
+		rain.direction = Vector3.DOWN
+	rain.initial_velocity_min = 17.0 * k
+	rain.initial_velocity_max = 20.0 * k
+	rain.scale_amount_min = k
+	rain.scale_amount_max = k
+	var many := int(n * [0.3, 0.3, 0.9, 1.6][maxi(_rain_level, 0)])
+	if rain.amount != many: # this starts the rain over, so only when it has to
+		rain.amount = many
 
 func _storm(dt: float) -> void:
 	_flash = move_toward(_flash, 0.0, dt * 1.6)
@@ -377,7 +467,7 @@ func _storm(dt: float) -> void:
 
 func _make_markers() -> void:
 	for p in city.pois:
-		var small: bool = p.kind in ["home", "office", "gym", "gear", "bank"]
+		var small: bool = p.kind in ["home", "office", "gym", "gear", "tech", "bank"]
 		var n := _marker(MapView.POI_COL[p.kind], 2.6 if small else 3.6, 4.0 if small else 9.0)
 		n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
 		world.add_child(n)
@@ -400,7 +490,7 @@ func _make_markers() -> void:
 	_ribbon.material_override = Models.marker_material(Color("35e07c"), 2)
 	_ribbon.mesh = ArrayMesh.new()
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_ribbon.custom_aabb = AABB(Vector3(-1200, -5, -1200), Vector3(2400, 20, 2400))
+	_ribbon.custom_aabb = AABB(Vector3(-1500, -5, -1500), Vector3(3000, 20, 3000))
 	world.add_child(_ribbon)
 
 const SIGN_SIZE := 0.8           ## of everything that floats
@@ -513,9 +603,13 @@ func _title() -> void:
 	player.pos = Vector2(48, -100)
 	trouble.clear()
 	fares.clear()
+	errand.clear()
 	mates.clear()
+	convoy.clear()
 	intrigue.clear()
 	festive.clear()
+	GS.works = []
+	roadworks.clear()
 	traffic.fans = 0.0
 	traffic.player_pos = player.pos
 	traffic.refill()
@@ -579,9 +673,9 @@ func _test_ride() -> void:
 	traffic.player_pos = player.pos
 	traffic.refill()
 
-func begin_day(evening := false) -> void:
+func begin_day(late := false) -> void:
 	_stop_eating()
-	GS.start_day(evening)
+	GS.start_day(late)
 	city.keep_hours(GS.minute, Vector2.INF, true)
 	city.school_run(GS.minute, Vector2.INF, Vector2.UP, true)
 	var bed := GS.poi(GS.bed)
@@ -608,9 +702,12 @@ func begin_day(evening := false) -> void:
 	_iso_focus = Vector2.INF
 	trouble.new_day()
 	fares.new_day()
+	errand.new_day()
 	mates.new_day()
+	convoy.new_day()
 	intrigue.new_day()
 	festive.dress(GS.events)
+	roadworks.dress()
 	_fuel_warned = false
 	_ride()
 	_sky = ""
@@ -626,8 +723,10 @@ func _announce() -> void:
 ## Six in the morning and still riding.
 func _new_date() -> void:
 	fares.new_date()
+	errand.new_date()
 	intrigue.new_date()
 	festive.dress(GS.events)
+	roadworks.dress()
 	train.reset()
 	_announce()
 
@@ -777,7 +876,7 @@ func _menu(what: String) -> void:
 			shop.open(false)
 		"next":
 			begin_day()
-		"evening":
+		"noon":
 			begin_day(true)
 		"quit":
 			get_tree().quit()
@@ -919,7 +1018,7 @@ func _eat(dt: float) -> void:
 	_meal_t += dt
 	hud.prompt = ""
 	hud.progress = minf(1.0, _meal_t / MEAL_SECONDS)
-	hud.progress_text = "%s, %d min" % [m.name, m.takes]
+	hud.progress_text = "%s, %d min" % [m.name, m.takes] if m.gives == "fix" else m.name
 	GS.advance(m.takes * dt / MEAL_SECONDS)
 	if _meal_t >= MEAL_SECONDS and _meal != "":
 		GS.finish_meal(_meal)
@@ -963,6 +1062,8 @@ func use() -> void:
 		mates.accept_help()
 		return
 	var p := near_poi()
+	if errand.use(p):
+		return
 	if p.is_empty():
 		var w := fares.near()
 		if w != null and GS.cargo.is_empty():
@@ -985,7 +1086,7 @@ func use() -> void:
 			open_shop()
 		"home":
 			open_homes(p.id)
-		"gym", "gear", "bank":
+		"gym", "gear", "tech", "bank":
 			state = SCREEN
 			_show_only(market)
 			market.open(p)
@@ -1000,7 +1101,7 @@ func use() -> void:
 				Sfx.play("deny")
 
 func player_loc() -> Dictionary:
-	return {"edge": player.loc.edge, "s": player.loc.s}
+	return {"edge": player.loc.edge, "s": player.loc.s, "lat": player.loc.get("lat", 0.0)}
 
 func _cargo_changed() -> void:
 	player.refresh_look()
@@ -1045,12 +1146,15 @@ func _physics_process(dt: float) -> void:
 		forecourt.step(dt)
 		trouble.step(dt)
 		fares.step(dt)
+		errand.step(dt)
 		mates.step(dt)
+		convoy.step(dt)
 		intrigue.step(dt)
 		traffic_us = lerpf(traffic_us, Time.get_ticks_usec() - t0, 0.01)
 		train.step(dt, GS.minute, player.pos)
 		_handover(dt)
 		_red_lights()
+		GS.rider = player.pos
 		GS.tick(dt)
 		city.keep_hours(GS.minute, player.pos)
 		city.school_run(GS.minute, player.pos, player.forward())
@@ -1089,9 +1193,10 @@ func _handover(dt: float) -> void:
 				_hand_id = p.id
 				_hand = 0.0
 			_hand += dt
-			hud.progress = _hand / GS.handover_time()
-			hud.progress_text = "Photos at %s" % p.label if touring else ("%s is getting off" if p.kind == "fare" else "Handing over %s") % p.name
-			if _hand >= GS.handover_time():
+			var needs := GS.handover_time(p)
+			hud.progress = _hand / needs
+			hud.progress_text = "Photos at %s" % p.label if touring else ("%s is getting off" if p.kind == "fare" else "Unloading %s" if p.kind == "bulky" else "Handing over %s") % p.name
+			if _hand >= needs:
 				_hand_id = -1
 				if touring:
 					fares.photo(p)
@@ -1110,6 +1215,9 @@ func _handover(dt: float) -> void:
 	if mates.ready_to_help():
 		hud.prompt_icon = "mate"
 		hud.prompt = mates.ask_help()
+	elif (speed < 3.0 or not q.is_empty()) and errand.prompt(q) != "":
+		hud.prompt_icon = errand.icon()
+		hud.prompt = errand.prompt(q)
 	elif not q.is_empty():
 		hud.prompt_icon = Glyphs.PLACE[q.kind]
 		match q.kind:
@@ -1129,8 +1237,8 @@ func _handover(dt: float) -> void:
 				hud.prompt = "[F] %s: train" % q.name
 			"bank":
 				hud.prompt = "[F] %s: savings and loans" % q.name
-			"gear":
-				hud.prompt = "[F] %s: %s" % [q.name, ", ".join(Gear.kinds(q.data).map(func(s): return {"hat": "hats", "watch": "watches", "phone": "phones", "clothes": "clothes"}[s]))]
+			"gear", "tech":
+				hud.prompt = "[F] %s: %s" % [q.name, "hats and clothes" if q.kind == "gear" else "watches and phones"]
 				if not GS.news.at_place(q.id).is_empty():
 					hud.prompt = "[F] %s: %s" % [q.name, GS.news.at_place(q.id).title]
 			"fuel":
@@ -1146,7 +1254,7 @@ func _handover(dt: float) -> void:
 			hud.prompt_icon = Glyphs.STALL[s[2]]
 			hud.prompt = GS.no_sale(s[2], s[0])
 			if hud.prompt == "":
-				hud.prompt = "[F] %s  %s, %d min: %s" % [m.name, GS.tag(GS.price_of(s[2], s[0])), m.takes, GS.PERKS[m.gives]] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
+				hud.prompt = "[F] %s  %s%s: %s" % [m.name, GS.tag(GS.price_of(s[2], s[0])), ", %d min" % m.takes if m.gives == "fix" else "", GS.perk_text(m.gives)] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
 		if hud.prompt == "": # someone to talk to comes first: the barriers can be seen anyway
 			for c in train.crossings:
 				if c.closed and c.at.distance_to(player.pos) < 22.0:
@@ -1219,8 +1327,8 @@ func _process(dt: float) -> void:
 	_turn_signs()
 	_set_rain(GS.weather.rain(GS.minute))
 	_storm(dt)
-	rain.position = Vector3(player.pos.x, 13 + player.height, player.pos.y) if _iso_on else cam.position + Vector3(0, 6, 0) - cam.global_basis.z * 5.0
 	rain.visible = _pit() == null or absf((player.pos - _pit().pa).dot(_pit().dir) - _pit().length * 0.5) > _pit().cover + 3.0
+	_set_blind(dt)
 	Sfx.radio.on_air = state != TITLE and state != EDIT
 	var out_there := state != TITLE and state != EDIT
 	Sfx.ride(player.vel.length() if state == RIDE else 0.0, player.in_throttle if state == RIDE else 0.0, GS.weather.rain(GS.minute) if state != TITLE else 0.0, state == RIDE and not player.pushing, out_there and state != SUMMARY and not player.pushing)
@@ -1285,7 +1393,6 @@ func _apply_view() -> void:
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL if on else Camera3D.PROJECTION_PERSPECTIVE
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if on else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 195.0 if on else 95.0
-	rain.emission_box_extents = Vector3(36, 0.5, 36) if on else Vector3(13, 0.5, 13)
 	_rain_level = -1
 	_rain_drop.size = Vector3(0.07, 0.9, 0.07) if on else Vector3(0.025, 0.7, 0.025)
 	RenderingServer.global_shader_parameter_set("iso", 1.0 if on else 0.0)
@@ -1681,7 +1788,7 @@ func _hint(path: Dictionary) -> void:
 		if ids.size() > 1 and graph.edges[ids[1]].deck and ahead < 160.0:
 			turn_hint = {"angle": 0.0, "dist": "%d m" % (roundi(ahead / 5.0) * 5), "text": ("Down " if graph.edges[ids[1]].under else "Up ") + graph.edges[ids[1]].name}
 			return
-		if ids.size() > 1 and graph.edges[ids[1]].inner > 0.0 and graph.edges[ids[0]].inner == 0.0 and ahead < 60.0 and graph.edges[ids[0]].dir.dot(graph.edges[ids[1]].dir) > 0.9:
+		if ids.size() > 1 and graph.edges[ids[1]].inner > 0.0 and not graph.edges[ids[1]].canal and graph.edges[ids[0]].inner == 0.0 and ahead < 60.0 and graph.edges[ids[0]].dir.dot(graph.edges[ids[1]].dir) > 0.9:
 			turn_hint = {"angle": 0.0, "dist": "%d m" % (roundi(ahead / 5.0) * 5), "text": "Stay %s, keep right" % ("above" if _dives(graph.edges[ids[1]]) else "below")}
 			return
 	for i in range(1, pts.size() - 1):
@@ -1715,6 +1822,10 @@ func _drape(pts: PackedVector2Array) -> PackedVector2Array:
 		var beside := Vector2.ZERO
 		if e and e.inner > 0.0 and a.distance_to(b) > 1.0:
 			beside = (b - a).orthogonal().normalized() * -(e.inner + 1.5)
+			if e.canal and i == pts.size() - 2: # the last few metres to the kerb
+				beside = Vector2.ZERO
+			elif e.canal and i == pts.size() - 3 and beside.dot(pts[-1] - b) < 0.0: # just past it
+				beside = -beside
 		var bumpy := e != null and (e.high or e.deck)
 		var n := maxi(1, ceili(a.distance_to(b) / 2.0)) if bumpy else 1
 		for j in n + 1:

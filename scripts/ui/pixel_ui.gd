@@ -152,7 +152,9 @@ func item(r: Rect2, icon: Texture2D, title: String, desc: String, level: int, le
 	text(r.position + Vector2(33, 0), title, TEXT)
 	for i in levels:
 		draw_rect(Rect2(r.end.x - 4 - (levels - i) * 9, r.position.y + 19, 7, 7), GREEN if i < level else INK)
-	text(r.position + Vector2(33, 13), fit(desc, r.size.x - 66), DIM)
+	var say := _wrap(desc, r.size.x - 66) if r.size.y > 38.0 else [fit(desc, r.size.x - 66)]
+	for i in say.size():
+		text(r.position + Vector2(33, 13 + i * MORE), say[i], DIM)
 	if cost < 0:
 		text_right(Vector2(r.end.x - 8, r.position.y + 1), "MAX", LIME)
 	elif open_to_buy:
@@ -170,6 +172,12 @@ func skill_icon(id: String) -> Texture2D:
 func gear_icon(id: String) -> Texture2D:
 	return skill_icon("gear_" + id)
 
+const ONE_LINE := 192.0          ## the widest a thing's description can be before it takes a second line
+const MORE := 13.0               ## and how much taller that makes its row
+
+static func two_lines(id: String) -> bool:
+	return id != "" and width(Gear.ITEMS[id].desc) > ONE_LINE
+
 ## One of Gear.ITEMS: to buy, or to put on and take off once it is yours.
 func wares(r: Rect2, id: String, cb: Callable) -> void:
 	var g: Dictionary = Gear.ITEMS[id]
@@ -178,9 +186,11 @@ func wares(r: Rect2, id: String, cb: Callable) -> void:
 	var price := GS.gear_price(id)
 	box(r, PANEL2 if r.has_point(mouse) else PANEL, LIME if on else LINE)
 	draw_texture(gear_icon(id), r.position + Vector2(4, floorf((r.size.y - 24) * 0.5)), Color.WHITE if mine or GS.money >= price else Color(0.75, 0.75, 0.8))
-	var by := r.position.y + floorf(r.size.y * 0.5) - 15
+	var say := _wrap(g.desc, r.size.x - 100) if two_lines(id) else [fit(g.desc, r.size.x - 100)]
+	var by := r.position.y + floorf((r.size.y - MORE * (say.size() - 1)) * 0.5) - 15
 	text(Vector2(r.position.x + 33, by), g.name, LIME if on else TEXT)
-	text(Vector2(r.position.x + 33, by + 14), fit(g.desc, r.size.x - 100), DIM if not g.gives.is_empty() else DIM.darkened(0.15))
+	for i in say.size():
+		text(Vector2(r.position.x + 33, by + 14 + i * MORE), say[i], DIM if not g.gives.is_empty() else DIM.darkened(0.15))
 	var b := Rect2(r.end.x - 63, r.position.y + floorf((r.size.y - 20) * 0.5), 59, 20)
 	button(b, ("Take off" if on else "Wear") if mine and g.slot != "phone" else (("Put away" if on else "Use") if mine else GS.cash(price)), cb, mine or GS.money >= price, Color("56627a") if mine else GREEN)
 	labels[id] = b
@@ -196,6 +206,11 @@ func fresh() -> void: ## call first in _draw
 var _landed := Vector2.INF     ## where a finger went down
 var _slid := false            ## and it has moved since, so it is no tap
 var _fingers := {}
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree() or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_fingers.clear() # one lifted elsewhere must not count when the screen opens again
+		_landed = Vector2.INF
 
 func _gui_input(e: InputEvent) -> void:
 	if Touch.on():
@@ -284,6 +299,9 @@ const CLOSED := Color("565b68")      ## the rim of one that is shut
 ## A warehouse, garage or petrol station: its icon on a pale tile with a coloured rim.
 func place_badge(p: Vector2, kind: String, col: Color) -> void:
 	p = p.floor()
+	if kind.begins_with("stuck"):
+		Glyphs.put(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
+		return
 	if kind in ["fare", "mark"]:
 		Glyphs.bare(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
 		return

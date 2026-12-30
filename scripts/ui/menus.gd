@@ -444,7 +444,7 @@ func _summary(cx: float) -> void:
 			text(Vector2(r.position.x + 20, y), part, RED)
 	var foot := r.end.y + 16
 	button(Rect2(cx - 204, size.y - 30, 110, 20) if not up else Rect2(cx - 176, foot, 130, 28), "Garage", _pick.bind("shop"), true, Color("f08a3c"))
-	button(Rect2(cx - 88, size.y - 30, 160, 20) if not up else Rect2(cx - 40, foot, 216, 28), "Sleep in, start 18:00", _pick.bind("evening"), GS.wake < GS.EVENING, Color("8f6fd8"))
+	button(Rect2(cx - 88, size.y - 30, 160, 20) if not up else Rect2(cx - 40, foot, 216, 28), "Sleep in, start 12:00", _pick.bind("noon"), GS.wake < GS.NOON, Color("8f6fd8"))
 	button(Rect2(cx + 78, size.y - 30, 126, 20) if not up else Rect2(cx - 176, foot + 34, 352, 34), "Day %d, %s" % [GS.day, GS.clock_text(GS.wake)], _pick.bind("next"))
 	var line := "After 21:00: pay +50% and empty roads"
 	var today := Calendar.names(Calendar.on(GS.day))

@@ -1,13 +1,13 @@
 class_name Airport extends Node3D
-## Nội Bài, in the north-east corner beyond the Red River and the Đuống: a terminal
-## along the road between two bridges, parked planes, and now and then one that lands or
+## Nội Bài, north of the Red River at the end of the road from Cầu Nhật Tân: a terminal
+## along the street, parked planes, and now and then one that lands or
 ## takes off. The roads and bridges are in CityData; the buildings are fixed scenery.
 ## It is laid out square to the axes here, and at() turns it into place on the map. Where that is
 ## comes with the map: see CityData.AIRPORT.
 
 const HALL := Vector2(640, -501)                ## the middle of the terminal as laid out,
-static var PLACE := Vector2(582.6, -677.7)     ## where that is on the map,
-static var TURN := 0.4943                      ## and how far all of it is turned
+static var PLACE := Vector2(-262.0, -1042.8)   ## where that is on the map,
+static var TURN := 0.0063                      ## and how far all of it is turned
 const LAND := Rect2(512, -652, 298, 170.5)     ## nothing else is built here
 const RUNWAY := Rect2(516, -628, 284, 32)      ## its long side runs west to east
 const APRON := Rect2(540, -574, 190, 52)
@@ -133,6 +133,7 @@ static func _terminal(b: CityBuilder) -> void:
 		b._b.gable.add(Transform3D(Basis(Vector3.UP, -TURN) * Basis.from_scale(Vector3(25.5, 4.0, 31.5)), b.v3(at(c), 10.0)), Color("3f6fa8"))
 		b.end_sight()
 		b.solid.add(at(c), EAST, Vector2(12, 15), 10.0)
+	AirportTown.apron(b)
 	for s in [["Ga đi, Sân bay Nội Bài", 581.0], ["Nhà ga T1, Sân bay Nội Bài", 625.0], ["Nhà ga T2, Sân bay Nội Bài", 655.0], ["Ga đến, Sân bay Nội Bài", 699.0]]:
 		var on := b.graph.locate(at(Vector2(s[1], FACE + 6.0)))
 		b.give_address(at(Vector2(s[1], FACE)), b.graph.edges[on.edge].at(on.s, on.lat * 0.98), SOUTH, s[0])
@@ -147,6 +148,8 @@ static func _yard(b: CityBuilder) -> void:
 		var p := Vector2(745 + i * 2.2, -484)
 		b.landmark(at(p), 4.0, Vector3(0.12, 8, 0.12), SOUTH, Color("d8d8d4"))
 		b.landmark(at(p + Vector2(0.75, 0)), 7.2, Vector3(1.4, 0.95, 0.05), SOUTH, Color("da251d") if i % 2 == 0 else Color("2c6bb0"), 0.2)
+		if i % 2 == 0:
+			b.flag_star(at(p + Vector2(0.75, 0)), 7.2, 0.95, SOUTH, 0.1)
 	for i in 30: # across the road, where nobody has built
 		var p := at(Vector2(530 + i * 8.2, b.rng.randf_range(-454, -452)))
 		if not b._reserved.overlaps(p, EAST, Vector2(1.2, 1.2)) and b._off_road(p, 2.5) and FarBank.dry(p, 1.0):

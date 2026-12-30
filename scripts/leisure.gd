@@ -4,7 +4,7 @@ class_name Leisure extends Node3D
 ## the way of a motorbike. The spots come from CityBuilder.activities and loops.
 
 const SIGHT := 130.0             ## nothing further off is moved or drawn
-const LOOKS := ["jogger", "person", "hat", "dancer", "racket", "bicycle", "ball", "shuttle", "attendant", "paddle", "lime_ball", "pupil", "nurse"]
+const LOOKS := ["jogger", "person", "hat", "dancer", "racket", "bicycle", "ball", "shuttle", "attendant", "paddle", "lime_ball", "pupil", "nurse", "ao_dai", "ao_dai_yellow", "ao_dai_red", "ao_dai_white", "ao_dai_pink", "photographer"]
 const MAX := 500
 ## How the ball travels: reach either side of the net, lowest and extra height, speed, sideways.
 const RALLY := {"badminton": [3.2, 1.7, 2.4, 0.8, 1.6], "pavement_badminton": [2.7, 1.7, 1.9, 0.85, 0.5], "tennis": [9.0, 0.8, 1.3, 0.5, 2.6], "pickleball": [4.6, 0.6, 0.9, 0.85, 1.4]}
@@ -62,7 +62,7 @@ func setup(city: CityBuilder) -> void:
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		mi.material_override = Models.prop_material()
-		mi.custom_aabb = AABB(Vector3(-1200, -5, -1200), Vector3(2400, 40, 2400))
+		mi.custom_aabb = AABB(Vector3(-1500, -5, -1500), Vector3(3000, 40, 3000))
 		add_child(mi)
 		_mm.append(mm)
 		_n.append(0)
@@ -179,6 +179,16 @@ func _group(kind: String, at: Vector2, out: Vector2) -> void:
 				else:
 					_add(g, "hat" if k == 7 else "person", rng.randf_range(-13.0, 13.0), rng.randf_range(13.0, 14.2), PI + rng.randf_range(-0.8, 0.8), "watch")
 				g.cast[-1].due = (i * 7 % 40 + 0.5) / 41.0
+		"photos": # friends in áo dài lined up for a picture, sometimes one walking up to join them
+			var n := rng.randi_range(2, 6)
+			var alike := rng.randf() < 0.35 # all in the same
+			var kinds := ["ao_dai", "ao_dai_red", "ao_dai_white", "ao_dai_pink", "ao_dai_yellow"]
+			var one: String = kinds[rng.randi() % 5]
+			for i in n:
+				_add(g, one if alike else kinds[rng.randi() % 5], (i - (n - 1) * 0.5) * 0.72, 0.18 * (i % 2), PI + (i - (n - 1) * 0.5) * 0.12, "pose")
+			_add(g, "photographer", rng.randf_range(-0.4, 0.4), 3.2 + n * 0.2, 0.0, "aim")
+			if rng.randf() < 0.45:
+				_add(g, kinds[rng.randi() % 5], rng.randf_range(2.6, 3.4), rng.randf_range(-3.5, 1.0), rng.randf() * TAU, "stroll")
 		"gym":
 			for i in 3:
 				_add(g, "person", (i - 1) * 2.2, 0.0, PI, ["walk", "dip", "walk"][i])
@@ -301,6 +311,13 @@ func _act(g: Group, a: Actor, turn: float, side: Vector2) -> void:
 			at += Vector2(sin(t * 0.7 + a.beat) * 0.9, cos(t * 0.9 + a.beat * 2.0) * 0.6)
 			yaw = atan2(-cos(t * 0.7 + a.beat), sin(t * 0.9 + a.beat * 2.0))
 			y = absf(sin(t * 6.0 + a.beat)) * 0.09
+		"pose": # still for the picture, then another one
+			var pick := floorf(t * 0.3 + a.beat)
+			yaw += sin(pick * 2.4 + a.beat) * 0.28
+			lean = Basis(Vector3.BACK, sin(pick * 1.7 + a.beat * 3.0) * 0.09)
+		"aim":
+			at += Vector2(sin(t * 0.35 + a.beat) * 0.5, sin(t * 0.5 + a.beat) * 0.3)
+			yaw = atan2(at.x, at.y)
 		"watch":
 			yaw += sin(t * 0.4 + a.beat) * 0.25
 	var p := g.at + side * at.x + g.out * at.y

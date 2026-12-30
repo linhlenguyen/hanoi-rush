@@ -67,7 +67,7 @@ func setup(city: CityBuilder, graph: RoadGraph, traffic: Traffic) -> void:
 	_hoses.instance_count = 32
 	Models.whiten(_hoses)
 	_hoses.visible_instance_count = 0
-	_hoses.custom_aabb = AABB(Vector3(-1200, -5, -1200), Vector3(2400, 30, 2400))
+	_hoses.custom_aabb = AABB(Vector3(-1500, -5, -1500), Vector3(3000, 30, 3000))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = _hoses
 	mi.material_override = Models.prop_material()

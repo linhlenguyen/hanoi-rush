@@ -13,7 +13,7 @@ func open(door: String) -> void:
 	at = door
 	pick = door
 	note = ""
-	map.zoom = 1.0
+	map.zoom = 0.0 # all of it
 	show()
 	queue_redraw()
 

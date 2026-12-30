@@ -78,6 +78,8 @@ func _process(_dt: float) -> void:
 			_begun = true
 			_busy = true
 			await _snap("title")
+			Roadworks.enabled = args.has("--works")
+			Convoy.enabled = false
 			GS.reset()
 			var first := int(opt("day", "1"))
 			GS.day = first
@@ -92,6 +94,8 @@ func _process(_dt: float) -> void:
 			_busy = false
 			if args.has("--tour"):
 				_tour()
+			elif args.has("--perf"):
+				_perf()
 			elif args.has("--ui"):
 				_ui()
 			elif args.has("--late"):
@@ -114,6 +118,10 @@ func _process(_dt: float) -> void:
 				await _pits()
 				print("done pits")
 				get_tree().quit()
+			elif args.has("--hauls"):
+				_hauls()
+			elif args.has("--loads"):
+				_loads()
 			elif args.has("--flats"):
 				_flats()
 			elif args.has("--greens"):
@@ -126,6 +134,16 @@ func _process(_dt: float) -> void:
 				_plots()
 			elif args.has("--people"):
 				_people()
+			elif args.has("--skies"):
+				_skies()
+			elif args.has("--bounce"):
+				_bounce()
+			elif args.has("--convoy"):
+				_convoy()
+			elif args.has("--works"):
+				_works()
+			elif args.has("--errand"):
+				_errands()
 			elif args.has("--sights"):
 				_sights()
 			elif args.has("--touch"):
@@ -139,7 +157,7 @@ func _process(_dt: float) -> void:
 			elif args.has("--pages"):
 				_pages()
 		return
-	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends") or args.has("--flats") or args.has("--civic") or args.has("--pits"):
+	if args.has("--tour") or args.has("--ui") or args.has("--open") or args.has("--people") or args.has("--sights") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends") or args.has("--flats") or args.has("--civic") or args.has("--pits") or args.has("--loads") or args.has("--hauls") or args.has("--errand") or args.has("--skies") or args.has("--bounce") or args.has("--works") or args.has("--convoy"):
 		return
 	match game.state:
 		game.SUMMARY:
@@ -168,7 +186,7 @@ func _shop() -> void:
 			GS.buy(id)
 
 func _physics_process(dt: float) -> void:
-	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends") or args.has("--flats") or args.has("--civic") or args.has("--pits"):
+	if not _begun or game.state != game.RIDE or args.has("--sights") or args.has("--tour") or args.has("--ui") or args.has("--people") or args.has("--touch") or args.has("--upright") or args.has("--pages") or args.has("--cars") or args.has("--ends") or args.has("--flats") or args.has("--civic") or args.has("--pits") or args.has("--loads") or args.has("--hauls") or args.has("--errand") or args.has("--skies") or args.has("--bounce") or args.has("--works") or args.has("--convoy"):
 		return
 	if opt("sky", "") != "" and GS.weather.plan.size() > 1:
 		GS.weather.force(opt("sky", ""), float(opt("water", "0")))
@@ -316,7 +334,7 @@ func _steer(pl: PlayerBike, target: Dictionary, dt: float) -> void:
 	want = minf(want, maxf(1.6, gap * 0.9))
 	if straight < 26.0:
 		want = minf(want, maxf(0.0, (straight - 1.8) * 0.75))
-	want = minf(want, lerpf(20.0, 6.5, GS.top_heavy() * clampf(absf(ang) * 2.2, 0.0, 1.0))) # ease a heavy load round
+	want = minf(want, lerpf(20.0, 6.0, GS.top_heavy() * clampf(absf(ang) * 2.2, 0.0, 1.0))) # ease a heavy load round
 	var red := _red_ahead(pl)
 	want = minf(want, red)
 	pl.in_slide = false
@@ -378,12 +396,12 @@ func _tour() -> void:
 		["lanterns", Vector2(-50, -205), Vector2(1, 0), 1120, false], ["huc_bridge", Vector2(106, -28), Vector2(-0.8, 1), 560, false],
 		["mausoleum", Vector2(-349, -169), Vector2(-1, 0), 600, false], ["square", Vector2(-292, -108), Vector2(-0.6, -1), 600, false], ["assembly", Vector2(-300, -140), Vector2(1, 0.1), 600, false],
 		["palace", Vector2(-362, -205), Vector2(-1, -0.15), 600, false], ["hcm_museum", Vector2(-362, -124), Vector2(-1, 0), 600, false], ["bach_thao", Vector2(-488, -234), Vector2(0.1, 1), 600, false], ["bach_thao_in", Vector2(-478, -135), Vector2(-0.3, -1), 600, false],
-		["party", Vector2(-292, -212), Vector2(1, 0), 600, false], ["doan_mon", Vector2(-218, -190), Vector2(1, -0.1), 600, false], ["stilt", Vector2(-437, -164), Vector2(0, -1), 600, false], ["ministry", Vector2(-212, -100), Vector2(1, -0.6), 600, false],
-		["hoan_kiem", Vector2(24, 60), Vector2(0.25, -1), 390, false], ["west_shore", Vector2(-336, -430), Vector2(-0.5, 1), 1040, false], ["thong_nhat", Vector2(-35, 430.5), Vector2(-1, -0.2), 600, false], ["west_lake", Vector2(-313, -372), Vector2(-0.8, 0.6), 1040, false],
-		["dong_xuan", Vector2(44, -238), Vector2(1, 0.15), 560, false], ["water_tower", Vector2(16, -266), Vector2(-0.9, -0.6), 580, false],
-		["station", Vector2(-124, 262), Vector2(-1, 0.25), 640, false], ["kim_ma", Vector2(-380, -63), Vector2(-1, 0.1), 700, false],
+		["party", Vector2(-292, -212), Vector2(1, 0), 600, false], ["doan_mon", Vector2(-218, -190), Vector2(1, -0.1), 600, false], ["stilt", Vector2(-437, -164), Vector2(0, -1), 600, false], ["ministry", Vector2(-245, -84.5), Vector2(0.45, -0.9), 600, false],
+		["hoan_kiem", Vector2(24, 60), Vector2(0.25, -1), 390, false], ["west_shore", Vector2(-336, -430), Vector2(-0.5, 1), 1040, false], ["thong_nhat", Vector2(-50, 304), Vector2(0.1, -1), 600, false], ["thien_quang", Vector2(-41, 215), Vector2(1, -0.7), 600, false], ["roundabout", Vector2(-252, -60), Vector2(1, 0.05), 1020, false], ["ao_dai", Vector2(-346, -161), Vector2(1, -0.12), 560, false], ["ao_dai_street", Vector2(-352, -169), Vector2(-1, 0.1), 560, false], ["west_lake", Vector2(-313, -372), Vector2(-0.8, 0.6), 1040, false],
+		["dong_xuan", Vector2(44, -226), Vector2(1, 0.1), 560, false], ["water_tower", Vector2(24, -262), Vector2(-0.9, -0.7), 580, false],
+		["station", Vector2(-122, 160), Vector2(-1, -0.25), 640, false], ["kim_ma", Vector2(-380, -63), Vector2(-1, 0.1), 700, false],
 		["towers", Vector2(-505, 316), Vector2(-0.7, 0.7), 800, false], ["museum", Vector2(-502, 470), Vector2(-1, 0.6), 620, false],
-		["metro", Vector2(-624, 30), Vector2(-0.35, 1), 700, false], ["bach_khoa", Vector2(-40, 470), Vector2(0, 1), 640, false],
+		["metro", Vector2(-624, 30), Vector2(-0.35, 1), 700, false], ["bach_khoa", Vector2(-60, 324), Vector2(-0.5, 1), 640, false], ["campus", Vector2(-61, 400), Vector2(0.9, -1), 640, false], ["campus_dorms", Vector2(-61, 402), Vector2(-1, 0.6), 640, false],
 		["park", Vector2(20, 370), Vector2(-1, 0.4), 660, false], ["mound", Vector2(-328, 520), Vector2(1, -0.2), 640, false],
 		["sisters", Vector2(214, 466), Vector2(-0.1, -1), 660, false], ["yen_phu", Vector2(70, -452), Vector2(-1, -0.2), 1080, false],
 		["one_pillar", Vector2(-440, -112), Vector2(0.05, -1), 660, false], ["church", Vector2(-150, -249), Vector2(-1, -0.5), 600, false],
@@ -396,7 +414,11 @@ func _tour() -> void:
 		["river_gate", Vector2(232, 32), Vector2(1, 0), 600, false], ["river_lane", Vector2(262, 0), Vector2(0, 1), 640, false], ["river_mid", Vector2(290, 0), Vector2(0, -1), 640, false], ["river_shore", Vector2(326, 80), Vector2(0, -1), 1040, false], ["river_night", Vector2(290, 60), Vector2(0, -1), 1180, false],
 		["alley_two", Vector2(-222, 240), Vector2(0, -1), 640, false], ["alley_three", Vector2(120, 408), Vector2(0, -1), 1130, false], ["alley_rail", Vector2(-158, 195), Vector2(0, -1), 690, false],
 		["flood_street", Vector2(-455, 312), Vector2(1, 0), 640, false], ["flood_alley", Vector2(-222, 240), Vector2(0, -1), 640, false], ["behind", Vector2(-415, 0), Vector2(1, 0), 600, false],
-		["nhat_tan", Vector2(-50, -470), Vector2(0.1, -1), 640, false], ["airport", Vector2(540, -670), Vector2(1, 0.54), 640, false], ["closed", Vector2(-125, 540), Vector2(0, 1), 640, false]]
+		["tu_lien", Vector2(-50, -470), Vector2(0.1, -1), 640, false], ["nhat_tan", Vector2(-598, -566), Vector2(0.42, -0.9), 640, false], ["airport", Vector2(-330, -1007), Vector2(1, -0.15), 640, false],
+		["port_town", Vector2(-190, -1014), Vector2(-1, 0.25), 640, false], ["cargo", Vector2(-163, -1010), Vector2(0.1, 1), 640, false], ["airport_night", Vector2(-330, -1007), Vector2(1, -0.15), 1180, false], ["port_town_night", Vector2(-190, -1014), Vector2(-1, 0.25), 1180, false],
+		["co_loa", Vector2(606, -672), Vector2(0, -1), 640, false], ["co_loa_wall", Vector2(606, -718), Vector2(-1, -0.25), 640, false], ["co_loa_court", Vector2(606, -734), Vector2(0, -1), 640, false], ["co_loa_night", Vector2(606, -726), Vector2(0, -1), 1180, false],
+		["wet_bridge", Vector2(-524, -723), Vector2(0.42, -0.9), 760, true], ["wet_port", Vector2(-330, -1007), Vector2(1, -0.15), 760, true], ["wet_town", Vector2(46, -150), Vector2(0, 1), 760, true],
+		["north_rail", Vector2(-52, -768), Vector2(-1, -0.2), 640, false], ["closed", Vector2(-125, 540), Vector2(0, 1), 640, false]]
 	if opt("only", "") != "":
 		stops = stops.filter(func(s): return s[0] in opt("only", "").split(","))
 	if opt("half", "") != "": # split the tour so two runs can share it
@@ -419,7 +441,13 @@ func _tour() -> void:
 					break
 		GS.minute = s[3]
 		GS.weather.force(opt("sky", "rain" if s[4] else "sunny"), float(opt("water", "0")))
+		for id in opt("wear", "").split(",", false): # --wear=visor,poncho
+			GS.worn[Gear.ITEMS[id].slot] = id
+		game._blind = GS.blinded()
 		game._sky = ""
+		if opt("zoom", "") != "": # --zoom=1.65 pictures it from that far out
+			game.zoom = [float(opt("zoom", "")), float(opt("zoom", ""))]
+			game._zoom = game.zoom.duplicate()
 		game.player.place(s[1], s[2])
 		game._cam_dir = s[2].normalized()
 		game._cam_pos = Vector3.INF
@@ -669,6 +697,10 @@ func _touch() -> void:
 	_expect(P.map.zoom > close * 1.3, "two fingers zoom it")
 	await _finger(1, mid, false)
 	await _finger(0, mid, false)
+	close = P.map.zoom
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 3, mid)
+	_expect(P.map.zoom > close * 1.5, "so does a wheel, on a computer played by touch (%.1f to %.1f)" % [close, P.map.zoom])
+	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 4, mid)
 	var n := GS.route.size()
 	var second = GS.route[1]
 	var from: Vector2 = P._route_rects[1].get_center()
@@ -676,6 +708,10 @@ func _touch() -> void:
 	await _drag(0, from, P._route_rects[0].get_center())
 	await _finger(0, P._route_rects[0].get_center(), false)
 	_expect(GS.route.size() == n and GS.route[0] == second, "stops are dragged into order")
+	P.map.focus = Vector2(-600, -1100)
+	await _touch_at(P._route_rects[1].get_center())
+	await _frames(30)
+	_expect(P.aim == GS.route[1] and GS.route[0] == second and P.map.shows(GS.stop_pos(GS.route[1])), "a tap on a stop shows it on the map")
 	await _snap("planner")
 	_expect(game.fares.on_offer().is_empty(), "no faces with parcels on the bike")
 	GS.cargo.clear()
@@ -691,6 +727,8 @@ func _touch() -> void:
 	await _later()
 	await _touch_at(P.map.to_map(w.spot.stop) + Vector2(4, 3))
 	_expect(not game.fares.is_booked(w) and GS.route.is_empty(), "another tap drops it")
+	await _frames(3)
+	_expect(P.who == null, "and their route and details go with it")
 	await _touch_at(P.map.to_map(w.spot.stop) + Vector2(4, 3))
 	await _frames(3)
 	await _later()
@@ -902,6 +940,12 @@ func _upright() -> void:
 			game._show_only(game.market)
 			game.market.open(GS.poi(id))
 			await _within(game.market, "market_" + id)
+			for i in game.market.shelves(game.market.size.y - 130).size() if id.begins_with("sh_") else 0:
+				game.market.leaf = i
+				game.market.queue_redraw()
+				await _within(game.market, "market_%s_%d" % [id, i])
+			for i in Gear.stock(game.market.place.data) if id.begins_with("sh_") else []: # fit() cuts a line that is too long
+				_expect(game.market._wrap(Gear.ITEMS[i].desc, game.market.size.x - 8.0 - 100.0).size() == (2 if PixelUI.two_lines(i) else 1), "its description fits: %s" % Gear.ITEMS[i].desc)
 			game.market.close()
 			await _frames(3)
 		for id in Gear.ITEMS:
@@ -910,6 +954,10 @@ func _upright() -> void:
 		game.open_planner()
 		P.show_tab(2)
 		await _within(P.you, "you")
+		for id in ["fullface", "armour", "rubber", "elastic"]: # the longest lines, with every tile there to crowd them
+			P.you._wear(id)
+			await _within(P.you, "you_" + id)
+			_expect(P.you.labels.has("wear " + id), "what you put on stays in view: " + id)
 		P.show_tab(0)
 		P.close()
 		await _frames(3)
@@ -1141,7 +1189,7 @@ func _sights() -> void:
 	pl.frozen = true
 	pl.grace = 99.0
 	game.traffic.refill()
-	var through := 0
+	var through := {} # pairs, as two that are caught in each other stay so for a while
 	var looks := 0
 	for i in 1200:
 		game.trouble.clear()
@@ -1151,9 +1199,9 @@ func _sights() -> void:
 			for a in game.traffic.agents:
 				for b in game.traffic._close.get(a, []):
 					if not a.visiting and not b.visiting and absf(a.lift - b.lift) < Traffic.LEVEL and Traffic._touching(a, a.pos, a.dir, b) > 0.15:
-						through += 1
-	print("overlaps %d in %d looks" % [through, looks])
-	_expect(through <= looks / 4, "vehicles keep out of each other in a jam")
+						through[[mini(a.get_instance_id(), b.get_instance_id()), maxi(a.get_instance_id(), b.get_instance_id())]] = true
+	print("overlaps %d in %d looks" % [through.size(), looks])
+	_expect(through.size() <= 5, "vehicles keep out of each other in a jam")
 	await _snap("jam")
 	pl.frozen = false
 	pl.grace = 0.0
@@ -1220,14 +1268,15 @@ func _long_rides() -> void:
 	fares.request = null
 	var got := {}
 	for i in 400:
-		if got.size() == 3:
+		if got.size() == Fares.TRIPS.size():
 			break
 		if fares._long_ride(from):
 			var w: Fares.Waiting = fares.people[-1]
 			got[w.trip] = w
 			if w.trip != "tour":
-				_expect(w.to in (fares._port if w.trip == "airport" else fares._farms), "%s: %s, %.1f km, %s" % [w.trip, w.to.label, w.metres / 1000.0, GS.cash(w.fee)])
-	_expect(got.size() == 3 and not fares._long_ride(from), "every kind of longer ride turns up, one of each at a time (%s)" % [got.keys()])
+				var there: Array = {"airport": fares._port, "village": fares._farms}.get(w.trip, fares.places.filter(func(a): return a.trip == w.trip))
+				_expect(w.to in there or w.spot in there, "%s: %s, %.1f km, %s" % [w.trip, w.to.label, w.metres / 1000.0, GS.cash(w.fee)])
+	_expect(got.size() == Fares.TRIPS.size() and not fares._long_ride(from), "every kind of longer ride turns up, one of each at a time (%s)" % [got.keys()])
 	for t in got:
 		fares.request = got[t]
 		fares.ringing = 14.0
@@ -1444,6 +1493,12 @@ func _open() -> void:
 			await _across(p, Vector2(1, 0.5).normalized(), 150, "edge")
 			_expect(w.has_point(pl.pos) and pl.pos.x > w.end.x - 3.0 and pl.pos.y > p.y + 4.0, "the fence at the edge holds, and you slide along it: %s" % pl.pos.round())
 			break
+	for x in range(380, 700, 20): # and the one in the north, 300 m further out than it was
+		var p := Vector2(x, w.position.y + 14.0)
+		if clear.call(p, Vector2.UP, 12.0):
+			await _across(p, Vector2(0.5, -1).normalized(), 150, "north")
+			_expect(w.has_point(pl.pos) and pl.pos.y < w.position.y + 3.0, "you ride up to the northern edge: %s" % pl.pos.round())
+			break
 	for e in g.decks:
 		if not e.bridge:
 			continue
@@ -1558,7 +1613,7 @@ func _secrets() -> void:
 		x._tell = 0.0
 		await _ticks(2)
 		t = 0
-		while x.on() and t < 1500:
+		while x.on() and t < 4000: # they may wait at two red lights
 			calm.call()
 			if how == "near":
 				pl.place(x.rider.pos - x.rider.dir * 4.0, x.rider.dir)
@@ -1570,7 +1625,7 @@ func _secrets() -> void:
 			t += 1
 		_expect(not x.on() and p in GS.cargo and p.label == asked and p.fee == fee and p.due > GS.minute, "too %s: it is an ordinary ride again" % how)
 	# somebody after your passenger
-	p = await _secret("flee", Vector2(-225, 320))
+	p = await _secret("flee", Vector2(60, 322))
 	fee = p.fee
 	x._tell = 0.0
 	await _ticks(2)
@@ -1605,6 +1660,387 @@ func _secrets() -> void:
 		t += 1
 	_expect(GS.passenger().is_empty() and GS.money > purse and GS.rating == stars and game.state == game.RIDE, "stand still and they are caught: a part of the fare, and no hard feelings")
 	GS.route.clear()
+
+const THROWN := 3.0                ## metres a hit may send you, on top of what you were doing anyway
+
+## Hits of every sort, and how far each throws the bike: --bounce
+func _bounce() -> void:
+	game.bot = null
+	var pl: PlayerBike = game.player
+	var g := GS.graph
+	GS.weather.force("sunny", 0.0)
+	var tar: RoadGraph.Edge = g.streets[0]
+	for e in g.streets:
+		if e.type == CityData.AVENUE and e.inner == 0.0 and not e.high and e.length > tar.length:
+			tar = e
+	var names := {Traffic.BIKE: "bike", Traffic.CAR: "car", Traffic.TRUCK: "truck", Traffic.BUS: "bus"}
+	var worst := [0.0, ""]
+	for kind: int in names.keys().slice(1) if opt("part", "0") == "0" else []:
+		for way in ["head on", "from the side", "from behind"]:
+			for mine in [0.0, 6.0, 12.0]:
+				if way == "from behind" and mine > 6.0:
+					continue
+				for fresh in [false, true]: # just up from a fall, when nothing knocks you off
+					var a := Traffic.Agent.new()
+					a.kind = kind
+					a.edge = tar
+					a.fwd = true
+					a.lat = 2.5
+					a.want_lat = 2.5
+					a.s = tar.length * 0.4
+					a.bold = 1.0
+					a.speed = 12.0
+					a.pos = tar.at(a.s, a.lat)
+					a.dir = tar.dir
+					var dir: Vector2 = {"head on": -tar.dir, "from the side": tar.right, "from behind": tar.dir}[way]
+					var meet: Vector2 = tar.at(a.s + 9.0, 2.5)
+					pl.place(meet - dir * mine * 0.5, dir)
+					GS.condition = 1.0
+					GS.fuel = 1.0
+					GS.energy = 1.0
+					var hit := -1
+					var from := Vector2.ZERO
+					var far := 0.0
+					var top := 0.0
+					for i in 150:
+						game.traffic.agents.clear()
+						game.traffic.agents.append(a)
+						game.traffic.walkers.clear()
+						if hit < 0:
+							a.speed = 12.0
+							pl.vel = dir * mine
+							pl.grace = 1.0 if fresh else 0.0
+						var was := pl.vel
+						await _ticks(1)
+						if hit < 0 and (pl.vel - was).length() > 1.0:
+							hit = i
+							from = pl.pos
+						if hit >= 0 and pl.vel.dot(dir) < 0.0 or hit >= 0 and way != "head on":
+							top = maxf(top, pl.vel.length())
+							far = maxf(far, (pl.pos - from).dot(tar.dir) if way == "from the side" else pl.pos.distance_to(from))
+					var what := "%s at 43 km/h %s, you at %d km/h%s" % [names[kind], way, roundi(mine * 3.6), ", just up" if fresh else ""]
+					print("B %5.1f m  %5.1f km/h  %s%s" % [far, top * 3.6, what, "" if hit >= 0 else " (missed)"])
+					if way != "from behind" and far > worst[0]:
+						worst = [far, what]
+	_expect(worst[0] < THROWN, "nothing throws you far: at most %.1f m, by a %s" % worst)
+	# and into walls, posts and corners all over the city, bare and with a wardrobe
+	var dice := RandomNumberGenerator.new()
+	dice.seed = int(opt("part", "0"))
+	worst = [0.0, ""]
+	var leap := [0.0, ""]
+	for run in 110 if opt("part", "0") != "0" else 0:
+		var e: RoadGraph.Edge = g.streets[dice.randi() % g.streets.size()]
+		if e.closed or e.length < 16.0:
+			continue
+		var wide := run % 2 == 1
+		GS.cargo = [{"id": 900, "edge": 0, "s": 1.0, "stop": Vector2(9999, 9999), "kind": "bulky", "slots": 9, "kg": 48.0, "frag": 0.0, "cond": 1.0, "name": "Wardrobe"}] if wide else []
+		pl.refresh_look()
+		var dir := Vector2.RIGHT.rotated(dice.randf() * TAU)
+		var spot := e.at(dice.randf_range(6.0, e.length - 6.0), e.half * 0.5)
+		if game.city.solid.push_out(spot, 1.0)[1] != Vector2.ZERO: # not from inside something
+			continue
+		pl.place(spot, dir)
+		GS.condition = 1.0
+		GS.fuel = 1.0
+		GS.energy = 1.0
+		pl.vel = dir * dice.randf_range(4.0, 14.0)
+		Input.action_press("throttle", 0.6)
+		var hit := false
+		if run % 3 > 0:
+			Input.action_press(["left", "right"][run % 3 - 1], 0.7)
+		var from := Vector2.ZERO
+		var went := Vector2.ZERO
+		for i in 90:
+			game.traffic.agents.clear()
+			game.traffic.walkers.clear()
+			pl.grace = 0.0 if run % 4 < 2 else 1.0
+			var was := pl.vel
+			var at := pl.pos
+			await _ticks(1)
+			var jump: float = pl.pos.distance_to(at) - maxf(was.length(), pl.vel.length()) / 60.0
+			if jump > 0.4:
+				print("J %.2f m tick %d at %s to %s going %s now %s deck %d wide %s down %.1f" % [jump, i, at, pl.pos, was, pl.vel, pl.deck, wide, pl.down])
+			if jump > leap[0]:
+				leap = [jump, "at %s going %s%s" % [at, was, ", wide" if wide else ""]]
+			if (pl.vel - was).length() > 2.0 and was.length() > 2.0:
+				hit = true
+				from = pl.pos
+				went = was.normalized()
+			if hit and -(pl.pos - from).dot(went) > worst[0] and pl.vel.dot(pl.forward()) < 0.0:
+				worst = [-(pl.pos - from).dot(went), "at %s going %s, vel now %s%s" % [at, went, pl.vel, ", wide" if wide else ""]]
+		Input.action_release("left")
+		Input.action_release("right")
+		Input.action_release("throttle")
+	GS.cargo = []
+	pl.refresh_look()
+	_expect(worst[0] < THROWN, "walls do not either: back %.1f m, %s" % worst)
+	_expect(leap[0] < 0.8, "and nothing moves the bike in one go: %.2f m, %s" % leap)
+	get_tree().quit()
+
+## The sky before, in and after rain, by day and at night; and the ends of every bridge over the river.
+func _skies() -> void:
+	game.bot = null
+	var pl: PlayerBike = game.player
+	var g := GS.graph
+	var w: Weather = GS.weather
+	var decks := g.decks.filter(func(e): return e.bridge)
+	for e in decks:
+		for far in [false, true]:
+			var s: float = e.length - 4.0 if far else 4.0
+			w.force("sunny", 0.0)
+			GS.minute = 600.0
+			game.traffic.agents.clear()
+			pl.place(e.at(s, e.half * 0.5 * (-1.0 if far else 1.0)), -e.dir if far else e.dir)
+			pl.deck = e.id
+			await _ticks(30)
+			await _snap("%s_%d" % [e.name.validate_filename().replace(" ", ""), int(far)])
+	var up: RoadGraph.Edge = decks[0]
+	w.force("sunny", 0.0)
+	w.plan = [[0.0, "sunny"], [780.0, "cloudy"], [840.0, "storm"], [930.0, "cloudy"], [1200.0, "rain"]]
+	w._fill(0.0)
+	_expect(w.gloom(700.0) == 0.0 and w.gloom(810.0) > 0.2 and w.gloom(839.0) > 0.9 and w.rain(839.0) == 0.0, "it is dark before the first drop")
+	_expect(w.gloom(929.0) == 1.0 and w.gloom(945.0) < 1.0 and w.gloom(1000.0) == 0.0, "and clears slowly afterwards")
+	var last := -1.0
+	for m in [700.0, 795.0, 815.0, 838.0, 870.0, 950.0, 1190.0]:
+		for view in 2:
+			GS.minute = m
+			game.iso = view == 1
+			game._apply_view()
+			game._cam_pos = Vector3.INF
+			game._iso_focus = Vector2.INF
+			game.traffic.agents.clear()
+			pl.place(up.at(up.length * 0.5, 2.5), up.dir)
+			pl.deck = up.id
+			await _ticks(40)
+			if view == 0 or m in [700.0, 838.0]:
+				await _snap("sky_%d_%d" % [m, view])
+		if m <= 838.0:
+			var now: float = game.sun.light_energy
+			_expect(last < 0.0 or now < last, "the light goes: %.2f" % now)
+			last = now
+	get_tree().quit()
+
+## Someone stuck at the roadside, from finding them to seeing them off; and too much of the horn.
+func _errands() -> void:
+	game.bot = null
+	var pl: PlayerBike = game.player
+	var g := GS.graph
+	var x: Errand = game.errand
+	var mini: Control = game.hud._mini
+	GS.weather.force("sunny", 0.0)
+	await _ticks(60)
+	if opt("height", "") != "":
+		Touch.mode = 1
+		get_window().size = Vector2i(412, int(opt("height", "")))
+		await _frames(20)
+	var clear_road := func():
+		game.traffic.agents.clear()
+		game.traffic.walkers.clear()
+		game.trouble.clear()
+	var ride_to := func(at: Dictionary, back: float) -> void:
+		var e := g.edges[at.edge]
+		pl.place(at.stop - e.dir * signf((at.stop - e.at(at.s)).dot(e.right)) * back, e.dir * signf((at.stop - e.at(at.s)).dot(e.right)))
+	var get_stuck := func(sort: String) -> bool:
+		x.clear()
+		for i in 60:
+			if x.appear(sort):
+				return true
+		return false
+	GS.cargo.clear()
+	GS.route.clear()
+	for sort in ["fuel", "tool"]:
+		GS.money = 0 # it can be done with nothing
+		_expect(get_stuck.call(sort), "somebody gets stuck: %s" % sort)
+		var w: Errand.Stuck = x.job
+		var e := g.edges[w.spot.edge]
+		_expect(e.type != CityData.ALLEY and absf(g.locate(w.bike).lat) > e.half - 0.3 and w.metres > 400.0 and w.metres < 1600.0, "at the kerb, %d m there and back" % w.metres)
+		ride_to.call(w.spot, 11.0)
+		clear_road.call()
+		await _ticks(20)
+		_expect(game.trouble.shouts.any(func(q): return q[0] == w and q[1] in Errand.LINES[sort]), "they say what is wrong")
+		await _snap("stuck_" + sort)
+		ride_to.call(w.spot, 0.0)
+		clear_road.call()
+		await _ticks(4)
+		_expect(game.hud.prompt.begins_with("[F] Fetch"), game.hud.prompt)
+		await _snap("ask_" + sort)
+		await _tap(KEY_TAB)
+		game.planner.map.fit([w.spot.stop, w.shop.stop])
+		await _frames(3)
+		await _mouse(game.planner.map.to_map(w.spot.stop))
+		await _frames(3)
+		_expect(game.planner.stuck and game.planner.needy and not x.booked, "pointing at them on the map shows the job")
+		await _snap("map_" + sort)
+		await _mouse(game.planner.map.to_map(w.spot.stop), true, true)
+		await _frames(3)
+		_expect(x.booked and GS.route.size() == 2 and GS.route[0] == {"poi": w.shop.id} and GS.route[1] == Errand.STOP, "a click takes it: the shop, then back")
+		var limit := w.until
+		await _snap("map_taken_" + sort)
+		_expect(game.planner.labels.has("Cancel job"), "with an x to call it off")
+		await _later()
+		await _mouse(game.planner.labels["Cancel job"].get_center(), true, true)
+		await _frames(3)
+		_expect(not x.booked and GS.route.is_empty() and GS.pickups.is_empty() and x.job == w, "the x drops it, and they still wait")
+		await _mouse(game.planner.map.to_map(w.spot.stop), true, true)
+		await _frames(3)
+		_expect(x.booked and w.until == limit, "taken again, with no time won")
+		await _later()
+		await _mouse(game.planner.map.to_map(w.spot.stop), true, true)
+		await _frames(3)
+		_expect(not x.booked and GS.route.is_empty() and not game.planner.needy, "another click drops it")
+		await _tap(KEY_TAB)
+		await _ticks(4)
+		game.hud.folded = false
+		await _ticks(40)
+		clear_road.call()
+		if opt("height", "") == "":
+			ride_to.call(w.spot, 40.0)
+			await _ticks(3)
+			await _mouse(mini.position + mini.spot(w.spot.stop), true, true)
+			await _ticks(3)
+			_expect(x.booked and GS.route.size() == 2, "a click on the phone takes it too")
+			await _later()
+			await _mouse(mini.position + mini.spot(w.spot.stop), true, true)
+			await _ticks(3)
+			_expect(not x.booked and GS.route.is_empty(), "and another drops it")
+		ride_to.call(w.spot, 0.0)
+		clear_road.call()
+		await _ticks(4)
+		await _tap(KEY_F)
+		await _ticks(4)
+		_expect(x.booked and GS.route.size() == 2, "F beside them takes it")
+		_expect(game.fares.on_offer().is_empty() and not game.fares.people[0].node.visible if not game.fares.people.is_empty() else true, "nobody asks for a ride meanwhile")
+		_expect(GS.can_load({"slots": 1, "kind": "doc"}), "parcels may come along")
+		await _ticks(30)
+		await _snap("phone_" + sort)
+		var other: Dictionary = x.shops(sort).filter(func(q): return q.id != w.shop.id)[0] if sort == "tool" else w.shop
+		ride_to.call(other, 0.0)
+		clear_road.call()
+		await _ticks(4)
+		_expect(game.hud.prompt.begins_with("[F] Get"), game.hud.prompt)
+		await _snap("get_" + sort)
+		await _tap(KEY_F)
+		await _ticks(100)
+		_expect(w.have and GS.route == [Errand.STOP] and game.state == game.RIDE, "got it, at %s" % ("any garage" if sort == "tool" else "the pump"))
+		_expect(not game.hud.prompt.begins_with("[F] Get"), "and the place is itself again: " + game.hud.prompt)
+		GS.money = 0
+		w.quick = GS.minute + (30.0 if sort == "fuel" else -1.0)
+		w.until = GS.minute + 60.0
+		ride_to.call(w.spot, 0.0)
+		clear_road.call()
+		await _ticks(6)
+		_expect(game.hud.prompt.begins_with("[F] Give"), game.hud.prompt)
+		await _snap("give_" + sort)
+		await _tap(KEY_F)
+		await _ticks(60)
+		await _snap("doing_" + sort)
+		await _ticks(110)
+		_expect(x.job == null and not x.booked and GS.route.is_empty() and GS.pickups.is_empty(), "done")
+		_expect(GS.money == w.fee + (roundi(w.fee * Errand.TIP) if sort == "fuel" else 0), "paid %d%s" % [GS.money, " with a tip for being quick" if sort == "fuel" else ""])
+		_expect(x.leaving != null and game.trouble.shouts.any(func(q): return q[0] == x.leaving), "they thank you and ride off")
+		await _snap("off_" + sort)
+		var was: Vector2 = x.leaving.pos if x.leaving != null else Vector2.ZERO
+		await _ticks(120)
+		_expect(x.leaving == null or x.leaving.pos.distance_to(was) > 5.0, "really off")
+	# too late: nothing, and a little of your good name
+	get_stuck.call("fuel")
+	x.take()
+	GS.money = 0
+	GS.rating = 4.5
+	x.job.until = GS.minute - 1.0
+	await _ticks(3)
+	_expect(x.job == null and GS.route.is_empty() and GS.money == 0 and is_equal_approx(GS.rating, 4.45), "too late: no pay, and %.2f stars" % GS.rating)
+	# not with a passenger, nor with one waiting
+	get_stuck.call("tool")
+	await _ticks(60)
+	if not game.fares.people.is_empty():
+		game.fares.book(game.fares.people[0])
+		_expect(not x.on_offer(), "not with a passenger waiting for you")
+		x.ask()
+		_expect(not x.booked, "so it cannot be taken either")
+		game.fares._unbook()
+	_expect(x.on_offer(), "and then again")
+	# a parcel already going to the same shop keeps its stop
+	GS.route = [{"poi": x.job.shop.id}]
+	x._added = ""
+	x.job.asked = false
+	x.take()
+	if x._added == "":
+		x.drop()
+		_expect(GS.route == [{"poi": x.job.shop.id}], "a stop of your own stays when you drop them")
+	GS.route.clear()
+	x.clear()
+	# a passenger who has had enough: an alert that cannot be missed, gone after a while
+	x.clear()
+	game.hud.folded = true
+	for way in ["off", "waiting"]:
+		GS.cargo.clear()
+		GS.route.clear()
+		game.fares.clear()
+		game.hud.toasts.clear()
+		var home: Dictionary = GS.city.addresses[0]
+		var far_off: Dictionary = GS.city.addresses[GS.city.addresses.size() / 2]
+		pl.place(g.edges[home.edge].at(home.s, 1.5), g.edges[home.edge].dir)
+		clear_road.call()
+		var who: Fares.Waiting = game.fares.add(home, far_off, "careful")
+		if way == "off":
+			game.fares.board(who)
+			await _ticks(5)
+			GS.passenger().cond = 0.01
+		else:
+			game.fares.book(who)
+			who.until = GS.minute - 1.0
+		await _ticks(30)
+		_expect(GS.passenger().is_empty() and GS.route.is_empty() and game.hud.lost.size() == 3, "they leave, with an alert: %s" % [game.hud.lost])
+		await _snap("lost_" + way)
+		await _ticks(60 * 3)
+		_expect(not game.hud.lost.is_empty(), "it stays long enough to read")
+		await _ticks(60 * 4)
+		_expect(game.hud.lost.is_empty(), "and then goes")
+	# the horn: two hoots pass, a string of them does not
+	var av := g.edges[g.locate(Vector2(-225, 320)).edge]
+	pl.place(av.at(av.length * 0.4, 3.0), av.dir)
+	game.trouble.clear()
+	await _ticks(240)
+	var lines: Array = Trouble.HORN + Trouble.HORN_JAM + Trouble.HORN_NIGHT
+	var heard := func() -> int: return game.trouble.shouts.filter(func(q): return q[1] in lines).size()
+	var near: Traffic.Walker = null
+	if game.traffic.walkers.is_empty():
+		game.traffic._spawn_walker(0.0)
+	near = game.traffic.walkers[0]
+	var there := near.pos
+	pl.place(there + Vector2(3.0, 0.0), av.dir)
+	game.trouble.clear()
+	pl.honk()
+	pl.honk()
+	_expect(heard.call() == 0, "nobody minds a hoot or two")
+	for i in 4:
+		pl.honk()
+		await _ticks(12)
+	_expect(heard.call() == 1, "hoot on and somebody close by has had enough")
+	await _ticks(10)
+	await _snap("horn")
+	var most := 0
+	var said := 1
+	for i in 60: # with somebody always at hand
+		if game.traffic.walkers.is_empty():
+			game.traffic._spawn_walker(0.0)
+		else:
+			pl.pos = game.traffic.walkers[0].pos + Vector2(3.0, 0.0)
+		var quiet: float = game.trouble._hushed
+		pl.honk()
+		if game.trouble._hushed > quiet: # each complaint starts a pause
+			said += 1
+		most = maxi(most, heard.call())
+		await _ticks(10)
+	_expect(most >= 1 and most <= 3 and said >= 2, "one after another, not all at once (%d, at most %d together)" % [said, most])
+	game.trouble.clear()
+	game.traffic.agents.clear()
+	game.traffic.walkers.clear()
+	for i in 8:
+		pl.honk()
+	_expect(heard.call() == 0, "an empty street does not care")
+	get_tree().quit()
 
 func _people() -> void:
 	game.bot = null
@@ -1899,13 +2335,87 @@ func _people() -> void:
 	await _long_rides()
 	await _racers()
 	await _secrets()
+	# now and then one of the riders' club catches up and hands you something, without stopping you
+	GS.gear.merge({"vest": true, "club": true, "sos": true, "rider": true})
+	var before_gifts: Dictionary = GS.worn.duplicate()
+	GS.worn = {"hat": "club", "watch": "sos", "phone": "rider", "clothes": "vest"}
+	for want in ["fuel", "bike", "full"]:
+		GS.fuel = 0.5 if want == "fuel" else 1.0
+		GS.condition = 0.5 if want == "bike" else 1.0
+		GS.perks = {"full": 0.0 if want == "full" else GS.minute + 900.0, "awake": GS.minute + 900.0}
+		_expect(mates.wants() == [want], "only what you lack: %s" % [mates.wants()])
+		pl.place(av.at(av.length * 0.1, 4.0), av.dir)
+		mates._gift = 0.0
+		var t := 0
+		while t < 60 * 45 and (mates.wants() == [want] and (GS.fuel <= 0.5 and GS.condition <= 0.5 or want == "full" or want == "bike" and GS.condition <= 0.5 or want == "fuel" and GS.fuel <= 0.5)):
+			clear_road.call()
+			var s := (pl.pos - av.pa).dot(av.dir)
+			pl.vel = av.dir * (6.0 if s < av.length * 0.8 else 0.0)
+			await _ticks(1)
+			t += 1
+		_expect(mates.giver != null and (mates.giver.pos - pl.pos).dot(pl.forward()) > 0.0, "they are in view as they hand it over")
+		await _ticks(12)
+		await _snap("gift_" + want)
+		_expect(GS.fuel > 0.55 if want == "fuel" else (GS.condition > 0.55 if want == "bike" else GS.has_perk("full")), "a gift of %s after %d s" % [want, t / 60])
+		mates.clear()
+	GS.worn = before_gifts
+	GS.perks = {"full": 0.0, "awake": 0.0}
+	GS.fuel = 1.0
+	GS.condition = 1.0
+	# deep water gets into the engine, and then the bike suffers; waders keep half of it out
+	var sky: Array = GS.weather.plan.duplicate(true)
+	var hurt := []
+	for top in ["", "waders"]:
+		GS.worn.clothes = top
+		GS.condition = 1.0
+		GS.weather.force("storm", 1.0)
+		var low: Array = CityData.BASINS.filter(func(b): return b[0] == 150.0)[0]
+		pl.soaked = 0.0
+		pl.place(Vector2(low[0], low[1]), Vector2.RIGHT)
+		for i in 60 * 14:
+			clear_road.call()
+			pl.pos = Vector2(low[0], low[1])
+			pl.vel = Vector2.RIGHT * 6.0
+			pl.grace = 1.0
+			await _ticks(1)
+			if i == 60 * 3:
+				_expect(pl.soaked > 0.1 and pl.soaked < 1.0 and GS.condition == 1.0, "a little water does no harm (%.2f)" % pl.soaked)
+			if i == 60 * 12 and top == "":
+				await _snap("flooded")
+		hurt.append(1.0 - GS.condition)
+	_expect(hurt[0] > 0.05 and hurt[1] < hurt[0] * 0.55, "too much of it wrecks the bike: %s" % [hurt])
+	GS.weather.force("sunny", 0.0)
+	pl.soaked = 0.5
+	await _ticks(60 * 8)
+	_expect(pl.soaked == 0.0, "and it dries out")
+	# a typhoon shoves far harder than a storm
+	var shoved := []
+	for sort in ["storm", "typhoon"]:
+		GS.weather.force(sort, 0.0)
+		GS.weather.from = Vector2(-av.dir.y, av.dir.x)
+		pl.place(av.at(av.length * 0.2, 0.0), av.dir)
+		pl._age = 0.0
+		var most := 0.0
+		for i in 150:
+			clear_road.call()
+			pl.vel = av.dir * 8.0 + av.right * pl.vel.dot(av.right)
+			pl.grace = 1.0
+			await _ticks(1)
+			most = maxf(most, absf(pl.vel.dot(av.right)))
+		if sort == "typhoon":
+			await _snap("typhoon")
+		shoved.append(most)
+	_expect(shoved[1] > shoved[0] * 1.8 and shoved[1] > 1.5, "a typhoon shoves you hard: %s m/s" % [shoved])
+	GS.weather.force("sunny", 0.0)
+	GS.weather.plan = sky
+	GS.condition = 1.0
 	# riders come when you are stuck, if you wear something of their club
 	GS.worn.clothes = ""
 	GS.fuel = 0.0
 	await _ticks(30)
 	_expect(mates.need() == "fuel" and mates.status().is_empty() and mates._since == 0.0, "nobody comes without the club's gear")
 	GS.gear["vest"] = true
-	GS.wear("vest")
+	GS.worn.clothes = "vest"
 	for what in ["fuel", "bike"]:
 		clear_road.call()
 		pl.place(av.at(av.length * 0.5, 6.0), av.dir)
@@ -2002,16 +2512,16 @@ func _people() -> void:
 			_expect(game.traffic._flags.visible_instance_count > 5, "%d fans wave flags" % game.traffic._flags.visible_instance_count)
 		else:
 			_expect(game.festive.pieces.size() >= 1, "the streets are dressed: %s" % [game.festive.pieces])
-	# worn out, then a start in the evening
+	# worn out, then a late start
 	GS.cargo.clear()
 	GS.energy = -0.01
 	await _frames(6)
 	await _snap("summary_night")
-	_expect(game.state == game.SUMMARY and game.menus.labels.has("Sleep in, start 18:00") and GS.day_log.passed_out, "out of stamina: you pass out, and the day is over")
+	_expect(game.state == game.SUMMARY and game.menus.labels.has("Sleep in, start 12:00") and GS.day_log.passed_out, "out of stamina: you pass out, and the day is over")
 	_expect(not game.menus.labels.has("Homes"), "places are only let at their door")
-	await _mouse(game.menus.labels["Sleep in, start 18:00"].get_center(), true, true)
+	await _mouse(game.menus.labels["Sleep in, start 12:00"].get_center(), true, true)
 	await _ticks(30)
-	_expect(game.state == game.RIDE and absf(GS.energy - GS.GROGGY) < 0.01 and GS.minute > 1079.0, "it starts at 18:00, still groggy (%.2f)" % GS.energy)
+	_expect(game.state == game.RIDE and absf(GS.energy - GS.GROGGY) < 0.01 and absf(GS.minute - 720.0) < 5.0, "it starts at noon, still groggy (%.2f)" % GS.energy)
 	_expect(pl.pos.distance_to(GS.poi(CityData.FIRST_HOME).stop) < 5.0, "and at a door of your own")
 	game._cam_pos = Vector3.INF
 	await _ticks(20)
@@ -2087,17 +2597,36 @@ func _people() -> void:
 	await _tap(KEY_F)
 	await _frames(3)
 	await _mouse(game.market.labels["non_la"].get_center(), true, true)
+	await _frames(3)
+	await _snap("gear_shop")
+	await _mouse(game.market.labels["Clothes"].get_center(), true, true)
+	await _frames(3)
+	_expect(game.market.leaf == 1 and game.market.labels.has("flag") and not game.market.labels.has("cap"), "a click turns to the clothes")
+	await _tap(KEY_F)
+	game._show_only(game.market)
+	game.market.open(GS.poi("sh_phone"))
+	await _frames(3)
 	await _mouse(game.market.labels["smart"].get_center(), true, true)
 	await _frames(3)
-	_expect(GS.money == 10 and GS.worn.hat == "non_la" and GS.live_traffic() and not GS.knows_police(), "a hat and a phone")
-	await _snap("gear_shop")
-	await _tap(KEY_F)
+	_expect(GS.money == 10 and GS.worn.hat == "non_la" and GS.live_traffic() and GS.spot_range() == 32.0, "a hat and a phone")
+	await _snap("tech_shop")
+	game.market.close()
+	await _frames(3)
 	for id in ["club_lb"] + Gear.SHOPS.map(func(s): return s.id):
 		game._show_only(game.market)
 		game.market.open(GS.poi(id))
 		await _within(game.market, "stock_" + id)
-		_expect(Gear.ITEMS.keys().all(func(i): return game.market.labels.has(i) == (i in game.market.place.data.get("sells", []))), "only its own stock: " + id)
-		await _snap("stock_" + id)
+		if id != "club_lb":
+			var seen := {}
+			for i in game.market.shelves(game.market.size.y - 100).size():
+				game.market.leaf = i
+				game.market.queue_redraw()
+				await _within(game.market, "stock_%s_%d" % [id, i])
+				for q in Gear.ITEMS:
+					if game.market.labels.has(q):
+						seen[q] = true
+			var fashion: bool = game.market.place.kind == "gear"
+			_expect(Gear.ITEMS.keys().all(func(i): return seen.has(i) == ((Gear.ITEMS[i].slot in ["hat", "clothes"]) == fashion)), "%s has every %s" % [id, "hat and piece of clothing" if fashion else "watch and phone"])
 		game.market.close()
 		await _frames(3)
 	for id in Gear.ITEMS: # try everything on
@@ -2106,8 +2635,8 @@ func _people() -> void:
 	pl.place(av.at(av.length * 0.4, 3.0), av.dir)
 	game._cam_pos = Vector3.INF
 	var hour := GS.minute
-	var hats := ["cap", "mu_coi", "beanie", "non_la", "helmet", "fullface", "visor", "cat", "", "non_la", "cap", "club"]
-	var tops := ["tee", "flag", "football", "denim", "poncho", "sun", "belt", "courier", "armour", "suit", "aodai", "vest"]
+	var hats := ["cap", "mu_coi", "beanie", "non_la", "helmet", "fullface", "visor", "cat", "", "non_la", "cap", "club", "chef", "bowl", "snorkel"]
+	var tops := ["denim", "flag", "denim", "denim", "poncho", "sun", "belt", "", "armour", "suit", "aodai", "vest", "apron", "trada", "waders"]
 	for i in tops.size():
 		GS.worn.hat = hats[i]
 		GS.worn.clothes = ""
@@ -2141,6 +2670,9 @@ func _people() -> void:
 	await _frames(4)
 	_expect(GS.worn.clothes == "aodai", "and they go on too")
 	await _snap("you_more")
+	game.planner.you._wear("elastic")
+	await _frames(4)
+	await _snap("you_watch")
 	GS.worn.clothes = ""
 	await _mouse(game.planner.you.labels["Route"].get_center(), true, true)
 	await _frames(3)
@@ -2177,7 +2709,7 @@ func _people() -> void:
 	await _mouse(game.homes.labels["Sleep"].get_center(), true, true)
 	await _frames(4)
 	_expect(game.state == game.SUMMARY and not GS.day_log.passed_out and not GS.groggy and GS.day_log.rent == 0, "asleep in your own bed, no rent")
-	game._menu("evening")
+	game._menu("noon")
 	await _ticks(20)
 	_expect(GS.bed == "vuon" and pl.pos.distance_to(there.stop) < 5.0 and GS.energy > 0.99, "and that is where the next day starts, rested")
 	# one night in a rented place
@@ -2193,7 +2725,7 @@ func _people() -> void:
 	await _frames(4)
 	_expect(game.state == game.SUMMARY and GS.day_log.rent == CityData.home("phoco").rent and GS.money == 200 - GS.day_log.rent and not GS.mine("phoco"), "renting a place for the night ends the day")
 	await _snap("summary_rent")
-	game._menu("evening")
+	game._menu("noon")
 	await _ticks(20)
 	_expect(pl.pos.distance_to(let.stop) < 5.0, "and you wake up there")
 	pl.place(av.at(av.length * 0.5, 4.0), av.dir)
@@ -2432,7 +2964,22 @@ func _ui() -> void:
 	await _mouse(P._route_rects[1].get_center(), true)
 	await _mouse(P._route_rects[0].get_center(), false, true)
 	_expect(GS.route[0] == second, "dragging reorders stops")
+	_expect(P.aim == null, "and points nothing out")
+	for i in [1, 0]:
+		P.map.focus = Vector2(-600, -1100)
+		await _mouse(P._route_rects[i].get_center(), true)
+		await _mouse(P._route_rects[i].get_center(), false, true)
+		await _frames(30)
+		var there := GS.stop_pos(GS.route[i])
+		_expect(P.aim == GS.route[i] and GS.route[0] == second and P.map.shows(there), "a click on stop %d shows it on the map" % (i + 1))
+		var mid := P._map_rect().get_center()
+		var half: Vector2 = P._map_rect().size * 0.5 / P.map.scale
+		var want := there.clamp(CityData.WORLD.position + half, CityData.WORLD.end - half) # near the edge the map stops there
+		_expect(P.map.to_map(want).distance_to(mid) < 4.0, "in the middle of it: %s is at %s, not %s" % [there, P.map.to_map(there), mid])
+		await _snap("planner_stop")
 	var f := GS.poi("f2")
+	P.map.fit([f.stop + Vector2(40, 40), f.stop - Vector2(40, 40)])
+	await _frames(2)
 	await _mouse(P.map.to_map(f.stop), true, true)
 	_expect(GS.route.has({"poi": "f2"}), "clicking F on the map adds a stop")
 	await _mouse(Vector2(80, 80))
@@ -2553,6 +3100,17 @@ func _ui() -> void:
 	await _frames(60)
 	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 12)
 	_expect(is_equal_approx(game.zoom[1], game.ZOOM_MAX[1]) and game.cam.size > 50.0, "wheel zooms the isometric view out, up to a limit")
+	var wide: Vector3 = game.rain.emission_box_extents * 2.0
+	_expect(wide.y >= game.cam.size and wide.x >= game.cam.size * game.world.size.x / game.world.size.y, "rain falls over all of the widest view")
+	var sky_was: Array = GS.weather.plan
+	GS.weather.force("storm")
+	await _frames(120)
+	_expect(game._mist.visible and game._blind > 0.9 * GS.blinded() and GS.blinded() > 0.0, "a storm closes the view in (%.2f)" % game._blind)
+	await _snap("iso_storm")
+	GS.weather.plan = sky_was
+	GS.weather._fill(0.0)
+	await _frames(120)
+	_expect(game._mist.visible == (GS.blinded() > 0.01), "and it clears again")
 	await _snap("iso_out")
 	await _wheel(MOUSE_BUTTON_WHEEL_UP, 20)
 	_expect(is_equal_approx(game.zoom[1], game.ZOOM_MIN[1]) and game.cam.size < 18.0, "and in again")
@@ -2708,25 +3266,28 @@ func _ui() -> void:
 	for e in GS.graph.streets:
 		if e.type == CityData.AVENUE and e.inner == 0.0 and not e.high and (tar == null or e.length > tar.length):
 			tar = e
-	for load_case in [[0, 1.0, false], [3, 0.25, false], [3, 1.0, true]]:
+	for load_case in [[0, 1.0, false, 11.0], [1, 1.0, false, 5.0], [1, 1.0, true, 11.0], [3, 0.25, false, 11.0], [3, 1.0, true, 11.0]]: # sacks, steering, falls, m/s
 		GS.cargo = []
 		for i in load_case[0]:
 			GS.cargo.append({"id": 900 + i, "edge": 0, "s": 1.0, "stop": Vector2(9999, 9999), "kind": "bulky", "slots": 6, "kg": 34.0, "frag": 0.0, "cond": 1.0})
 		pl.refresh_look()
 		pl.place(tar.at(tar.length * 0.5, 0.0), tar.dir)
 		pl.grace = 0.0
-		pl.vel = pl.forward() * 11.0
+		pl.vel = pl.forward() * load_case[3]
 		var fell := false
+		var from: float = pl.heading
 		for i in 70:
 			game.traffic.agents.clear()
 			var h0: Vector2 = tar.at(tar.length * 0.5, 0.0)
 			pl.pos = h0 # turning on the spot, so that only the bend can bring it down
-			pl.vel = pl.forward() * 11.0 if pl.down <= 0.0 else Vector2.ZERO
+			pl.vel = pl.forward() * load_case[3] if pl.down <= 0.0 else Vector2.ZERO
 			Input.action_press("right", load_case[1])
 			await _ticks(1)
 			fell = fell or pl.down > 0.0
+			if absf(angle_difference(from, pl.heading)) > PI * 0.5: # round the corner
+				break
 		Input.action_release("right")
-		_expect(fell == load_case[2], "%d kg at 40 km/h, steering %d%%: %s" % [load_case[0] * 34, load_case[1] * 100, "over it goes" if load_case[2] else "stays up"])
+		_expect(fell == load_case[2], "%d kg round a corner at %d km/h, steering %d%%: %s" % [load_case[0] * 34, roundi(load_case[3] * 3.6), load_case[1] * 100, "over it goes" if load_case[2] else "stays up"])
 		if load_case[0] == 3 and load_case[2]:
 			_expect(pl.wide > 0.85, "a big load is wide: %.2f m" % (pl.wide * 2.0))
 			await _snap("heavy")
@@ -2771,16 +3332,17 @@ func _ui() -> void:
 	await _snap("police_stop")
 	await _ticks(160)
 	_expect(GS.money == cash - Trouble.FINES.red and not pl.frozen and law.hunted() == null, "and fine you (%d)" % (cash - GS.money))
-	# far from any officer nothing happens; a riders' phone shows them sooner
+	# far from any officer nothing happens; a pro phone shows them sooner
+	GS.worn.phone = ""
 	law._calm = 0.0
 	var post: Trouble.Hunter = law.cops[1]
 	pl.place(post.pos + Vector2(100, 0), Vector2.UP)
 	await _ticks(2)
 	law.cops = law.cops.filter(func(h): return h == post or h.pos.distance_to(pl.pos) > 200.0)
 	law.offence("red")
-	_expect(law.hunted() == null and law.spotted().is_empty(), "an officer 100 m away sees nothing, and you do not see them")
-	GS.worn.phone = "rider"
-	_expect(law.spotted().size() == 1, "with a riders' phone you do")
+	_expect(law.hunted() == null and law.spotted().is_empty(), "an officer 100 m away sees nothing, and you do not see them: %s, %d in sight" % [law.hunted() != null, law.spotted().size()])
+	GS.worn.phone = "pro"
+	_expect(law.spotted().size() == 1, "with a pro phone you do: %d, %.0f m" % [law.spotted().size(), post.pos.distance_to(pl.pos)])
 	GS.worn.phone = ""
 	# outrun them
 	law._begin(post, "red")
@@ -2791,7 +3353,7 @@ func _ui() -> void:
 	for h in law.cops:
 		h.pos = Vector2(5000, 5000)
 	law._calm = 0.0
-	var av := GS.graph.edges[GS.graph.locate(Vector2(-225, 320)).edge]
+	var av := GS.graph.edges[GS.graph.locate(Vector2(-20, 322)).edge]
 	for bad in ["wrong", "pavement"]:
 		pl.place(av.at(av.length * 0.3, -4.0 if bad == "wrong" else av.half + 1.6), av.dir)
 		var seen := ""
@@ -2840,7 +3402,7 @@ func _ui() -> void:
 	GS.fuel = 0.0
 	game._cam_pos = Vector3.INF
 	await _ticks(3)
-	_expect(not pl.pushing and pl._rider.visible, "the bike rolls on when the tank runs dry")
+	_expect(not pl.pushing and pl._rider.visible, "the bike rolls on when the tank runs dry (%.1f m/s, down %.1f, pushing %s, energy %.2f)" % [pl.vel.length(), pl.down, pl.pushing, GS.energy])
 	Input.action_press("throttle")
 	for i in 200:
 		game.traffic.agents.clear()
@@ -2986,12 +3548,15 @@ func _ui() -> void:
 		pl.grace = 0.0
 		GS.condition = 1.0
 		game.traffic.player_pos = pl.pos
-		game.traffic.refill()
-		await _ticks(3)
 		var foe: Object = null
-		for a in (game.traffic.agents if sort == "rider" else game.traffic.walkers):
-			if (sort == "pedestrian" or a.kind == Traffic.BIKE) and a.pos.distance_to(pl.pos) < 45.0 and (foe == null or a.pos.distance_to(pl.pos) < foe.pos.distance_to(pl.pos)):
-				foe = a
+		for again in 8: # until somebody is near
+			if foe != null:
+				break
+			game.traffic.refill()
+			await _ticks(3)
+			for a in (game.traffic.agents if sort == "rider" else game.traffic.walkers):
+				if (sort == "pedestrian" or a.kind == Traffic.BIKE) and a.pos.distance_to(pl.pos) < 45.0 and (foe == null or a.pos.distance_to(pl.pos) < foe.pos.distance_to(pl.pos)):
+					foe = a
 		law.enrage(foe)
 		var stood: Vector2 = foe.pos
 		await _ticks(100)
@@ -3061,7 +3626,7 @@ func _ui() -> void:
 	var metres := []
 	for tide in [0.0, 1.0]:
 		GS.condition = 1.0
-		GS.weather.force("storm", tide)
+		GS.weather.force("storm" if tide > 0.0 else "sunny", tide)
 		pl.place(Vector2(-455, 312), Vector2.RIGHT)
 		pl.grace = 20.0
 		game.traffic.agents.clear()
@@ -3073,7 +3638,9 @@ func _ui() -> void:
 		_key(KEY_W, false)
 		metres.append(pl.pos.distance_to(from))
 		if tide > 0.0:
-			_expect(GS.condition < 0.99, "fast riding in deep water hurts the bike (%.3f)" % GS.condition)
+			pl.soaked = 0.99
+			await _ticks(60)
+			_expect(GS.condition < 0.995, "deep water hurts the bike once the engine is full (%.3f)" % GS.condition)
 			_expect(game.hud.toasts.any(func(t): return t[0].begins_with("Water in the engine")), "and says so")
 			await _snap("flood_ride")
 			await _tap(KEY_TAB)
@@ -3220,8 +3787,17 @@ func _ends() -> void:
 			await _frames(4)
 			game.planner.map.zoom = float(at.get_slice(",", 2))
 			game.planner.map.focus = Vector2(float(at.get_slice(",", 0)), float(at.get_slice(",", 1)))
+			game.planner.queue_redraw()
 			await _frames(4)
 			await _snap("map")
+	for at in opt("rides", "").split(";", false): # as a rider sees it, x,y,heading in degrees: --rides=161,380,180
+		var q := at.split_floats(",")
+		game.cam.make_current()
+		game.city.far_sight(false)
+		game.hud.visible = true
+		await _pose(Vector2(q[0], q[1]), Vector2.UP.rotated(deg_to_rad(q[2])), 0.0)
+		await _frames(30)
+		await _snap("ride")
 	if opt("spots", "") != "":
 		get_tree().quit()
 		return
@@ -3752,3 +4328,589 @@ func _page(tag: String, part: Rect2i) -> void:
 		img.resize(288, 192, Image.INTERPOLATE_LANCZOS)
 	img.save_png("res://assets/guide/%s.png" % tag)
 	game.hud.visible = game.state == game.RIDE
+
+## How each load rides: the fastest a street corner can be taken with the bars hard over, how long the
+## bike is late into it, how far it carries on when they are let go, and the metres to stop from 40 km/h.
+func _loads() -> void:
+	_busy = true
+	game.bot = null # so that the keys count
+	var pl: PlayerBike = game.player
+	GS.weather.force("sunny")
+	var tar: RoadGraph.Edge = GS.graph.streets[0]
+	for e in GS.graph.streets:
+		if e.type == CityData.AVENUE and e.inner == 0.0 and not e.high and e.length > tar.length:
+			tar = e
+	var spot: Vector2 = tar.at(tar.length * 0.5, 0.0)
+	for id in opt("bikes", "co50,song110").split(","):
+		if not GS.owned.has(id):
+			GS.owned[id] = GS._new_bike(id)
+		GS.bike = id
+		for l in [["empty", "", 0, 0.0], ["peach tree", "peach", 5, 13.0], ["Sack of rice", "bulky", 4, 27.0], ["Bicycle", "bulky", 5, 15.0], ["Flat-screen TV", "bulky", 5, 18.0], ["Mini fridge", "bulky", 5, 26.0], ["Sofa chair", "bulky", 6, 24.0], ["Washing machine", "bulky", 8, 48.0], ["Wardrobe", "bulky", 9, 48.0]]:
+			if opt("load", l[0]) != l[0]:
+				continue
+			GS.cargo = []
+			if l[1] != "":
+				GS.cargo = [GS.make_parcel(l[1], CityData.WAREHOUSES[0])]
+				GS.cargo[0].merge({"slots": l[2], "kg": l[3], "frag": 0.0}, true)
+				if l[1] == "bulky":
+					GS.cargo[0].name = l[0]
+			pl.refresh_look()
+			var most := 0
+			for kmh in range(12, 60, 4):
+				if (await _bend(pl, spot, tar.dir, kmh / 3.6))[0]:
+					break
+				most = kmh
+			var out := await _bend(pl, spot, tar.dir, 6.5)
+			pl.place(spot, tar.dir)
+			Input.action_press("throttle")
+			var away := 0
+			while pl.vel.length() < 8.33 and away < 1200:
+				game.traffic.agents.clear()
+				pl.pos = spot
+				await _ticks(1)
+				away += 1
+			Input.action_release("throttle")
+			pl.place(spot, tar.dir)
+			pl.vel = tar.dir * 11.1
+			Input.action_press("brake")
+			var n := 0
+			while pl.vel.length() > 0.5 and n < 400:
+				game.traffic.agents.clear()
+				await _ticks(1)
+				n += 1
+			Input.action_release("brake")
+			print("%s, %s: heavy %.2f, corner up to %d km/h, 90 degrees in %.2f s, carries on %.0f degrees, 30 km/h in %.1f s, stops in %.1f m" % [id, l[0], GS.top_heavy(), most, out[1], out[2], away / 60.0, pl.pos.distance_to(spot)])
+	get_tree().quit()
+
+## Roadworks, the flyover on Đại Cồ Việt and wet roads. --works --part=0: how they look; 1: traffic past
+## them; 2: traffic at the flyover; 3: how far each bike runs on and slides in the rain.
+## Special guests: how it looks, what happens to whoever rides through, and whether the traffic copes.
+func _convoy() -> void:
+	_busy = true
+	game.bot = null
+	GS.weather.force("sunny", 0.0)
+	match int(opt("part", "0")):
+		0: await _convoy_seen()
+		1: await _convoy_guard()
+		8: await _convoy_talk()
+		9: _convoy_where()
+		_: await _convoy_traffic(int(opt("part", "2")) - 2)
+	print("done convoy")
+	get_tree().quit()
+
+## Puts you 60 m up a side street from a junction that a convoy will pass: the junction's place along its way, or -1.
+func _convoy_at(k: int) -> int:
+	var c: Convoy = game.convoy
+	var g := GS.graph
+	var pl: PlayerBike = game.player
+	var left := k
+	for n in g.nodes.size():
+		if g.node_edges[n].size() < 3:
+			continue
+		for i in g.node_edges[n]:
+			var e := g.edges[i]
+			if e.type != CityData.STREET or e.deck or e.length < 45.0 or e.dug or e.inner > 0.0:
+				continue
+			var out := (g.nodes[e.other(n)] - g.nodes[n]).normalized()
+			pl.place(g.nodes[n] + out * 190.0, -out)
+			c.clear()
+			if not c.plan() or c.way_n[Array(c.way_s).find(c.meet)] != n:
+				continue
+			if left > 0:
+				left -= 1
+				break
+			var d := minf(e.length - 6.0, 60.0)
+			pl.place(g.nodes[n] + out * d - out.orthogonal() * -1.6, -out)
+			game._cam_pos = Vector3.INF
+			game._iso_focus = Vector2.INF
+			GS.minute = 1000.0
+			game.traffic.refill()
+			await _ticks(2)
+			return Array(c.way_s).find(c.meet)
+	return -1
+
+## A passenger has something to say about every kind of weather, and about the escort.
+func _convoy_talk() -> void:
+	var f: Fares = game.fares
+	GS.minute = 800.0
+	for i in 600:
+		if not f.people.is_empty():
+			break
+		await _ticks(1)
+	var w: Fares.Waiting = f.people[0]
+	_expect(f.board(w), "somebody gets on")
+	var p := GS.passenger()
+	p.stop = game.player.pos + Vector2(900, 0)
+	for k in ["sunny", "cloudy", "fog", "drizzle", "rain", "storm", "typhoon", "sunny"]:
+		var was: String = f._sky()
+		GS.minute = 800.0
+		GS.weather.force(k, 0.0)
+		var said := []
+		for i in 60 * 5:
+			GS.energy = 1.0
+			await _ticks(1)
+			for s in game.trouble.shouts:
+				if not s[1] in said and s[1].begins_with(p.name):
+					said.append(s[1])
+		_expect(k in f._about(p, 0.0), "%s is on their mind" % k)
+		_expect(not said.is_empty(), "%s -> %s: %s" % [was, k, said])
+	GS.weather.plan = [[0.0, "cloudy"], [830.0, "storm"]]
+	GS.minute = 815.0
+	_expect(f._sky() == "brewing", "dark clouds are noticed: " + f._sky())
+
+## How often one can come from wherever you are, and along which avenues.
+func _convoy_where() -> void:
+	var c: Convoy = game.convoy
+	var g := GS.graph
+	var got := 0
+	var names := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 400:
+		var e := g.edges[rng.randi() % g.edges.size()]
+		game.player.place(e.at(e.length * 0.5, 1.0), e.dir)
+		if c.plan():
+			got += 1
+			var n: String = g.edges[c.way_e[0]].name
+			names[n] = names.get(n, 0) + 1
+	_expect(got > 40, "from %d of 400 places: %s" % [got, names])
+	c.clear()
+
+func _convoy_seen() -> void:
+	var c: Convoy = game.convoy
+	var pl: PlayerBike = game.player
+	for view in 3:
+		game.iso = view == 1
+		game._apply_view()
+		var k := await _convoy_at(view * 2)
+		_expect(k > 0 and c.on(), "a convoy sets out (%s)" % GS.graph.edges[c.way_e[0]].name)
+		if k < 0:
+			return
+		var out := (pl.pos - c.way[k]).normalized()
+		game.traffic.agents = game.traffic.agents.filter(func(a): return a.pos.distance_to(pl.pos) > 45.0 or absf(c.locate(a.pos).y) < 9.0)
+		pl.place(c.way[k] + out * (GS.graph.node_trim[c.way_n[k]] + 7.0) + out.orthogonal() * 1.6, -out)
+		game._cam_pos = Vector3.INF
+		if view == 2:
+			GS.minute = 1230.0
+		var wait := 0.0
+		var shot := 0
+		var worst := 0.0
+		while c.on() and wait < 90.0:
+			await _ticks(1)
+			wait += 1.0 / 60.0
+			GS.energy = 1.0
+			for q in c.cars:
+				if q.out:
+					for a: Traffic.Agent in game.traffic.agents:
+						var r: Vector2 = a.pos - q.pos
+						var h: Vector2 = Convoy.HALF[q.what] + Vector2(Traffic.HALF_LEN[a.kind], Traffic.HALF_WID[a.kind])
+						if absf(r.dot(q.dir)) < h.x - 0.4 and absf(r.dot(q.dir.orthogonal())) < h.y - 0.25 and a.lift < 2.0 and a.ghost <= 0.0:
+							worst += 1.0 / 60.0
+			if shot == 0 and wait > 4.0 or shot == 1 and c.front > c.meet + 6.0 or shot == 2 and c.front > c.meet + 34.0 or shot == 3 and c.front > c.meet + 72.0:
+				await _snap("%d_%d" % [view, shot])
+				shot += 1
+				if shot == 2:
+					print("  waited %.0f s" % wait)
+		_expect(shot == 4, "it went by")
+		_expect(worst < 1.5, "through nobody (%.1f s)" % worst)
+		_expect(game.traffic.holds.is_empty() and game.traffic.cleared.is_empty() and not c.on(), "and the road is open again after %.0f s" % wait)
+	game.iso = false
+	game._apply_view()
+
+func _convoy_guard() -> void:
+	var c: Convoy = game.convoy
+	var pl: PlayerBike = game.player
+	for how in ["ride", "push", "wait", "broke"]:
+		var k := await _convoy_at(0)
+		if k < 0:
+			_expect(false, "a convoy sets out")
+			return
+		var out := (pl.pos - c.way[k]).normalized()
+		await _ticks(200)
+		var had := 0 if how == "broke" else 500
+		GS.money = had
+		GS.bank.savings = 0
+		GS.fuel = 0.0 if how == "push" else 1.0
+		var fined := c.fined
+		pl.place(c.way[k] + out * 22.0 + out.orthogonal() * 1.6, -out)
+		if how != "wait":
+			Input.action_press("throttle")
+		var snap := false
+		for i in 60 * 9:
+			GS.energy = 1.0
+			game.traffic.agents = game.traffic.agents.filter(func(a): return a.pos.distance_to(pl.pos) > 14.0)
+			await _ticks(1)
+			if c.fined > fined and not snap:
+				snap = true
+				await _ticks(20)
+				await _snap("caught_" + how)
+			if snap and c._held <= 0.0:
+				break
+		Input.action_release("throttle")
+		pl.vel = Vector2.ZERO
+		await _ticks(4)
+		var y := absf(c.locate(pl.pos).y)
+		if how == "wait":
+			_expect(game.trouble._block < 0.1 and game.trouble.warning != "block", "and is not blocking the road")
+			_expect(c.fined == fined and GS.money == had, "whoever waits is left alone")
+		else:
+			_expect(snap and y > RoadGraph.HALF[2] + 1.0 and not pl.frozen, "%s: sent back to %.1f m from the middle" % [how, y])
+			_expect(GS.money == maxi(0, had - (0 if how == "push" else Convoy.FINE)), "%s: %d left" % [how, GS.money])
+		c.clear()
+	GS.fuel = 1.0
+	# already on the avenue, right in its way
+	var k := await _convoy_at(0)
+	var was := c.fined
+	c._mine = true
+	pl.place(c.at(c.meet - 25.0, 2.2), c.heading(c.meet - 25.0))
+	await _ticks(4)
+	_expect(c.fined == was, "nobody is fined for having been there")
+	for i in 60 * 40:
+		GS.energy = 1.0
+		await _ticks(1)
+		if c.fined > was and c._held <= 0.0:
+			break
+	_expect(c.fined == was + 1 and c.locate(pl.pos).y > 5.0, "but blocking its lane is, and moved aside")
+	for i in 60 * 100:
+		GS.energy = 1.0
+		await _ticks(1)
+		if not c.on():
+			break
+	_expect(not c.on() and c.fined == was + 1, "then it goes on")
+	c.enabled = true
+	c._next = 0.0
+	GS.minute = 100.0
+	await _ticks(30)
+	_expect(c.state == Convoy.NONE, "nobody travels at night")
+	c.enabled = false
+
+func _convoy_traffic(part: int) -> void:
+	var c: Convoy = game.convoy
+	for i in 1:
+		var k := await _convoy_at(part)
+		if k < 0:
+			break
+		var out: Vector2 = (game.player.pos - c.way[k]).normalized()
+		game.player.place(c.way[k] + out * (GS.graph.node_trim[c.way_n[k]] + 5.0) + out.orthogonal() * -9.0, -out)
+		var t := 0.0
+		var slow := 0.0
+		var thru := 0.0
+		var jump := 0
+		var late := 0.0
+		while c.on() and t < 100.0:
+			GS.energy = 1.0
+			await _ticks(1)
+			t += 1.0 / 60.0
+			if c.speed < 3.0:
+				slow += 1.0 / 60.0
+			for a: Traffic.Agent in game.traffic.agents:
+				for q in c.cars:
+					if q.out:
+						var r: Vector2 = a.pos - q.pos
+						var h: Vector2 = Convoy.HALF[q.what] + Vector2(Traffic.HALF_LEN[a.kind], Traffic.HALF_WID[a.kind])
+						if absf(r.dot(q.dir)) < h.x - 0.4 and absf(r.dot(q.dir.orthogonal())) < h.y - 0.25 and a.lift < 2.0 and a.ghost <= 0.0:
+							thru += 1.0 / 60.0
+		for w in 60 * 25:
+			await _ticks(1)
+		for a: Traffic.Agent in game.traffic.agents:
+			late = maxf(late, a.stuck)
+		_expect(t < 95.0 and slow < 12.0 and thru < 1.5, "%s: %.0f s, slow for %.0f s, through others %.1f s, longest wait after %.0f s" % [GS.graph.edges[c.way_e[maxi(k - 1, 0)]].name if c.way_e.size() else "?", t, slow, thru, late])
+
+func _works() -> void:
+	_busy = true
+	game.bot = null
+	match int(opt("part", "0")):
+		0: await _works_seen()
+		1: await _works_jams()
+		2: await _works_deck()
+		3: await _works_wet()
+	print("done works")
+	get_tree().quit()
+
+func _works_seen() -> void:
+	var pl: PlayerBike = game.player
+	var g := GS.graph
+	GS.weather.force("sunny", 0.0)
+	_expect(GS.works.size() >= 5 and GS.works.any(func(w): return w.whole), "%d roadworks today" % GS.works.size())
+	_expect(game.roadworks.get_child_count() > GS.works.size(), "and they stand there")
+	for i in GS.works.size():
+		var w: Dictionary = GS.works[i]
+		var e := g.edges[w.edge]
+		for view in 2:
+			GS.minute = 640.0
+			game.iso = view == 1
+			game._apply_view()
+			game._cam_pos = Vector3.INF
+			game._iso_focus = Vector2.INF
+			var from := -1.0 if w.whole else -e.pit_side
+			var s := 1.0 if w.whole else (e.pit.x - 9.0 if from < 0.0 else e.pit.y + 9.0)
+			game.traffic.agents.clear()
+			pl.place(e.at(s, -from * 1.6), e.dir * -from)
+			await _ticks(40)
+			await _snap("%d_%s_%d" % [i, "closed" if w.whole else "part", view])
+	var e: RoadGraph.Edge = g.edges[GS.works.filter(func(w): return w.whole)[0].edge]
+	game.iso = false
+	game._apply_view()
+	GS.minute = 1290.0
+	pl.place(e.at(0.5, 1.5), e.dir)
+	game._cam_pos = Vector3.INF
+	await _ticks(60)
+	await _snap("closed_night")
+	GS.minute = 640.0
+	pl.place(e.at(1.0, 1.5), e.dir)
+	Input.action_press("throttle")
+	await _ticks(150)
+	Input.action_release("throttle")
+	_expect((pl.pos - e.pa).dot(e.dir) < g.node_trim[e.a] + 2.5, "the boards hold a rider")
+	var x := g.explore({"edge": Array(g.node_edges[e.a]).filter(func(i): return i != e.id)[0], "s": 5.0}, 720.0)
+	_expect(not Array(x.via).has(e.id), "routes go round")
+	pl.place(e.at(1.0, 1.5), -e.dir)
+	await _tap(KEY_TAB)
+	await _frames(4)
+	await _snap("planner")
+	await _tap(KEY_TAB)
+	game.menus.open("news") if game.menus.has_method("open") else null
+	await _frames(4)
+	await _snap("paper")
+
+## Counts who gets past, and looks for anyone among the cones or stuck.
+func _works_jams() -> void:
+	var g := GS.graph
+	var pl: PlayerBike = game.player
+	for type in [CityData.STREET, CityData.AVENUE]:
+		for d in 6:
+			GS.day = 2 + d
+			GS.start_day()
+			game.roadworks.dress()
+			var some := GS.works.filter(func(w): return not w.whole and g.edges[w.edge].type == type)
+			if some.is_empty():
+				continue
+			var e: RoadGraph.Edge = g.edges[some[0].edge]
+			GS.minute = 1050.0
+			GS.weather.force("sunny", 0.0)
+			pl.place(e.at(e.pit.x if e.pit_side < 0.0 else e.pit.y, e.pit_side * (e.half + 1.5)), e.dir)
+			game.traffic.refill()
+			var before := {}
+			var passed := 0
+			var inside := 0
+			var worst := 0.0
+			for i in 60 * 50:
+				GS.energy = 1.0
+				await _ticks(1)
+				if i % 6:
+					continue
+				for a: Traffic.Agent in game.traffic.agents:
+					if a.edge != e or a.turning or a.fwd != (e.pit_side > 0.0):
+						continue
+					var past := a.s > e.pit.y if a.fwd else a.s < e.pit.x
+					if past and before.get(a, true) == false:
+						passed += 1
+					before[a] = past
+					if a.s > e.pit.x and a.s < e.pit.y and absf(a.lat) + Traffic.HALF_WID[a.kind] > Roadworks.PIT[type] + 0.05:
+						inside += 1
+					worst = maxf(worst, a.stuck)
+			_expect(passed >= 5 and inside == 0, "%s (%s): %d get past in 50 s, %d among the cones, longest wait %.0f s, %d%% full" % [e.name, ["", "street", "avenue"][type], passed, inside, worst, roundi(g.congestion(e, 1050.0) * 100)])
+			await _snap("jam_%d" % type)
+			break
+
+func _works_deck() -> void:
+	var g := GS.graph
+	var pl: PlayerBike = game.player
+	Roadworks.enabled = false
+	GS.start_day()
+	GS.weather.force("sunny", 0.0)
+	var up: RoadGraph.Edge = g.decks.filter(func(e): return e.name == "Cầu vượt Phố Huế")[0]
+	for way in 2: # over it, both ways
+		var d := up.dir if way == 0 else -up.dir
+		GS.minute = 660.0
+		pl.place((up.pa if way == 0 else up.pb) - d * 3.0 + d.orthogonal() * 1.6, d)
+		game._cam_pos = Vector3.INF
+		Input.action_press("throttle")
+		var top := 0.0
+		for i in 60 * 14:
+			game.traffic.agents.clear()
+			await _ticks(1)
+			top = maxf(top, pl.lift)
+			if i == 130:
+				await _snap("ride_%d" % way)
+			if (pl.pos - up.pa).dot(d) > (up.length if way == 0 else 0.0) + 3.0:
+				break
+		Input.action_release("throttle")
+		_expect(top > 4.9 and pl.deck < 0 and pl.down <= 0.0, "over the flyover, %.1f m up" % top)
+	for x: float in [48.5, 78.0, 110.0]: # and under it, from side to side
+		pl.place(Vector2(x, 309.0), Vector2.DOWN)
+		pl.vel = Vector2.DOWN * 5.0
+		Input.action_press("throttle")
+		for i in 260:
+			game.traffic.agents.clear()
+			await _ticks(1)
+			if pl.pos.y > 331.0:
+				break
+		Input.action_release("throttle")
+		_expect(pl.pos.y > 330.0, "there is a way across under it at %.0f" % x)
+	GS.minute = 1050.0
+	pl.place(Vector2(92, 312), Vector2.LEFT)
+	game.traffic.refill()
+	var on := {}
+	var under := {}
+	var crossed := {}
+	var worst := 0.0
+	for i in 60 * 60:
+		GS.energy = 1.0
+		await _ticks(1)
+		if i % 10:
+			continue
+		for a: Traffic.Agent in game.traffic.agents:
+			if a.edge == up:
+				on[a] = true
+			elif a.edge.name == "Đại Cồ Việt" and a.pos.x > 40.0 and a.pos.x < 120.0:
+				under[a] = true
+			elif a.edge.name in ["Phố Huế", "Bạch Mai"] and a.pos.distance_to(Vector2(78, 322)) < 30.0:
+				crossed[a] = true
+			if a.pos.distance_to(Vector2(80, 322)) < 70.0:
+				if a.stuck > worst + 2.0 and a.stuck > 24.0:
+					var n: int = a.edge.b if a.fwd else a.edge.a
+					print("waits %.0f s at minute %.0f: %s on %s at %s, turning %s, light %d" % [a.stuck, GS.minute, str(a.kind), a.edge.name, a.pos.round(), a.turning, g.signal_state(n, a.edge, game.traffic.clock)])
+				worst = maxf(worst, a.stuck)
+	_expect(on.size() > 8 and under.size() > 8 and crossed.size() > 8, "in a minute %d ride over it, %d along below and %d across; longest wait %.0f s" % [on.size(), under.size(), crossed.size(), worst])
+	await _snap("traffic")
+	game.iso = true
+	game._apply_view()
+	pl.place(Vector2(60, 314), Vector2.RIGHT)
+	await _ticks(60)
+	await _snap("iso")
+
+func _works_wet() -> void:
+	var pl: PlayerBike = game.player
+	Roadworks.enabled = false
+	GS.start_day()
+	var tar: RoadGraph.Edge = GS.graph.edges[GS.graph.locate(Vector2(-20, 322)).edge]
+	var spot: Vector2 = tar.at(8.0, 5.0)
+	var runs := {}
+	for id in ["co50", "song110", "lua125", "gio155"]:
+		if not GS.owned.has(id):
+			GS.owned[id] = GS._new_bike(id)
+		GS.bike = id
+		for sky in ["sunny", "rain"]:
+			GS.weather.force(sky, 0.0)
+			GS.minute = 700.0
+			await _ticks(5)
+			pl.place(spot, tar.dir)
+			pl.vel = tar.dir * 11.1
+			Input.action_press("brake")
+			for i in 400:
+				game.traffic.agents.clear()
+				await _ticks(1)
+				if pl.vel.length() < 0.5:
+					break
+			Input.action_release("brake")
+			var far := pl.pos.distance_to(spot)
+			pl.place(tar.at(tar.length * 0.5), tar.dir)
+			var wide := 0.0
+			Input.action_press("right")
+			for i in 40:
+				game.traffic.agents.clear()
+				pl.pos = tar.at(tar.length * 0.5)
+				var f := pl.forward()
+				pl.vel += f * (11.1 - pl.vel.dot(f))
+				await _ticks(1)
+				wide = maxf(wide, absf(pl.vel.dot(pl.forward().orthogonal())))
+			Input.action_release("right")
+			runs[id + sky] = [far, wide]
+			print("%s, grip %.0f, %s: stops from 40 km/h in %.1f m, slides sideways at %.1f km/h in a bend" % [id, GS.stat("grip"), sky, far, wide * 3.6])
+	_expect(runs.co50rain[0] > runs.co50sunny[0] * 1.8 and runs.co50rain[1] > runs.co50sunny[1] * 2.0, "poor tyres slip in the rain")
+	_expect(runs.gio155rain[0] < runs.gio155sunny[0] * 1.35 and runs.gio155rain[1] < runs.gio155sunny[1] * 1.6, "good ones hardly")
+
+## A picture of every big thing on the bike: --hauls
+func _hauls() -> void:
+	_busy = true
+	var pl: PlayerBike = game.player
+	GS.weather.force("sunny")
+	GS.minute = 660.0
+	GS.bike = "co50"
+	var av := GS.graph.edges[GS.graph.locate(Vector2(-225, 320)).edge]
+	pl.place(av.at(av.length * 0.4, 3.0), av.dir)
+	for what in GS.HEAVY:
+		GS.cargo = [GS.make_parcel("bulky", CityData.WAREHOUSES[0])]
+		GS.cargo[0].name = what
+		GS.cargo[0].slots = GS.HEAVY[what].slots
+		pl.refresh_look()
+		pl.place(av.at(av.length * 0.4, 3.0), av.dir)
+		game._cam_pos = Vector3.INF
+		GS.minute = 660.0
+		await _ticks(12)
+		await _snap(what.to_lower().replace(" ", "_"))
+	get_tree().quit()
+
+func _bend(pl: PlayerBike, spot: Vector2, dir: Vector2, speed: float) -> Array:
+	pl.place(spot, dir)
+	pl.down = 0.0
+	pl.sway = 0.0
+	pl._steer = 0.0
+	pl._swing = 0.0
+	pl._swung = 0.0
+	GS.condition = 1.0
+	GS.fuel = 1.0
+	GS.energy = 1.0
+	var from := pl.heading
+	var at := 0.0
+	Input.action_press("right")
+	for i in 200:
+		game.traffic.agents.clear()
+		pl.grace = 0.0
+		pl.pos = spot
+		pl.vel = pl.forward() * speed
+		await _ticks(1)
+		if pl.down > 0.0:
+			break
+		if at == 0.0 and angle_difference(from, pl.heading) > PI * 0.5:
+			at = i / 60.0
+			from = pl.heading
+			Input.action_release("right")
+		elif at > 0.0 and i / 60.0 > at + 1.2:
+			break
+	Input.action_release("right")
+	return [pl.down > 0.0, at, rad_to_deg(angle_difference(from, pl.heading))]
+
+## Where the time goes: milliseconds a frame and what is drawn, at a few places. For comparing two versions.
+func _perf() -> void:
+	_busy = true
+	game.bot = null
+	if game.menus.visible:
+		game.menus.close() if game.menus.has_method("close") else null
+	game.state = game.RIDE
+	game.menus.visible = false
+	get_tree().paused = false
+	GS.weather.force("sunny", 0.0)
+	Engine.max_fps = 0
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var here: Vector2 = game.player.pos
+	for spot in [here, Vector2(0, 0), Vector2(78, 200)]:
+		for iso in [true, false]:
+			GS.minute = 445.0
+			var l: Dictionary = GS.graph.locate(spot)
+			var e: RoadGraph.Edge = GS.graph.edges[l.edge]
+			game.player.place(e.at(l.s, e.half - 1.5), e.dir)
+			game.iso = iso
+			game._apply_view()
+			game._cam_pos = Vector3.INF
+			if "_iso_focus" in game:
+				game._iso_focus = Vector2.INF
+			game.traffic.refill()
+			await _frames(90)
+			var a := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+			var t0 := Time.get_ticks_usec()
+			for i in 200:
+				await get_tree().process_frame
+				GS.energy = 1.0
+				a[0] += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+				a[1] += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+				a[2] += RenderingServer.viewport_get_measured_render_time_cpu(vp)
+				a[3] += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+				a[4] += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+				a[5] += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+			var ms := (Time.get_ticks_usec() - t0) / 200000.0
+			print("PERF %s iso %s: frame %.2f | process %.2f physics %.2f traffic %.2f | render cpu %.2f gpu %.2f | draws %d tris %dk | agents %d walkers %d" % [e.name, iso, ms, a[0] / 200, a[1] / 200, game.traffic_us / 1000.0, a[2] / 200, a[3] / 200, a[4] / 200, a[5] / 200000, game.traffic.agents.size(), game.traffic.walkers.size()])
+	get_tree().quit()

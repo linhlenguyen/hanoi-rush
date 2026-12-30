@@ -4,6 +4,10 @@ class_name Villas
 
 const STREETS := ["Điện Biên Phủ", "Hoàng Diệu", "Độc Lập", "Bắc Sơn", "Hùng Vương", "Lê Hồng Phong", "Nguyễn Tri Phương", "Phan Đình Phùng", "Ngọc Hà", "Trần Phú", "Chu Văn An"]
 const QUARTER := Rect2(-462, -266, 338, 206)
+## Blocks between two streets with nothing but large villas on them, and one with none.
+const ROWS := [Rect2(-419, -92, 43, 20), Rect2(-353, -92, 66, 22), Rect2(-298, -92, 82, 36)]
+const TOWN := Rect2(-470, -94, 51, 24)
+const FACING := ["Kim Mã", "Nguyễn Thái Học"]
 const WALLS := ["e3b04b", "dda63f", "e8c873", "e6bb5e", "ead9a8"]
 const ROOFS := ["8a4a3a", "9c5236", "5d6a74", "66605e"]
 const CREAM := Color("f6ecd0")
@@ -12,12 +16,62 @@ const IRON := Color("2c3a36")
 const FH := 3.3                      ## as in shaders/facade.gdshader
 
 static func here(e: RoadGraph.Edge, p: Vector2) -> bool:
-	return e.type > 0 and e.name in STREETS and QUARTER.has_point(p)
+	return e.type > 0 and e.name in STREETS and QUARTER.has_point(p) and not plain(p)
+
+## Ordinary town houses, though the street has villas further on.
+static func plain(p: Vector2) -> bool:
+	return TOWN.has_point(p)
+
+## The large villas along the avenue, with lawns and old trees on whatever they leave free.
+static func rows(b: CityBuilder) -> void:
+	for r: Rect2 in ROWS:
+		for e in b.graph.streets:
+			if not e.name in FACING or e.type != CityData.AVENUE:
+				continue
+			for side: int in [1, -1]:
+				if (e.right * side).y > 0.0: # the north side
+					continue
+				b._reseed("villas", e.pa.round(), str(r.position.x))
+				var line: float = e.half + RoadGraph.WALK[e.type]
+				var s := 0.0
+				while s < e.length - 12.0:
+					if r.has_point(e.at(s, (line + 1.0) * side)) and r.has_point(e.at(s + 13.0, (line + 1.0) * side)):
+						var taken := place(b, e, side, s, line, GRAND)
+						if taken > 0.0:
+							s += taken
+							continue
+					s += 0.5
+		_green(b, r)
+
+const GRAND := [Vector2(21.0, 15.0), Vector2(20.0, 14.2), Vector2(19.0, 13.4), Vector2(16.5, 14.2), Vector2(16.5, 13.0), Vector2(13.5, 14.0), Vector2(13.0, 12.6)]
+
+static func _green(b: CityBuilder, r: Rect2) -> void:
+	for y in int(r.size.y):
+		var from := -1
+		for x in int(r.size.x) + 1:
+			var p := r.position + Vector2(x + 0.5, y + 0.5)
+			var free: bool = x < int(r.size.x) and not b._reserved.overlaps(p, Vector2.RIGHT, Vector2(0.45, 0.45))
+			if free and from < 0:
+				from = x
+			elif not free and from >= 0:
+				b._flat(r.position + Vector2((from + x) * 0.5, y + 0.5), Vector2((x - from) * 0.5, 0.5), 0.03, Color("6f9a4c"))
+				from = -1
+	for y in range(1, int(r.size.y) - 1, 3): # and trees, before the rest is taken
+		for x in range(1, int(r.size.x) - 1, 3):
+			var p := r.position + Vector2(x + 0.5, y + 0.5)
+			if not b._reserved.overlaps(p, Vector2.RIGHT, Vector2(1.2, 1.2)):
+				b._reserved.add(p, Vector2.RIGHT, Vector2(2.0, 2.0))
+				b.plant(p, b.rng.randf_range(0.7, 0.95), b._pick(CityBuilder.LEAF))
+	for y in int(r.size.y):
+		for x in int(r.size.x):
+			var p := r.position + Vector2(x + 0.5, y + 0.5)
+			if not b._reserved.overlaps(p, Vector2.RIGHT, Vector2(0.45, 0.45)):
+				b._reserved.add(p, Vector2.RIGHT, Vector2(0.45, 0.45))
 
 ## One villa with its garden at `s` along the road, if there is room. Returns the metres it takes, or 0.
-static func place(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, line: float) -> float:
+static func place(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, line: float, sizes := []) -> float:
 	var out := -e.right * side
-	for size: Vector2 in [Vector2(b.rng.randf_range(14.0, 17.5), b.rng.randf_range(16.5, 19.0)), Vector2(12.5, 15.0), Vector2(11.0, 13.0)]:
+	for size: Vector2 in sizes if not sizes.is_empty() else [Vector2(b.rng.randf_range(14.0, 17.5), b.rng.randf_range(16.5, 19.0)), Vector2(12.5, 15.0), Vector2(11.0, 13.0)]:
 		if s + size.x > e.length + 1.0:
 			continue
 		var c := e.at(s + size.x * 0.5, (line + size.y * 0.5) * side)
@@ -25,21 +79,24 @@ static func place(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, line: 
 			continue
 		b._reserved.add(c, e.dir, size * 0.5)
 		CityBuilder.Batch.level = Terrain.h(c + out * size.y * 0.5)
-		_plot(b, e, side, s + size.x * 0.5, c, out, size.x, size.y)
+		_plot(b, e, side, s + size.x * 0.5, c, out, size.x, size.y, not sizes.is_empty())
 		CityBuilder.Batch.level = NAN
 		return size.x
 	return 0.0
 
-static func _plot(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vector2, w: float, depth: float) -> void:
+static func _plot(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vector2, w: float, depth: float, large := false) -> void:
 	var rng := b.rng
 	var along := out.orthogonal()
 	var front := c + out * depth * 0.5
 	var hw := minf(rng.randf_range(8.6, 11.0), w - 3.4)
 	var hd := minf(rng.randf_range(7.4, 9.0), depth - 6.0)
-	var home := c - out * (depth * 0.5 - hd * 0.5 - 1.4)
+	if large:
+		hw = w - rng.randf_range(5.0, 6.0)
+		hd = depth - 5.6
+	var home := c - out * (depth * 0.5 - hd * 0.5 - (1.0 if large else 1.4))
 	var wall := b._pick(WALLS).lightened(rng.randf_range(-0.04, 0.05))
 	b.block(c, 0.02, Vector3(w - 0.3, 0.06, depth - 0.3), out, Color("6f9a4c"))
-	_house(b, home, out, along, hw, hd, wall)
+	_house(b, home, out, along, hw, hd, wall, large)
 	# the path, the beds beside it, trees
 	var path := (front - home).dot(out) - hd * 0.5
 	b.block(front - out * path * 0.5, 0.05, Vector3(2.2, 0.08, path), out, Color("cbbb9b"))
@@ -63,9 +120,9 @@ static func _plot(b: CityBuilder, e: RoadGraph.Edge, side: int, s: float, c: Vec
 		b.addresses.append({"edge": e.id, "s": s, "side": side, "no": b._numbers[key], "label": "%d %s" % [b._numbers[key], e.name],
 			"stop": e.at(s, (e.half - 1.1) * side), "door": front + out * 0.4, "out": out, "district": CityData.district_of(front)})
 
-static func _house(b: CityBuilder, c: Vector2, out: Vector2, along: Vector2, w: float, d: float, wall: Color) -> void:
+static func _house(b: CityBuilder, c: Vector2, out: Vector2, along: Vector2, w: float, d: float, wall: Color, large := false) -> void:
 	var rng := b.rng
-	var floors := 2 if rng.randf() < 0.75 else 3
+	var floors := 2 if rng.randf() < (0.4 if large else 0.75) else 3
 	var hh := floors * FH
 	b.solid.add(c, along, Vector2(w, d) * 0.5, hh)
 	b._claim(c, out, w, d, hh)

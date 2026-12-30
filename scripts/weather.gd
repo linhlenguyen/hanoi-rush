@@ -10,7 +10,7 @@ const KINDS := {
 	"drizzle": {"name": "Drizzle", "rain": 0.25, "grey": 0.6, "fog": 0.35, "wind": 0.12},
 	"rain":    {"name": "Rain", "rain": 0.65, "grey": 0.8, "fog": 0.2, "wind": 0.28},
 	"storm":   {"name": "Storm", "rain": 1.0, "grey": 1.0, "fog": 0.3, "wind": 0.65},
-	"typhoon": {"name": "Typhoon", "rain": 1.0, "grey": 1.0, "fog": 0.45, "wind": 1.0},
+	"typhoon": {"name": "Typhoon", "rain": 1.0, "grey": 1.0, "fog": 0.45, "wind": 1.8},
 }
 const STEP := 5.0                  ## game minutes between table entries
 const FROM := 300.0
@@ -19,6 +19,9 @@ const WET_NIGHTS := 0.4            ## share of nights with rain or worse
 const FILL := 0.0125               ## how fast streets fill in the hardest rain, per minute
 const DRAIN := 0.0035              ## how fast they empty once it eases
 const EASE := 12.0                 ## minutes one kind takes to turn into the next
+const BREW := 55.0                 ## minutes before rain in which the sky turns dark,
+const LIFT := 40.0                 ## and how long it takes to clear once the rain eases
+const DARK := {"drizzle": 0.45, "rain": 0.8, "storm": 1.0, "typhoon": 1.0}
 const DEPTH := 0.42                ## metres of water in the lowest spot when fully flooded
 
 var from := Vector2.RIGHT          ## where the wind blows to
@@ -47,7 +50,11 @@ func roll(day: int) -> void:
 		plan = [[0.0, "cloudy"], [t, "rain"], [t + rng.randi_range(9, 16) * 10.0, "drizzle"], [t + 220.0, "cloudy"]]
 	else:
 		var hard := rng.randi_range(7, 12) * 10.0
-		plan = [[0.0, "sunny"], [t - 60.0, "cloudy"], [t, "typhoon" if r > 0.88 else "storm"], [t + hard, "rain"], [t + hard + 60.0, "drizzle"], [t + hard + 120.0, "cloudy"]]
+		var big := r > 0.88
+		if big: # blows for most of the afternoon
+			t -= 90.0
+			hard = rng.randi_range(18, 30) * 10.0
+		plan = [[0.0, "sunny"], [t - 60.0, "cloudy"], [t, "typhoon" if big else "storm"], [t + hard, "rain"], [t + hard + 60.0, "drizzle"], [t + hard + 120.0, "cloudy"]]
 	if day > 1 and rng.randf() < WET_NIGHTS:
 		_wet_night(rng)
 	_fill(0.0)
@@ -120,11 +127,40 @@ func rain(minute: float) -> float:
 func grey(minute: float) -> float:
 	return _mix(minute, "grey")
 
+## How dark and blue the clouds are: 0 none of it, 1 a storm. It comes on well before the rain.
+func gloom(minute: float) -> float:
+	var i := _spell(minute)
+	var now: float = DARK.get(plan[i][1], 0.0)
+	if i > 0:
+		now = maxf(now, lerpf(DARK.get(plan[i - 1][1], 0.0), now, smoothstep(0.0, LIFT, minute - plan[i][0])))
+	if i + 1 < plan.size():
+		now = maxf(now, lerpf(now, DARK.get(plan[i + 1][1], 0.0), smoothstep(plan[i + 1][0] - BREW, plan[i + 1][0], minute)))
+	return now
+
+## How much of that is still on its way: the front comes from one side.
+func brewing(minute: float) -> float:
+	return clampf(gloom(minute) - rain(minute) * 2.0, 0.0, 1.0)
+
 func fog(minute: float) -> float:
 	return _mix(minute, "fog")
 
+## How far heavy rain closes the view in: 0 not at all (drizzle), 1 a storm.
+func murk(minute: float) -> float:
+	return smoothstep(0.35, 1.0, rain(minute))
+
 func wind(minute: float) -> float:
 	return _mix(minute, "wind")
+
+## How far it is past a storm: 0 up to one, 1 in a full typhoon.
+func gale(minute: float) -> float:
+	return clampf((wind(minute) - KINDS.storm.wind) / (KINDS.typhoon.wind - KINDS.storm.wind), 0.0, 1.0)
+
+## When a typhoon blows today, as [from, to], or [].
+func typhoon() -> Array:
+	for i in plan.size():
+		if plan[i][1] == "typhoon":
+			return [plan[i][0], plan[i + 1][0] if i + 1 < plan.size() else 1800.0]
+	return []
 
 ## The push of the wind this instant: it comes in gusts, and `clock` is real seconds.
 func gust(minute: float, clock: float) -> Vector2:

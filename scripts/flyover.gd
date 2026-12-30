@@ -52,7 +52,7 @@ static func build(b: CityBuilder, e: RoadGraph.Edge) -> void:
 				var at := foot + Vector3(0, 1.75, 0) + along * 0.5
 				var turn := Basis.looking_at(along, Vector3.UP)
 				k.box(at, Vector3(0.04, 0.62, 0.95), Color("da251d"), Vector2(0, 0.15), turn)
-				k.box(at, Vector3(0.07, 0.22, 0.22), Color("ffdf2b"), Vector2(0, 0.3), turn)
+				k.star(at, 0.22, 0.08, Color("ffdf2b"), Vector2(0, 0.3), turn * Basis(Vector3.UP, PI / 2))
 		if minf(y0, y1) >= CLEAR:
 			k.quad(_v(e.at(s0, -w - 0.3), y0 - THICK), _v(e.at(s1, -w - 0.3), y1 - THICK), _v(e.at(s1, w + 0.3), y1 - THICK), _v(e.at(s0, w + 0.3), y0 - THICK), Vector3.DOWN, STEEL.darkened(0.25))
 		elif minf(e.lift(s0 - step), e.lift(s1 + step)) < CLEAR and maxf(e.lift(s0 - step), e.lift(s1 + step)) >= CLEAR: # the end wall of the ramp

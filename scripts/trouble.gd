@@ -22,6 +22,13 @@ const THREATS := ["Đứng lại đấy!", "Lại đây tao bảo!", "Chạy đ�
 const BLOWS := ["Cho chừa!", "Nhớ mặt tao đấy!", "Đáng đời!", "Lần sau chừa nhé!"]
 const NAGS := ["Tránh ra!", "Đi đi chứ!", "Xe gì mà chắn đường!", "Dẹp vào lề đi!", "Đỗ thế à?!"]
 
+const HORN := ["Bấm còi gì lắm thế!", "Điếc hết cả tai!", "Còi vừa vừa thôi!", "Nhà có mỗi cái còi à?", "Bóp còi ít thôi!", "Giật cả mình!", "Ồn quá đi mất!", "Làm gì mà còi inh ỏi thế?", "Nghe rồi, nghe rồi!", "Còi nữa là tôi nhét bông vào tai đấy!", "Có còi thì ai chẳng có!", "Từ từ thì chết ai!", "Trời ơi, đau cả đầu!"]
+const HORN_JAM := ["Tắc đường, còi thì được gì!", "Còi nữa cũng có đi được đâu!", "Ai cũng đang kẹt đây này!"]
+const HORN_NIGHT := ["Đêm hôm rồi còn bóp còi!", "Cho người ta ngủ với!", "Khuya rồi, bé bé thôi!"]
+const HORN_BORED := 4.0            ## this many hoots in a row and those close by have had enough
+const HORN_FADES := 0.45           ## hoots forgotten a second
+const HORN_NEAR := 9.0             ## how close they are, metres
+
 enum {POST, HUNT, LEAVE}
 
 class Hunter:
@@ -71,6 +78,8 @@ var _block := 0.0
 var _nag := 0.0
 var _bump := 0.0
 var _nudge := 0.0                  ## still the same light knock
+var _hoots := 0.0                  ## of your horn lately
+var _hushed := 0.0                 ## until the next one complains about it
 var _tutted := 0.0                 ## until the next one may yell about one
 var rng := RandomNumberGenerator.new()
 
@@ -82,6 +91,7 @@ func setup(g: Node) -> void:
 	player = g.player
 	player.bumped.connect(_bumped)
 	player.nudged.connect(_nudged)
+	player.honked.connect(_honked)
 
 func clear() -> void:
 	for h in cops:
@@ -96,6 +106,8 @@ func clear() -> void:
 	_fined = null
 	_calm = 0.0
 	_block = 0.0
+	_hoots = 0.0
+	_hushed = 0.0
 	_trail = PackedVector2Array([player.pos])
 	_trail_from = 0
 
@@ -180,6 +192,8 @@ func step(dt: float) -> void:
 	_bump = maxf(0.0, _bump - dt)
 	_nudge = maxf(0.0, _nudge - dt)
 	_tutted = maxf(0.0, _tutted - dt)
+	_hoots = maxf(0.0, _hoots - dt * HORN_FADES)
+	_hushed = maxf(0.0, _hushed - dt)
 	if player.pos.distance_to(_trail[-1]) > 1.5:
 		_trail.append(player.pos)
 		if _trail.size() > 260:
@@ -264,7 +278,7 @@ func _watch(dt: float) -> void:
 		var inside := s > graph.node_trim[e.a] + 3.0 and s < e.length - graph.node_trim[e.b] - 3.0
 		var along := player.vel.dot(e.dir)
 		var lat: float = player.loc.lat * signf(along)
-		doing.walk = inside and e.shut and not e.closed and v > 2.6 and player.loc.dist < e.half
+		doing.walk = inside and e.shut and not e.closed and e.dug == 0 and v > 2.6 and player.loc.dist < e.half
 		doing.wrong = not e.shut and inside and absf(along) > 3.0 and lat < -0.9 and lat > -e.half - 0.2
 		if v > 2.6 and player.loc.dist > e.half + 0.45 and player.loc.dist < e.half + RoadGraph.WALK[e.type] + 0.3: # further out is open ground, where anyone may ride
 			doing.pavement = true
@@ -383,7 +397,7 @@ func _go_home(h: Hunter) -> void:
 func _route(from: Vector2, to: Vector2) -> PackedVector2Array:
 	var a := graph.locate(from)
 	var b := graph.locate(to)
-	var p: PackedVector2Array = graph.path_to(graph.explore({"edge": a.edge, "s": a.s}, GS.minute), {"edge": b.edge, "s": b.s}).points
+	var p := graph.beside_canals(graph.path_to(graph.explore({"edge": a.edge, "s": a.s}, GS.minute), {"edge": b.edge, "s": b.s}))
 	p.append(to)
 	return p
 
@@ -429,6 +443,8 @@ func _in_the_way() -> bool:
 	for c in game.train.crossings:
 		if c.closed and c.at.distance_to(player.pos) < 35.0:
 			return false
+	if game.convoy.holds_up(player.pos):
+		return false
 	for a in traffic.agents:
 		var r: Vector2 = a.pos - player.pos
 		var al := r.dot(f)
@@ -464,6 +480,40 @@ func _bumped(a: Traffic.Agent, _force: float) -> void:
 	if a.kind <= Traffic.BIKE_LOAD and angry.size() < 2 and rng.randf() < 0.35:
 		enrage(a)
 	offence("hit")
+
+## Hoot too often and whoever is close lets you know, one at a time.
+func _honked() -> void:
+	_hoots = minf(_hoots + 1.0, HORN_BORED * 2.0)
+	if _hoots < HORN_BORED or _hushed > 0.0:
+		return
+	var who: Object = null
+	var least := HORN_NEAR
+	var jam := 0
+	for a in traffic.agents:
+		var d := a.pos.distance_to(player.pos)
+		if d < HORN_NEAR and a.speed < 1.0:
+			jam += 1
+		if d < least and not a.hunted and not a.fuming and absf(a.lift - player.lift) < 2.2 and not _speaking(a):
+			least = d
+			who = a
+	for w in traffic.walkers:
+		var d := w.pos.distance_to(player.pos)
+		if d < least and w.fallen <= 0.0 and not w.hunted and not _speaking(w):
+			least = d
+			who = w
+	if who == null:
+		return
+	_hushed = rng.randf_range(2.2, 3.6)
+	var h := fmod(GS.minute / 60.0, 24.0)
+	var list := HORN
+	if (h > 22.0 or h < 5.0) and rng.randf() < 0.6:
+		list = HORN_NIGHT
+	elif jam > 4 and player.vel.length() < 1.5 and rng.randf() < 0.5:
+		list = HORN_JAM
+	shout(who, _say(list))
+
+func _speaking(who: Object) -> bool:
+	return shouts.any(func(s): return s[0] == who)
 
 const LIGHT_TEMPER := 0.03         ## how often someone comes after you for a light knock
 

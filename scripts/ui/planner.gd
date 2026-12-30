@@ -21,6 +21,12 @@ var _shown_spot = null
 var loaded := 0
 var drag := -1
 var _route_rects: Array = []
+var stuck := false                  ## the pointer is on whoever is stuck at the roadside
+var needy := false                  ## their job is on show
+var _stuck_off := false             ## it was just dropped, with the pointer still on them
+var _let_go: Fares.Waiting = null  ## whose job was just dropped, with the pointer still on their face
+var aim = null                       ## the stop that was tapped in the route, pointed out on the map
+var _glide: Tween = null
 var _route_card := Rect2()          ## where the passenger's details are
 var _shown := 0                      ## jobs in view in the cargo panel
 var _scroll := 0
@@ -84,6 +90,12 @@ func open(id: String) -> void:
 	loaded = 0
 	_scroll = 0
 	chosen = game.fares.booked
+	_let_go = null
+	stuck = false
+	_stuck_off = false
+	map.max_zoom = CLOSEST
+	aim = null
+	_halt()
 	show()
 	replan()
 	_take_notes()
@@ -142,6 +154,7 @@ var _roll := 0.0             ## how far a finger has pulled the list
 
 func _pull(p: Vector2, by: Vector2) -> void:
 	if _map_rect().has_point(_landed):
+		_halt()
 		map.focus -= by / map.scale
 	elif _left_rect().has_point(_landed):
 		_roll -= by.y
@@ -158,25 +171,37 @@ func _lifted(p: Vector2) -> void:
 
 func _pinched(p: Vector2, ratio: float) -> void:
 	if _map_rect().has_point(p):
+		_halt()
 		map.zoom_at(p, ratio)
 		closeness = map.zoom
 		queue_redraw()
 
+## The wheel, or two fingers on a trackpad, over the map; also on a computer that is played by touch.
+func _zoomed(e: InputEvent) -> bool:
+	var by := 1.0
+	if e is InputEventMagnifyGesture:
+		by = e.factor
+	elif e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		by = 1.25 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8
+	if by == 1.0 or not _map_rect().has_point(e.position):
+		return false
+	_pinched(e.position, by)
+	accept_event()
+	return true
+
 func _gui_input(e: InputEvent) -> void:
+	if _zoomed(e):
+		return
 	if Touch.on():
 		_finger(e)
 		return
 	if e is InputEventMouseMotion and _pan:
+		_halt()
 		map.focus -= e.relative / map.scale
 		queue_redraw()
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_RIGHT:
 			_pan = e.pressed and _map_rect().has_point(e.position)
-			return
-		if e.pressed and _map_rect().has_point(e.position) and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			map.zoom_at(e.position, 1.25 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8)
-			closeness = map.zoom
-			queue_redraw()
 			return
 		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
 			_scroll += 1
@@ -207,8 +232,28 @@ func drop(p: Vector2) -> void:
 		GS.move_stop(drag, to)
 		Sfx.play("load", -6.0)
 		replan()
+	elif _route_rects[drag].has_point(p):
+		point_out(GS.route[drag])
 	drag = -1
 	queue_redraw()
+
+## A tap on a stop in the route slides the map there and marks it.
+func point_out(s: Dictionary) -> void:
+	aim = s
+	_halt()
+	map.layout(_map_rect().grow(-3))
+	var from := map.focus
+	map.focus = GS.stop_pos(s)
+	map.layout(map.rect) # as near to it as the edge of the map allows
+	var to := map.focus
+	map.focus = from
+	_glide = create_tween()
+	_glide.tween_method(func(q: Vector2): map.focus = q; queue_redraw(), from, to, 0.3).set_trans(Tween.TRANS_SINE)
+
+func _halt() -> void:
+	if _glide != null:
+		_glide.kill()
+		_glide = null
 
 func take(p: Dictionary) -> void:
 	if GS.load_parcel(wid, p):
@@ -227,6 +272,7 @@ func give_back(p: Dictionary) -> void:
 ## The parcel whose dot on the map is nearest the mouse, or null.
 func _dot_under(m: Vector2):
 	caller = null
+	stuck = false
 	if not _map_rect().grow(-3).has_point(m):
 		return null
 	map.layout(_map_rect().grow(-3))
@@ -244,10 +290,18 @@ func _dot_under(m: Vector2):
 			least = d
 			best = null
 			caller = w
-	for p in GS.city.pois: # a shop icon in front
-		if (best != null or caller != null) and MapView.listed(p) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) < least:
+	if game.errand.on_offer() and map.shows(game.errand.job.spot.stop):
+		var d := map.to_map(game.errand.job.spot.stop).distance_to(m)
+		if d < least:
+			least = d
 			best = null
 			caller = null
+			stuck = true
+	for p in GS.city.pois: # a shop icon in front
+		if (best != null or caller != null or stuck) and MapView.listed(p) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) < least:
+			best = null
+			caller = null
+			stuck = false
 	return best
 
 ## What a click on a parcel's dot does: [words for it, whether it can be done, the deed].
@@ -271,6 +325,13 @@ func _choose(w: Fares.Waiting) -> void:
 func _fetch(w: Fares.Waiting) -> void:
 	game.fares.ask(w)
 	chosen = w if game.fares.is_booked(w) else null
+	_let_go = null if chosen != null else w # its details and its route go too, until the pointer comes back
+	replan()
+
+## The same for whoever is stuck at the roadside.
+func _help() -> void:
+	game.errand.ask()
+	_stuck_off = not game.errand.booked
 	replan()
 
 func _due_col(p: Dictionary, eta: float) -> Color:
@@ -284,13 +345,19 @@ func _draw() -> void:
 	hover = spot
 	if chosen != null and not chosen in game.fares.on_offer():
 		chosen = null
-	who = caller if caller != null else chosen
+	if caller != _let_go:
+		_let_go = null
+	who = caller if caller != null and caller != _let_go else chosen
+	if not stuck:
+		_stuck_off = false
+	needy = who == null and game.errand.on_offer() and (game.errand.booked or stuck and not _stuck_off)
 	var title: String = GS.poi(wid).name if wid != "" else "Route planner"
 	header(self, 0, title)
 	_draw_left(_left_rect())
 	_draw_map(_map_rect())
 	_draw_route(_right_rect())
 
+const CLOSEST := 14.0              ## how far the map zooms in: a couple of streets
 const ROW := 34.0                  ## a job in the list, and the least it is squeezed to
 const ROW_LEAST := 17.0
 
@@ -322,7 +389,7 @@ func _draw_left(r: Rect2) -> void:
 	var cap := GS.capacity()
 	var used := GS.used()
 	text(r.position + Vector2(6, 3), "Cargo %d/%d" % [used, cap], TEXT)
-	text_right(Vector2(r.end.x - 6, r.position.y + 3), ("%d kg") % roundi(GS.load_kg()), Color("f0a848") if GS.top_heavy() > 0.15 else DIM)
+	text_right(Vector2(r.end.x - 6, r.position.y + 3), ("%d kg") % roundi(GS.load_kg()), Color("f0a848") if maxf(GS.top_heavy(), GS.bulk()) > 0.15 else DIM)
 	var cell := minf(12.0, (r.size.x - 12) / cap)
 	var i := 0
 	for p in GS.cargo:
@@ -405,8 +472,11 @@ func _draw_map(r: Rect2) -> void:
 		hit(r, _choose.bind(null))
 	if who != null:
 		_draw_trip(who)
+	elif needy and not game.errand.booked:
+		_draw_errand()
 	map.sellers(self)
 	map.calls(self, game)
+	map.stuck(self, game)
 	for p in GS.city.pois:
 		if not map.shows(p.stop) or not MapView.listed(p):
 			continue
@@ -436,18 +506,34 @@ func _draw_map(r: Rect2) -> void:
 		map._pin(self, GS.poi("mark").stop, "mark")
 	if map.shows(game.player.pos):
 		map.player(self, game.player.pos, game.player.heading)
+	if aim != null and not GS.route.has(aim):
+		aim = null
+	if aim != null and map.shows(GS.stop_pos(aim)): # corners round it and an arrow from above
+		var c := map.to_map(GS.stop_pos(aim)).floor()
+		for q in [[4.0, INK], [2.0, HIGHLIGHT]]:
+			for sx: float in [-1.0, 1.0]:
+				for sy: float in [-1.0, 1.0]:
+					var o := c + Vector2(sx, sy) * 13.0
+					var fat: float = q[0]
+					draw_rect(Rect2(o - Vector2(4 + sx * 4, 0) - Vector2.ONE * fat * 0.5, Vector2(8, 0) + Vector2.ONE * fat), q[1])
+					draw_rect(Rect2(o - Vector2(0, 4 + sy * 4) - Vector2.ONE * fat * 0.5, Vector2(0, 8) + Vector2.ONE * fat), q[1])
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-9, -30), c + Vector2(9, -30), c + Vector2(0, -16)]), INK)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-6, -28), c + Vector2(6, -28), c + Vector2(0, -19)]), HIGHLIGHT)
 	if spot != null: # last, so that it wins the click from whatever lies under it
 		hit(Rect2(map.to_map(spot.stop) - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _dot_click(spot)[2])
 	if caller != null:
 		var c := map.to_map(caller.spot.stop).floor()
 		hit(Rect2(c - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _fetch.bind(caller))
+	if stuck:
+		var c := map.to_map(game.errand.job.spot.stop).floor()
+		hit(Rect2(c - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _help)
 	if who == null and hover != null and map.shows(hover.stop):
 		var c := map.to_map(hover.stop).floor()
 		draw_rect(Rect2(c - Vector2(11, 11), Vector2(23, 23)), Color.WHITE, false, 2.0)
-	elif who == null:
+	elif who == null and not stuck:
 		for p in GS.city.pois:
 			if MapView.listed(p) and Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
-				var tip: String = ("Yours: " if p.kind == "home" and GS.mine(p.id) else {"home": "To rent: ", "gym": "Training: ", "gear": "Gear: ", "bank": "Bank: "}.get(p.kind, "")) + p.name + (", %s a night" % GS.cash(p.data.rent) if p.kind == "home" and not GS.mine(p.id) else "") + (", closed until 06:00" if p.kind == "warehouse" and not GS.depot_open(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
+				var tip: String = ("Yours: " if p.kind == "home" and GS.mine(p.id) else {"home": "To rent: ", "gym": "Training: ", "gear": "Hats and clothes: ", "tech": "Watches and phones: ", "bank": "Bank: "}.get(p.kind, "")) + p.name + (", %s a night" % GS.cash(p.data.rent) if p.kind == "home" and not GS.mine(p.id) else "") + (", closed until 06:00" if p.kind == "warehouse" and not GS.depot_open(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
 				tip = fit(Touch.words(tip), r.size.x - 14)
 				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
 				text(r.position + Vector2(6, 3), tip, TEXT)
@@ -481,6 +567,43 @@ func _draw_trip(w: Fares.Waiting) -> void:
 				draw_rect(Rect2(c + Vector2(1, -11), Vector2(9, 6)), RIDE_COL)
 
 const RIDE_COL := Color("56c8ff")
+const HELP_COL := Color("ffb45a")
+
+## Somebody stuck, the nearest place that has what they need, and the way between.
+func _draw_errand() -> void:
+	var w: Errand.Stuck = game.errand.job
+	if _trip.is_empty() or not is_same(_trip[0], w):
+		_trip = [w, GS.graph.path_to(GS.graph.explore({"edge": w.spot.edge, "s": w.spot.s}, GS.minute, GS.pace(), GS.live_traffic()), w.shop)]
+	map.path(self, _trip[1].points, INK, 5.0)
+	map.path(self, _trip[1].points, HELP_COL, 3.0)
+	for p: Vector2 in [w.spot.stop, w.shop.stop]:
+		if map.shows(p):
+			draw_rect(Rect2(map.to_map(p).floor() - Vector2(9, 9), Vector2(19, 19)), GOLD, false, 2.0)
+
+const HELP_TALL := 82.0
+
+## Everything about helping them, in the route panel.
+func _help_card(q: Rect2) -> void:
+	var x: Errand = game.errand
+	var w := x.job
+	var at := q.position
+	hit(q, func(): pass)
+	box(q, PANEL2, HELP_COL)
+	Glyphs.put(self, x.icon(), at + Vector2(6, 7), 2)
+	text(at + Vector2(29, 3), fit(w.name, q.size.x - 34), TEXT)
+	text(at + Vector2(29, 17), "until " + GS.clock_text(w.until), LIME if x.booked else DIM)
+	text_right(Vector2(q.end.x - 6, at.y + 3), GS.cash(w.fee), GOLD)
+	if x.booked:
+		var c := Rect2(q.end.x - 21, at.y + 18, 17, 15)
+		box(c, RED.darkened(0.45) if c.has_point(mouse) else RED.darkened(0.7), RED)
+		text_mid(Vector2(c.get_center().x + 1, c.position.y - 1), "x", TEXT)
+		hit(c, _help, "Cancel job")
+		labels["Cancel job"] = c
+	var s: Dictionary = Errand.SORTS[w.sort]
+	text(at + Vector2(6, 35), s.title, HELP_COL)
+	text_right(Vector2(q.end.x - 6, at.y + 35), "%.1f km" % (w.metres / 1000.0), DIM)
+	text(at + Vector2(6, 49), fit(("Take them " if w.have else "Fetch ") + s.what, q.size.x - 12), TEXT)
+	text(at + Vector2(6, 63), fit(w.spot.label if w.have else "from " + w.shop.name, q.size.x - 12), DIM)
 
 func _card_tall() -> float:
 	return 98.0 + (14.0 if who.trip != "" else 0.0) + (14.0 if width(_ends(who)) > _right_rect().size.x - 20.0 else 0.0)
@@ -571,6 +694,10 @@ func _draw_route(r: Rect2) -> void:
 		bottom -= _card_tall() + 2
 		_route_card = Rect2(r.position.x + 3, bottom + 2, r.size.x - 6, _card_tall())
 		_job_card(_route_card, who)
+	elif needy:
+		bottom -= HELP_TALL + 2
+		_route_card = Rect2(r.position.x + 3, bottom + 2, r.size.x - 6, HELP_TALL)
+		_help_card(_route_card)
 	var rh := 28.0
 	if n * rh > bottom - y: # squeeze long routes to one line per stop
 		rh = maxf(13.0, floorf((bottom - y) / n))
@@ -583,6 +710,8 @@ func _draw_route(r: Rect2) -> void:
 		if y + rh <= bottom + 1:
 			var over := rr.has_point(mouse)
 			box(rr, PANEL2.lightened(0.15) if drag == i else (PANEL2.lightened(0.06) if over else PANEL2))
+			if Touch.on():
+				hit(rr, point_out.bind(s))
 			var eta: float = plan[i].eta if i < plan.size() else 0.0
 			if s.has("pkg"):
 				var p := GS.parcel(s.pkg)
@@ -610,11 +739,15 @@ func _draw_route(r: Rect2) -> void:
 				hit(xr, func(): GS.toggle_poi(p.id); replan())
 			if drag == i:
 				draw_rect(rr, GOLD, false, 1.0)
+			elif aim == s:
+				draw_rect(rr, HIGHLIGHT, false, 1.0)
 		if s.has("pkg"):
 			var p := GS.parcel(s.pkg)
 			fees += p.fee
 			if i < plan.size() and plan[i].eta > p.due:
 				late += 1
+		elif s == Errand.STOP and game.errand.job != null:
+			fees += game.errand.job.fee
 		y += rh
 	if drag >= 0:
 		draw_rect(Rect2(r.position.x + 3, mouse.y, r.size.x - 6, 1), GOLD)

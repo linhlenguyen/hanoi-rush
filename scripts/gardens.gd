@@ -255,7 +255,38 @@ static func flowers(b: CityBuilder, half: Vector2, title: String) -> void:
 
 # ---------------------------------------------------------------- the square
 ## Paving in two colours, a monument or a fountain, flags, and rows of trees round it.
+## One too narrow for a fountain: a statue in the middle, and flowers, trees and benches down its length.
+static func _strip(b: CityBuilder, half: Vector2, title: String) -> void:
+	b._flat(Vector2.ZERO, half, 0.045, PAVE)
+	for s: float in [-1.0, 1.0]:
+		b._flat(Vector2(0, (half.y - 0.5) * s), Vector2(half.x, 0.22), 0.06, DARK_PAVE)
+	for i in int(half.x * 2.0 / 4.0):
+		b._flat(Vector2(-half.x + 2.0 + i * 4.0, 0), Vector2(0.14, half.y), 0.055, DARK_PAVE)
+	BaDinh.statue(b)
+	var n := maxi(1, int((half.x - 5.0) / 6.4))
+	for s: float in [-1.0, 1.0]:
+		for i in n:
+			var x := (5.2 + i * 6.4) * s
+			if i % 2 == 0:
+				_bed(b, Vector2(x, 0), Vector2(4.2, 2.0))
+				BaDinh._lamp(b, x + 3.0 * s, 0)
+			else:
+				_box(b, Vector2(x, 0), 0.2, Vector3(1.9, 0.4, 1.9), Color("d9d4c8"))
+				_wall(b, Vector2(x, 0), Vector2(0.95, 0.95), 0.5)
+				_grown(b, "sau", Vector2(x, 0), b.rng.randf_range(0.7, 0.85), 0.4)
+				for t: float in [-1.0, 1.0]:
+					b.bench(Vector2(x, 1.9 * t), D * t)
+	if title != "":
+		var p := Vector2(5.6, half.y - 0.6)
+		_box(b, p, 0.55, Vector3(5.2, 1.1, 0.5), Color("8c8880"))
+		_wall(b, p, Vector2(2.6, 0.25), 1.1)
+		for s: float in [-1.0, 1.0]:
+			b._sign("@" + title.to_upper(), p + Vector2(0, 0.27 * s), 0.6, 5.0, 0.72, D * s)
+
 static func square(b: CityBuilder, half: Vector2, title: String) -> void:
+	if half.y < 6.5:
+		_strip(b, half, title)
+		return
 	b._flat(Vector2.ZERO, half, 0.02, PAVE)
 	var n := Vector2i(maxi(2, roundi(half.x / 2.5)), maxi(2, roundi(half.y / 2.5)))
 	for i in range(1, n.x):

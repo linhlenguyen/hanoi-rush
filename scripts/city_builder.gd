@@ -80,6 +80,41 @@ class Batch:
 			nodes.append(mi)
 		chunks.clear()
 
+const PLANTS := {"reeds": 0.9, "banana": 0.9, "bamboo": 0.8, "papaya": 0.5, "areca": 0.4, "longan": 0.6, "jackfruit": 0.6, "tree": 0.4, "willow": 0.4, "sau": 0.5, "rice": 0.2, "banyan": 0.8, "kapok": 0.6}
+var weeded := {}                      ## how many of each were pulled up
+
+## Nothing grows up through a bridge, nor out of the road at the end of one: [half the width of a
+## plant, for one of size 1] above.
+func _weed() -> void:
+	for k: String in PLANTS:
+		if not _b.has(k):
+			continue
+		var tall: float = _b[k].mesh.get_aabb().end.y
+		for c: Array in _b[k].chunks.values():
+			var keep := range(c[0].size()).filter(func(i): return not _in_bridge(c[0][i], tall, PLANTS[k]))
+			if keep.size() < c[0].size():
+				weeded[k] = weeded.get(k, 0) + c[0].size() - keep.size()
+				for j in c.size():
+					var all: Array = c[j]
+					c[j] = keep.map(func(i): return all[i])
+
+func _in_bridge(at: Transform3D, tall: float, wide: float) -> bool:
+	var p := Vector2(at.origin.x, at.origin.z)
+	var r := wide * at.basis.x.length()
+	for e in graph.decks:
+		if not e.bridge:
+			continue
+		var s := (p - e.pa).dot(e.dir)
+		if s < -30.0 or s > e.length + 30.0 or absf((p - e.pa).dot(e.right)) > e.half + 0.35 + r:
+			continue
+		if s < 0.0 or s > e.length: # the road that leads up to it
+			var way := graph.edges[graph.locate(p).edge]
+			if Geometry2D.get_closest_point_to_segment(p, way.pa, way.pb).distance_to(p) < way.half + r:
+				return true
+		elif at.origin.y + tall * at.basis.y.length() > e.top(s) - 1.3 and at.origin.y < e.top(s) + 0.5: # not what stands beside a road above it
+			return true
+	return false
+
 const PASTELS := ["f0dfae", "bfe0d2", "f2c9b8", "cfdcf0", "e8d2e4", "f4eed8", "d5e6b8", "f0c987"]
 const CONCRETES := ["d8d6cf", "f0eee8", "b9bab6", "8f9498", "cbbfae"]
 const LIMEWASH := ["d9b968", "cfc6a8", "c9a85e", "b7bfa6", "d8cfb8"]
@@ -162,6 +197,7 @@ func build(g: RoadGraph) -> void:
 	_b.house = Batch.new(cube, facade, 420.0)
 	_b.cube = Batch.new(cube, pm, 230.0)
 	_b.far = Batch.new(cube, pm, 900.0)
+	_b.star = Batch.new(Models.get_mesh("star"), pm, 900.0)
 	_b.gable = Batch.new(Models.get_mesh("gable"), pm, 420.0)
 	_b.tank = Batch.new(Models.get_mesh("drum"), pm, 230.0)
 	_b.drum = Batch.new(Models.get_mesh("drum"), pm, 900.0)
@@ -206,6 +242,9 @@ func build(g: RoadGraph) -> void:
 	_roads()
 	for e in graph.streets:
 		_reserved.add((e.pa + e.pb) * 0.5, e.dir, Vector2(e.length * 0.5 + 0.5, e.half + RoadGraph.WALK[e.type] - 0.06))
+	for n in graph.rings:
+		for i in 4: # nothing stands on a roundabout or its pavement
+			_reserved.add(graph.nodes[n], Vector2.from_angle(i * PI / 4), Vector2(RoadGraph.RING + RoadGraph.WALK[1], 7.8))
 	for t in track_gaps():
 		_reserved.add((t.pa + t.pb) * 0.5, t.dir, Vector2(t.length * 0.5, 2.6))
 	_later = true
@@ -217,6 +256,7 @@ func build(g: RoadGraph) -> void:
 	_embankment()
 	var before := addresses.size()
 	var walls := solid.c.size()
+	Villas.rows(self)
 	_dead_ends()
 	for t in [CityData.AVENUE, CityData.STREET, CityData.ALLEY]:
 		for e in graph.streets:
@@ -252,11 +292,14 @@ func build(g: RoadGraph) -> void:
 	_street_signs()
 	_signals()
 	_barricades()
+	_roundabouts()
+	Canal.build(self)
 	for e in graph.decks:
 		if e.under:
 			Tunnel.build(self, e)
 		elif not e.bridge:
 			Flyover.build(self, e)
+	_weed()
 	_measure()
 	_measure_crowns()
 	for k in _b:
@@ -460,6 +503,10 @@ func block(p: Vector2, y: float, size: Vector3, out: Vector2, col: Color, glow :
 func landmark(p: Vector2, y: float, size: Vector3, out: Vector2, col: Color, glow := 0.0) -> void:
 	put("far", p, y, size, out, Color(col.r, col.g, col.b, glow))
 
+## The yellow star on a flag this tall, whose cloth faces `out`.
+func flag_star(p: Vector2, y: float, tall: float, out: Vector2, deep := 0.16) -> void:
+	put("star", p, y, Vector3(tall * 0.72, tall * 0.72, deep), out, Color(1.0, 0.86, 0.16, 0.4))
+
 func _pick(list: Array) -> Color:
 	return Color(list[rng.randi() % list.size()])
 
@@ -476,7 +523,7 @@ func _sign(text: String, p: Vector2, y: float, w: float, h: float, out: Vector2)
 func _roads() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/ground.gdshader")
-	Tunnel.open(mat, graph)
+	Tunnel.open(mat, graph, true)
 	var k := MeshKit.new()
 	var pave := Color("a39a8c")
 	Outskirts.roads(self, k)
@@ -525,7 +572,9 @@ func _roads() -> void:
 	for e in graph.streets:
 		var s0 := graph.node_trim[e.a] + e.clear[0] + 3.6
 		var s1 := e.length - graph.node_trim[e.b] - e.clear[1] - 3.6
-		if e.type == CityData.AVENUE:
+		if e.canal:
+			pass # the water is the middle line
+		elif e.type == CityData.AVENUE:
 			for lat in [-0.18, 0.18]:
 				_strip(k, e, lat - 0.08, lat + 0.08, s0, s1, 0.052, Color("d8b13f"))
 			var s := s0
@@ -682,7 +731,10 @@ func _disc(k: MeshKit, n: int, extra: float, y: float, col: Color) -> void:
 	var r := 0.0
 	for ei in graph.node_edges[n]:
 		r = maxf(r, graph.edges[ei].half)
+	if graph.rings.has(n):
+		r = RoadGraph.RING
 	r += extra
+	var sides := 48 if graph.rings.has(n) else 14
 	var c := v3(graph.nodes[n], y + Terrain.h(graph.nodes[n]))
 	var uneven := false
 	for ei in graph.node_edges[n]:
@@ -697,9 +749,9 @@ func _disc(k: MeshKit, n: int, extra: float, y: float, col: Color) -> void:
 					q.append(v3(p, Terrain.h(p) + y))
 				k.quad(q[0], q[1], q[2], q[3], Vector3.UP, col)
 		return
-	for i in 14:
-		var a := TAU * i / 14.0
-		var b := TAU * (i + 1) / 14.0
+	for i in sides:
+		var a := TAU * i / sides
+		var b := TAU * (i + 1) / sides
 		k.tri(c, c + Vector3(cos(a), 0, sin(a)) * r, c + Vector3(cos(b), 0, sin(b)) * r, Vector3.UP, col)
 
 # ---------------------------------------------------------------- buildings
@@ -781,6 +833,8 @@ func _frontage(e: RoadGraph.Edge, side: int) -> void:
 		var district := CityData.district_of(mid)
 		var old: bool = e.name in ["Thanh Niên", "Lạc Long Quân", "Nghi Tàm"] and Landmarks._lanes(self, e, e.at(s, (line + 14.0) * side), side)
 		var style := _style_for(e, district, old)
+		if Villas.plain(mid):
+			style = [0, 6, 7, 8][rng.randi() % 4]
 		var french := Villas.here(e, mid)
 		if french:
 			var taken := Villas.place(self, e, side, s, line)
@@ -977,7 +1031,7 @@ func _dress(front: Vector2, out: Vector2, along: Vector2, w: float, style: int, 
 			var fp := front + out * 0.9 + along * w * 0.4
 			block(fp, 3.9, Vector3(0.05, 0.05, 1.8), out, Color("c8c8c8"))
 			block(fp + out * 0.5, 3.45, Vector3(0.06, 0.8, 1.1), out, Color("d8241c"), 0.12)
-			block(fp + out * 0.5, 3.45, Vector3(0.09, 0.28, 0.28), out, Color("ffd428"), 0.25)
+			flag_star(fp + out * 0.5, 3.45, 0.8, out.orthogonal(), 0.1)
 
 ## Alley houses hang something off nearly every floor: railings, stone
 ## balustrades, timber galleries or iron cages, with plants and washing.
@@ -1333,6 +1387,8 @@ func _alley_fits(e: RoadGraph.Edge, s: float, side: int, half: float, end: float
 func _stall_fits(e: RoadGraph.Edge, s: float, side: int, half: float, end: float) -> bool:
 	if s + half * 2.0 > end or _blocked(e, s, side) or _blocked(e, s + maxf(0.0, half * 2.0 - 3.0), side):
 		return false
+	if _at_pumps(e, s + half, side, half):
+		return false
 	if side == _pole_side(e):
 		for at in _poles(e):
 			if absf(at - s - half) < half + 0.25:
@@ -1341,8 +1397,12 @@ func _stall_fits(e: RoadGraph.Edge, s: float, side: int, half: float, end: float
 		return false
 	return true
 
+## Whether something this wide would stand in the way in to a petrol station.
+func _at_pumps(e: RoadGraph.Edge, s: float, side: int, half: float) -> bool:
+	return pois.any(func(q): return q.kind == "fuel" and q.edge == e.id and q.side == side and absf(q.s - s) < 11.0 + half)
+
 ## Streets under two rows of tall old trees, as on Phan Đình Phùng.
-const LEAFY := ["Phan Đình Phùng", "Hoàng Diệu", "Hùng Vương", "Điện Biên Phủ", "Trần Phú", "Nguyễn Thái Học", "Kim Mã", "Liễu Giai", "Giảng Võ",
+const LEAFY := ["Phan Đình Phùng", "Hoàng Diệu", "Hùng Vương", "Điện Biên Phủ", "Trần Phú", "Nguyễn Thái Học", "Kim Mã", "Liễu Giai", "Giảng Võ", "Tôn Đức Thắng", "Cát Linh",
 	"Trần Hưng Đạo", "Lý Thường Kiệt", "Hai Bà Trưng", "Bà Triệu", "Tràng Thi", "Lò Đúc", "Nguyễn Chí Thanh", "Thanh Niên", "Võ Nguyên Giáp",
 	"Độc Lập", "Bắc Sơn", "Lê Hồng Phong", "Nguyễn Tri Phương"]
 const TALL_GAP := 7.4                  ## metres between them
@@ -1464,7 +1524,7 @@ func _furniture(e: RoadGraph.Edge) -> void:
 				s += rng.randf_range(4.0, 7.0)
 			elif r < leafy + 0.22:
 				var n := rng.randi_range(2, 6)
-				if lined and solid.overlaps(e.at(s + (n - 1) * 0.36, (kerb + 0.55) * side), e.dir, Vector2(n * 0.36, 0.8)):
+				if _at_pumps(e, s + (n - 1) * 0.36, side, n * 0.36) or lined and solid.overlaps(e.at(s + (n - 1) * 0.36, (kerb + 0.55) * side), e.dir, Vector2(n * 0.36, 0.8)):
 					s += 1.5
 					continue
 				for i in n: # a neat rank of parked scooters
@@ -1720,6 +1780,9 @@ func _off_road(p: Vector2, margin: float) -> bool:
 		var e := graph.edges[ei]
 		if Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) < e.half + margin:
 			return false
+	for n in graph.rings:
+		if graph.nodes[n].distance_to(p) < RoadGraph.RING + margin:
+			return false
 	return true
 
 func _blocked(e: RoadGraph.Edge, s: float, side: int) -> bool:
@@ -1858,6 +1921,39 @@ func _street_signs() -> void:
 			_plaque("#" + e.name, p, 2.75, 2.5, 0.55, e.dir)
 
 ## Red and white barriers from kerb to kerb where a street is closed for good, bollards on the pavements.
+## The island in the middle of a roundabout: a painted kerb, flower beds, a monument and an arrow for every arm.
+func _roundabouts() -> void:
+	for n in graph.rings:
+		var c := graph.nodes[n]
+		var r := RoadGraph.ISLAND
+		_reseed("round", c)
+		for i in 32: # the kerb, red and white
+			var d := Vector2.from_angle(TAU * i / 32.0)
+			landmark(c + d * (r - 0.2), 0.2, Vector3(TAU * r / 32.0 + 0.03, 0.4, 0.4), d, Color("c8332b") if i % 2 else Color("f2efe6"))
+		for q in [[r - 0.4, 0.3, Color("6a9a46")], [3.9, 0.36, Color("c6beaf")], [2.4, 0.62, Color("e2ddd0")]]:
+			Landmarks._round(self, "drum", c, q[1] - 0.5, Vector3(q[0] * 2.0, 1.0, q[0] * 2.0), q[2])
+		for i in 28: # flowers in two colours
+			var d := Vector2.from_angle(TAU * (i + 0.5) / 28.0)
+			landmark(c + d * 5.0, 0.52, Vector3(0.95, 0.45, 1.3), d, Color(Gardens.FLOWERS[i / 4 % 3]))
+		for i in 4: # three sails round a lamp, and four lights
+			var d := Vector2.from_angle(TAU * i / 4.0 + 0.4)
+			BaDinh._lamp(self, c.x + d.x * 3.2, c.y + d.y * 3.2)
+		for i in 3:
+			var d := Vector2.from_angle(TAU * i / 3.0)
+			for j in 6:
+				landmark(c + d * (1.35 - j * 0.2), 1.1 + j * 1.25, Vector3(1.0 - j * 0.1, 1.35, 0.35), d, Color("d9d4c6").lightened(0.03 * j))
+		Landmarks._round(self, "dome", c, 7.9, Vector3(1.5, 1.5, 1.5), Color("f0b93a"), 0.7)
+		for i in 4:
+			solid.add(c, Vector2.from_angle(i * PI / 4), Vector2(r, r * 0.42), 0.7)
+		for ei in graph.node_edges[n]:
+			var e := graph.edges[ei]
+			var out := e.dir if e.a == n else -e.dir
+			var side := out.orthogonal() # traffic is sent to its right, as it comes in
+			landmark(c + out * (r - 0.9), 1.0, Vector3(2.5, 0.85, 0.12), out, Color("25507e"))
+			for s: float in [-0.7, 0.0, 0.7]:
+				for t: float in [-1.0, 1.0]:
+					_b.far.add(Transform3D(facing(out) * Basis(Vector3.BACK, 0.7 * t).scaled_local(Vector3(0.42, 0.13, 0.1)), v3(c + out * (r - 0.82) + side * s, 1.0 + 0.13 * t)), Color(0.96, 0.96, 0.92, 0.25))
+
 func _barricades() -> void:
 	for e in graph.streets:
 		if not e.closed:
@@ -1949,7 +2045,7 @@ func _lots() -> void:
 	for o in Company.OFFICES:
 		_lot(o, "office", 9.0, 9.0)
 	for s in Gear.SHOPS:
-		_lot(s, "gear", 9.0, 8.0)
+		_lot(s, "gear" if s.sells == Gear.FASHION else "tech", 9.0, 8.0)
 	for s in Gear.GYMS:
 		_lot(s, "gym", 11.0, 9.0)
 	for s in Bank.BRANCHES:
@@ -2008,7 +2104,7 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 				solid.add(p, e.dir, Vector2(0.5, 0.5), 1.0)
 		"home", "office":
 			_home(d, c, e.dir, out)
-		"gear", "gym", "bank":
+		"gear", "tech", "gym", "bank":
 			_parlour(d, kind, c, e.dir, out, w, depth)
 		"garage":
 			solid.add(c, e.dir, Vector2(w * 0.5, depth * 0.5), 6.0)
@@ -2080,6 +2176,20 @@ func _parlour(d: Dictionary, kind: String, c: Vector2, along: Vector2, out: Vect
 			block(q, 0.3 + i * 0.4, Vector3(1.1, 0.07, 0.07), out, Color("b9bec6"))
 			for t: float in [-0.45, 0.45]:
 				block(q + along * t, 0.3 + i * 0.4, Vector3(0.12, 0.34, 0.34), out, Color("23262e"))
+	elif kind == "tech":
+		for s: float in [-1.0, 1.0]: # a phone and a watch as tall as you, on stands
+			var q := yard + along * w * 0.33 * s
+			block(q, 0.2, Vector3(1.2, 0.4, 0.7), out, Color("4a4f57"))
+			solid.add(q, along, Vector2(0.6, 0.35), 2.6)
+			if s < 0.0:
+				block(q, 1.55, Vector3(1.1, 2.3, 0.2), out, Color("23262e"))
+				block(q + out * 0.11, 1.6, Vector3(0.94, 1.9, 0.04), out, Color("6fc3f0"), 0.7)
+			else:
+				block(q, 1.55, Vector3(0.5, 2.3, 0.14), out, Color("2c2e36"))
+				block(q + out * 0.06, 1.55, Vector3(1.1, 1.1, 0.24), out, Color("c9ccd2"))
+				block(q + out * 0.19, 1.55, Vector3(0.9, 0.9, 0.04), out, Color("f6f3ea"), 0.4)
+				block(q + out * 0.22, 1.72, Vector3(0.08, 0.4, 0.04), out, Color("23262e"))
+				block(q + out * 0.22 + along * 0.14, 1.55, Vector3(0.32, 0.08, 0.04), out, Color("23262e"))
 	else:
 		for i in 3: # dummies dressed for the season
 			var q: Vector2 = yard + along * w * [-0.4, -0.27, 0.36][i]
@@ -2615,7 +2725,7 @@ func _flag_tower(c: Vector2) -> void:
 	landmark(c, 15.0, Vector3(4.4, 13, 4.4), Vector2.DOWN.rotated(PI / 4), b.lightened(0.02))
 	landmark(c, 26.0, Vector3(0.3, 9, 0.3), Vector2.DOWN, Color("cfcfcf"))
 	landmark(c + Vector2(3.6, 0), 28.2, Vector3(7, 4.4, 0.15), Vector2.DOWN, Color("da251d"), 0.35)
-	landmark(c + Vector2(3.6, 0), 28.2, Vector3(1.7, 1.7, 0.24), Vector2.DOWN, Color("ffdf2b"), 0.5)
+	flag_star(c + Vector2(3.6, 0), 28.2, 4.4, Vector2.DOWN, 0.24)
 
 func _river() -> void:
 	# Mosaic wall on the dyke, the Red River and Long Bien bridge behind it.

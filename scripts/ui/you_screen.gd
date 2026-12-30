@@ -3,7 +3,7 @@ class_name YouScreen extends PixelUI
 
 var planner: Planner
 var _stage := BikeStage.new()
-var _leaf := {}                 ## slot -> which lot of its things you are looking at
+var _leaf := {}                 ## slot -> the first of its things to show, for those with several pages
 
 func _ready() -> void:
 	add_child(_stage)
@@ -22,8 +22,13 @@ func _process(dt: float) -> void:
 
 func _wear(id: String) -> void:
 	GS.wear(id)
+	var slot: String = Gear.ITEMS[id].slot
+	_leaf[slot] = _yours(slot).find(id) # stay on its page, however many fit on one
 	GS.save_game()
 	_stage.put(GS.bike, true)
+
+func _yours(slot: String) -> Array:
+	return Gear.ITEMS.keys().filter(func(id): return GS.gear.has(id) and Gear.ITEMS[id].slot == slot)
 
 func _draw() -> void:
 	fresh()
@@ -32,14 +37,26 @@ func _draw() -> void:
 	if tall():
 		var w := size.x - 12
 		_bike_panel(Rect2(6, top, w, 164))
-		_gear_panel(Rect2(6, top + 168, w, 20 + 4 * 36))
-		_skills_panel(Rect2(6, top + 336, w, 20 + GS.UPGRADES.size() * 26))
+		var more := _taller()
+		_gear_panel(Rect2(6, top + 168, w, 20 + 4 * 36 + more))
+		_skills_panel(Rect2(6, top + 336 + more, w, minf(24 + GS.UPGRADES.size() * 26 + _longer(w), size.y - top - 340 - more)))
 	else:
 		var h := size.y - top - 6
-		var w := floorf((size.x - 24) / 3.0)
-		_bike_panel(Rect2(6, top, w, h))
-		_gear_panel(Rect2(12 + w, top, w, h))
-		_skills_panel(Rect2(18 + w * 2, top, w, h))
+		var more := floorf((size.x - 640.0) / 3.0)
+		var bike := 182.0 + more # as wide as the longest line in each
+		var train := 226.0 + more
+		_bike_panel(Rect2(4, top, bike, h))
+		_gear_panel(Rect2(8 + bike, top, size.x - 16 - bike - train, h))
+		_skills_panel(Rect2(size.x - 4 - train, top, train, h))
+
+func _taller() -> float: ## for what you wear that needs a second line
+	return MORE * Gear.SLOTS.keys().filter(func(s): return two_lines(GS.worn[s])).size()
+
+func _longer(wide: float) -> float: ## and for training that does
+	var n := 0
+	for u in GS.UPGRADES.values():
+		n += _wrap(u.desc, wide - 40).size() - 1
+	return MORE * n
 
 func _bike_panel(r: Rect2) -> void:
 	box(r)
@@ -65,7 +82,7 @@ func _bike_panel(r: Rect2) -> void:
 		_pips(Vector2(r.position.x + 8, y), r.size.x - 16, p.name, GS.owned[GS.bike].lv[i], p.cost.size())
 		y += 15
 	if not up:
-		text(Vector2(r.position.x + 8, y + 2), "Parts are fitted at a garage", DIM)
+		text_mid(Vector2(r.get_center().x, y + 2), "Parts are fitted at a garage", DIM)
 
 func _pips(at: Vector2, wide: float, name: String, level: int, levels: int) -> void:
 	text(at, name, TEXT if level > 0 else DIM)
@@ -76,25 +93,36 @@ func _gear_panel(r: Rect2) -> void:
 	box(r)
 	text(r.position + Vector2(8, 3), "Gear", GOLD)
 	text_right(Vector2(r.end.x - 8, r.position.y + 3), "tap to change" if Touch.on() else "click to change", DIM)
-	var step := 36.0 if tall() else minf(68.0, floorf((r.size.y - 22) / 4.0))
+	var step := 36.0 if tall() else minf(68.0, floorf((r.size.y - 22 - _taller()) / 4.0))
 	var y := r.position.y + 20
 	for slot in Gear.SLOTS:
 		var on: String = GS.worn[slot]
-		var mine := Gear.ITEMS.keys().filter(func(id): return GS.gear.has(id) and Gear.ITEMS[id].slot == slot)
-		var q := Rect2(r.position.x + 5, y, r.size.x - 10, step - 4)
+		var mine := _yours(slot)
+		var rows := 2 if two_lines(on) else 1
+		var high := step + MORE * (rows - 1)
+		var q := Rect2(r.position.x + 5, y, r.size.x - 10, high - 4)
 		box(q, PANEL2)
 		text(q.position + Vector2(6, 2), Gear.ITEMS[on].name if on != "" else Gear.BARE[slot], TEXT if on != "" else DIM)
-		var say: String = Gear.ITEMS[on].desc if on != "" else ("Sold in gear shops" if mine.is_empty() else "Pick one")
+		var say: String = Gear.ITEMS[on].desc if on != "" else (("Sold in fashion shops" if slot in Gear.FASHION else "Sold in electronics shops") if mine.is_empty() else "Pick one")
 		var low := step > 60.0 # room for the tiles underneath
 		var fits := int((q.size.x - 6) / 28.0) if low else 5
+		var wide := 28.0
+		if not low: # fewer tiles beside a long line, so that it can be read
+			while fits > 3 and _wrap(say, q.size.x - 9 - mini(mine.size(), fits) * wide).size() > rows:
+				fits -= 1
+			if _wrap(say, q.size.x - 9 - mini(mine.size(), fits) * wide).size() > rows:
+				wide = 26.0
 		var pages := 1
 		var leaf := 0
 		if mine.size() > fits: # the last place turns to the others
 			pages = ceili(mine.size() / float(fits - 1))
-			leaf = _leaf.get(slot, maxi(0, mine.find(on)) / (fits - 1)) % pages
+			leaf = maxi(0, _leaf.get(slot, mine.find(on))) / (fits - 1) % pages
 			mine = mine.slice(leaf * (fits - 1), (leaf + 1) * (fits - 1))
-		var x := q.end.x - 3 - (mine.size() + int(pages > 1)) * 28
-		text(q.position + Vector2(6, 16), fit(say, q.size.x - 12 if low else x - q.position.x - 10), LIME if on != "" and not Gear.ITEMS[on].gives.is_empty() else DIM)
+		var x := q.end.x - 2 - (mine.size() + int(pages > 1)) * wide
+		var room := q.size.x - 12 if low else x - q.position.x - 7
+		var lines := _wrap(say, room) if rows > 1 else [fit(say, room)]
+		for i in lines.size():
+			text(q.position + Vector2(6, 16 + i * MORE), lines[i], LIME if on != "" and not Gear.ITEMS[on].gives.is_empty() else DIM)
 		var ty := q.end.y - 28 if low else q.position.y + floorf((q.size.y - 26) * 0.5)
 		if low:
 			x = q.position.x + 5
@@ -104,27 +132,29 @@ func _gear_panel(r: Rect2) -> void:
 			labels["wear " + id] = t
 			box(t, PANEL if not over else APP, GOLD if id == on else LINE)
 			draw_texture(gear_icon(id), t.position + Vector2(1, 1))
-			x += 28
+			x += wide
 		if pages > 1:
 			var t := Rect2(x, ty, 26, 26)
-			var over := hit(t, func(): _leaf[slot] = leaf + 1)
+			var over := hit(t, func(): _leaf[slot] = (leaf + 1) % pages * (fits - 1))
 			labels["more " + slot] = t
 			box(t, PANEL if not over else APP, LINE)
 			text_mid(t.get_center() - Vector2(0, 8), ">", TEXT)
-		y += step
+		y += high
 
 func _skills_panel(r: Rect2) -> void:
 	box(r)
 	text(r.position + Vector2(8, 3), "Training", GOLD)
 	text_right(Vector2(r.end.x - 8, r.position.y + 3), "at gyms and clubs", DIM)
 	var y := r.position.y + 21
-	var step := 26.0 if tall() else minf(42.0, floorf((r.size.y - 74) / GS.UPGRADES.size()))
+	var step := minf(26.0 if tall() else 42.0, floorf((r.size.y - (20 if tall() else 74) - _longer(r.size.x)) / GS.UPGRADES.size()))
 	for id in GS.UPGRADES:
 		var u: Dictionary = GS.UPGRADES[id]
 		draw_texture(skill_icon(id), Vector2(r.position.x + 7, y))
 		_pips(Vector2(r.position.x + 36, y - 1), r.size.x - 44, u.name, GS.up[id], u.cost.size())
-		text(Vector2(r.position.x + 36, y + 12), fit(u.desc, r.size.x - 44), DIM)
-		y += step
+		var say := _wrap(u.desc, r.size.x - 40)
+		for i in say.size():
+			text(Vector2(r.position.x + 36, y + 12 + i * MORE), say[i], DIM)
+		y += step + MORE * (say.size() - 1)
 	if not tall():
 		y += 4
 		for l in [["Level", GS.LEVELS[GS.level()][1]], ["Rating", "%.2f" % GS.rating], ["Deliveries", str(GS.delivered_total)]]:

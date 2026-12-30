@@ -120,16 +120,16 @@ func _card(r: Rect2) -> void:
 	var x := r.position.x + (162 if not roomy else 248)
 	var n := 0
 	var long := (90.0 if not roomy else r.size.x - 344.0) if not tall() else r.size.x - 258.0
-	for s in [["Speed", "speed", 12.0, 23.0], ["Pull", "pull", 3.0, 10.8], ["Grip", "grip", -0.8, 4.0], ["Cargo", "slots", 0.0, 26.0],
-			["Range", "range", 0.0, 6600.0], ["Smooth ride", "soft", 1.15, 0.1], ["Running cost", "fill", 0.0, 1.0]]:
+	for s in [["Speed", "speed", 12.0, 23.0], ["Acceleration", "pull", 3.0, 10.8], ["Grip", "grip", -0.8, 4.0], ["Cargo", "slots", 0.0, 26.0],
+			["Range", "range", 0.0, 6600.0], ["Strength", "carry", 40.0, 420.0], ["Running cost", "fill", 0.0, 1.0]]:
 		var y := r.position.y + 29 + n * 11
 		text(Vector2(x, y - 2), s[0], DIM)
-		var v := GS.stat(s[1], pick)
+		var v := GS.strength(pick) if s[1] == "carry" else GS.stat(s[1], pick)
 		if s[1] == "fill": # what a kilometre costs, the shorter the better
 			var km := GS.stat("fill", pick) / GS.stat("range", pick)
 			bar(Rect2(x + 88, y + 3, long, 5), km / 0.0135, Color("e0a43a"))
 		else:
-			var g: float = GS.BIKES[pick][s[1]]
+			var g: float = GS.BIKES[pick][s[1]] * (GS.BIKES[pick].pull / GS.GRUNT if s[1] == "carry" else 1.0)
 			bar(Rect2(x + 88, y + 3, long, 5), (v - s[2]) / (s[3] - s[2]), LIME)
 			bar(Rect2(x + 88, y + 3, floorf(long * clampf((g - s[2]) / (s[3] - s[2]), 0.0, 1.0)), 5), 1.0, GREEN)
 		n += 1

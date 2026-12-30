@@ -46,11 +46,11 @@ static func cut_to(s: String, k: String, w: float) -> String:
 		s = s.left(-1)
 	return s.strip_edges() + "…"
 
-static func in_lines(s: String, w: float) -> Array:
+static func in_lines(s: String, w: float, face := "body") -> Array:
 	var out := [""]
 	for q in s.split(" "):
 		var longer: String = (out[-1] + " " + q).strip_edges()
-		if wide_of(longer, "body") > w and out[-1] != "":
+		if wide_of(longer, face) > w and out[-1] != "":
 			out.append(q)
 		else:
 			out[-1] = longer
@@ -68,7 +68,7 @@ static func press(ui: Menus, r: Rect2, label: String, cb: Callable, on := true) 
 
 static func draw(ui: Menus) -> void:
 	var up := ui.tall()
-	var card := Vector2(284, 522) if up else Vector2(600, 344)
+	var card := Vector2(284, minf(584, ui.size.y - 12.0)) if up else Vector2(600, 344)
 	var r := Rect2(((ui.size - card) * 0.5).floor(), card)
 	ui.draw_rect(Rect2(r.position + Vector2(5, 5), card - Vector2(3, 3)), Color(0, 0, 0, 0.4))
 	_sheet = load("res://assets/paper/%s.webp" % ("tall" if up else "wide"))
@@ -89,16 +89,18 @@ static func draw(ui: Menus) -> void:
 	y += 6
 	if up:
 		y = _story(ui, Rect2(x, y, wide, 92))
-		y = _crowds(ui, Rect2(x, y, wide, 0), 4)
+		y = _strange(ui, Rect2(x, y, wide, 0))
+		y = _crowds(ui, Rect2(x, y + 2, wide, 0), r.end.y - y - 262.0)
 		y = _weather(ui, Rect2(x, y + 3, wide, 0))
 		_offers(ui, Rect2(x, y + 3, wide, 0))
 	else:
 		var left := floorf(wide * 0.57)
 		_story(ui, Rect2(x, y, left - 8, 100))
-		_weather(ui, Rect2(x, y + 100, left - 8, 0))
-		ui.draw_rect(Rect2(x + left, y, 0.67, 162), FADED)
-		_crowds(ui, Rect2(x + left + 9, y, wide - left - 9, 0), 5)
-		_offers(ui, Rect2(x, y + 166, wide, 0))
+		_strange(ui, Rect2(x, y + 68, left - 8, 0))
+		_weather(ui, Rect2(x, y + 124, left - 8, 0))
+		ui.draw_rect(Rect2(x + left, y, 0.67, 184), FADED)
+		_crowds(ui, Rect2(x + left + 9, y, wide - left - 9, 0), 166.0)
+		_offers(ui, Rect2(x, y + 187, wide, 0))
 	var b := Rect2(mid - 80, r.end.y - 31, 160, 21)
 	press(ui, b, "Start the day  [F]" if ui.mode == "news" else "Done  [F]", ui.close_paper)
 	ui.labels["Close paper"] = b
@@ -117,7 +119,7 @@ static func _head(ui: Menus, r: Rect2, title: String) -> float:
 
 static func _story(ui: Menus, r: Rect2) -> float:
 	var s := GS.news.lead()
-	var side := 56.0 if ui.tall() else 82.0
+	var side := 56.0
 	var pic := Rect2(r.position, Vector2(side, side))
 	ui.draw_rect(pic, INK)
 	ui.draw_rect(pic.grow(-1), SHADE)
@@ -134,15 +136,30 @@ static func _story(ui: Menus, r: Rect2) -> float:
 		at.y += 14
 	return maxf(at.y - 9, pic.end.y) + 6
 
-static func _crowds(ui: Menus, r: Rect2, most: int) -> float:
-	var y := _head(ui, r, "Crowded today")
-	var all := GS.news.crowds().slice(0, most)
+## Something odd from somewhere in the world, true all the same.
+static func _strange(ui: Menus, r: Rect2) -> float:
+	var y := _head(ui, r, "Strange but true")
+	for l in in_lines(Oddities.of(GS.day), r.size.x):
+		say(ui, Vector2(r.position.x, y + 10), l, "body", INK)
+		y += 13 if ui.tall() else 12
+	return y + 3
+
+static func _crowds(ui: Menus, r: Rect2, most: float) -> float:
+	var y := _head(ui, r, "Roads today")
+	var last := y + most
+	var all := GS.news.crowds()
 	if all.is_empty():
 		say(ui, Vector2(r.position.x, y + 11), "Clear roads everywhere", "body", INK)
 		return y + 16
 	for q in all:
+		var names: Array = Array(in_lines(q[0], r.size.x - 11, "bold")).slice(0, 2)
+		if y + 28 + 12 * (names.size() - 1) > last:
+			break
 		ui.draw_rect(Rect2(r.position.x + 1, y + 5, 5, 5), ACCENT)
-		say(ui, Vector2(r.position.x + 11, y + 11), cut_to(q[0], "bold", r.size.x - 11), "bold", INK)
+		for l in names:
+			say(ui, Vector2(r.position.x + 11, y + 11), cut_to(l, "bold", r.size.x - 11), "bold", INK)
+			y += 12
+		y -= 12
 		say(ui, Vector2(r.position.x + 11, y + 23.5), cut_to(q[1], "body", r.size.x - 11), "body", FADED)
 		y += 28
 	return y
@@ -167,18 +184,18 @@ static func _offers(ui: Menus, r: Rect2) -> float:
 	var wide := r.size.x if up else floorf((r.size.x + 6) / maxi(1, all.size())) - 6
 	for i in all.size():
 		var o: Dictionary = all[i]
-		var q := Rect2(r.position.x + (0.0 if up else i * (wide + 6)), y, wide, 34 if up else 53)
+		var q := Rect2(r.position.x + (0.0 if up else i * (wide + 6)), y, wide, 33)
 		ui.draw_rect(q, Color(SHADE, 0.85))
 		for l in [[q.position, Vector2(q.end.x, q.position.y)], [Vector2(q.position.x, q.end.y), q.end], [q.position, Vector2(q.position.x, q.end.y)], [Vector2(q.end.x, q.position.y), q.end]]:
 			ui.draw_dashed_line(l[0], l[1], FADED, 0.67, 4.0)
 		Glyphs.put(ui, o.icon, q.position + Vector2(5, 9), 2)
-		var room := q.size.x - 34 - (62.0 if up else 0.0)
+		var room := q.size.x - 34 - (62.0 if up else 28.0)
 		say(ui, q.position + Vector2(31, 14), cut_to(o.title, "bold", room), "bold", ACCENT)
 		say(ui, q.position + Vector2(31, 27), cut_to(o.where, "body", room), "body", INK)
 		var going := GS.news.heading_for(o)
-		var b := Rect2(q.end.x - 60, q.position.y + 8, 56, 19) if up else Rect2(q.position.x + 30, q.end.y - 21, wide - 36, 17)
+		var b := Rect2(q.end.x - 60, q.position.y + 8, 56, 19) if up else Rect2(q.end.x - 31, q.position.y + 8, 29, 18)
 		press(ui, b, "On route" if going else "Go", ui.go_offer.bind(o), not going)
 		ui.labels["Go %d" % i] = b
 		if up:
-			y += 37
+			y += 35
 	return y

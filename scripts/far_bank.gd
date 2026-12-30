@@ -13,8 +13,9 @@ const CORNERS := 5                  ## no field has more
 const TREES := ["areca", "bamboo", "jackfruit", "longan", "kapok", "banyan", "papaya"]
 const TRUNK := {"areca": 0.18, "bamboo": 0.8, "jackfruit": 0.3, "longan": 0.35, "kapok": 0.6, "banyan": 1.4, "papaya": 0.18}
 const LATERITE := ["a5583a", "93492f", "b0654a", "9c5a40"]
-const GATES := [["Đường Đông Hội", "LÀNG ĐÔNG HỘI"], ["Ngõ Đình", "LÀNG NGỌC THỤY"], ["Xóm Lò Gốm", "LÀNG BÁT TRÀNG"], ["Ngõ Gốm Sứ", "LÀNG GIANG CAO"],
-	["Ngõ Cự Khối", "LÀNG CỰ KHỐI"], ["Ngõ Kim Lan", "LÀNG KIM LAN"]]
+const SOWN := Rect2(-676, -1238, 1494, 780) ## all of it, with the land up to the edge of the map
+const GATES := [["Ngõ Vân Trì", "LÀNG VÂN TRÌ"], ["Ngõ Nam Hồng", "LÀNG NAM HỒNG"], ["Ngõ Kim Chung", "LÀNG KIM CHUNG"], ["Ngõ Đại Mạch", "LÀNG ĐẠI MẠCH"], ["Đường Uy Nỗ", "LÀNG UY NỖ"], ["Ngõ Xuân Canh", "LÀNG XUÂN CANH"], ["Đường Đông Hội", "LÀNG ĐÔNG HỘI"], ["Ngõ Đình", "LÀNG NGỌC THỤY"], ["Xóm Lò Gốm", "LÀNG BÁT TRÀNG"], ["Ngõ Gốm Sứ", "LÀNG GIANG CAO"],
+	["Ngõ Cự Khối", "LÀNG CỰ KHỐI"]]
 const TILE := ["a8513a", "9c4732", "b5603f", "8d4a3a", "7c4a3e"]
 const LIME := ["e8d9a8", "d9c48e", "e6dcc4", "cfd8c0", "d8b48a", "c9cfc4"]
 const RICE := ["6fae3a", "7fbb42", "5d9c38", "a9b545", "d3b34a", "c9a63e"]
@@ -65,7 +66,7 @@ static func _ground(b: CityBuilder) -> void:
 		var land: PackedVector2Array = CityData.far_lands()[i]
 		for x: float in [-1300.0, 640.0]: # drier and yellower further inland
 			var to := 640.0 if x < 0.0 else 1400.0
-			for part in Geometry2D.intersect_polygons(land, PackedVector2Array([Vector2(x, -1400), Vector2(to, -1400), Vector2(to, 1400), Vector2(x, 1400)])):
+			for part in Geometry2D.intersect_polygons(land, PackedVector2Array([Vector2(x, -1800), Vector2(to, -1800), Vector2(to, 1400), Vector2(x, 1400)])):
 				var t := Geometry2D.triangulate_polygon(part)
 				for j in range(0, t.size(), 3):
 					k.tri(b.v3(part[t[j]]), b.v3(part[t[j + 1]]), b.v3(part[t[j + 2]]), Vector3.UP, grass if x < 0.0 else grass.lerp(Color("8aa04a"), 0.4))
@@ -105,7 +106,10 @@ static func _bank(b: CityBuilder) -> void:
 		for i in line.size() - 1:
 			var a := line[i]
 			var z := line[i + 1]
-			if a.x > 905.0 or a.y > 800.0 or a.x < (440.0 if side == 0 else -60.0):
+			if a.x > 905.0 or a.y > 800.0 or a.x < (440.0 if side == 0 else -690.0):
+				if side == 1 and a.x < 0.0 and a.x > -900.0: # no wall there, but nothing stands in the water either
+					var on := (z - a).normalized()
+					b._reserved.add((a + z) * 0.5 + _out(a, z, 1) * 8.0, on, Vector2(a.distance_to(z) * 0.5, 8.0))
 				continue
 			var dir := (z - a).normalized()
 			var out := _out(a, z, side)
@@ -117,6 +121,8 @@ static func _bank(b: CityBuilder) -> void:
 				if b.graph.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(mid, e.pa, e.pb).distance_to(mid) < e.half + 0.4 + half and e.lift(clampf((mid - e.pa).dot(e.dir), 0.0, e.length)) < 4.0): # further out it passes over the wall
 					continue
 				b.solid.add(mid, dir, Vector2(half + 0.1, 0.3), 0.8)
+				if side == 1 and absf(mid.x - Train.LINE[-1].x) < 3.6 + half: # nor in the way of the other line
+					continue
 				if side == 0 and absf(mid.y - Train.EAST[-1].y) < 2.6 + half: # the railway comes ashore, see Train._rail_gate
 					continue
 				b.landmark(mid, 0.35, Vector3(half * 2.0 + 0.1, 0.7, 0.4), dir.orthogonal(), Color("9a7a62"))
@@ -240,7 +246,10 @@ static func raise_bridge(b: CityBuilder, e: RoadGraph.Edge) -> void:
 				Models._bar(k, a, a + Vector3(0, 6.4, 0), 0.16, Color("d8d8d4"))
 				Models._bar(k, a + Vector3(0, 6.4, 0), a + Vector3(0, 6.7, 0) + inward * 2.0, 0.12, Color("d8d8d4"))
 				k.box(a + Vector3(0, 6.6, 0) + inward * 2.0, Vector3(0.5, 0.14, 0.5), Color("ffe2a0"), Vector2(0, 1.6))
-				k.box(a + Vector3(0, 4.4, 0) + Vector3(e.dir.x, 0, e.dir.y) * 0.6, Vector3(1.0, 0.7, 0.04), Color("da251d"), Vector2(0, 0.2))
+				var cloth := Basis(Vector3(e.dir.x, 0, e.dir.y), Vector3.UP, Vector3(e.dir.x, 0, e.dir.y).cross(Vector3.UP))
+				var flag := a + Vector3(0, 4.4, 0) + cloth.x * 0.6
+				k.box(flag, Vector3(1.0, 0.7, 0.04), Color("da251d"), Vector2(0, 0.2), cloth)
+				k.star(flag, 0.25, 0.08, Color("ffdf2b"), Vector2(0, 0.3), cloth)
 		s += bay
 		i += 1
 	if cables: # five towers for the five old gates of Hà Nội
@@ -647,14 +656,23 @@ static func infill(b: CityBuilder) -> void:
 			_sow(b, k, ponds, PackedVector2Array([o + west, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK) + west]), 0)
 	b._reseed("south villages")
 	for gx in 2:
-		for gz in 2:
-			var o := Vector2(500.0 + gx * BLOCK, 444.0 + gz * BLOCK)
-			_sow(b, k, ponds, PackedVector2Array([o, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK)]), 0)
+		var o := Vector2(500.0 + gx * BLOCK, 444.0)
+		var deep := CityData.WORLD.end.y - 2.0 - o.y
+		_sow(b, k, ponds, PackedVector2Array([o, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, deep), o + Vector2(0, deep)]), 0)
 	b._reseed("north bank")
 	for gx in 4:
 		for gz in 2:
 			var o := NORTH.position + Vector2(gx, gz) * BLOCK
 			_sow(b, k, ponds, PackedVector2Array([o, o + Vector2(BLOCK, 0), o + Vector2(BLOCK, BLOCK), o + Vector2(0, BLOCK)]), 1)
+	b._reseed("further north")
+	for gx in 7:
+		for gz in 3:
+			var box := Rect2(SOWN.position + Vector2(gx * SOWN.size.x / 7.0, gz * 179.0), Vector2(SOWN.size.x / 7.0, 179.0))
+			if gz == 2: # west of the squares above
+				if gx > 2:
+					continue
+				box = Rect2(SOWN.position.x + gx * 212.0, -880.0, 212.0, 170.0)
+			_sow(b, k, ponds, PackedVector2Array([box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)]), 1)
 	_ground_mesh(b, k)
 	b._water(ponds.build(), Vector3.ZERO, Color("6f7a5c"), 1.0)
 	b._water(b.pools.build(), Vector3.ZERO, Color("456655"), 0.0, "pond")
@@ -973,7 +991,7 @@ static func _kiln(b: CityBuilder, near: Vector2) -> void:
 		b.put("tank", c + Vector2(-4.3 + (i % 7) * 0.7, 3.2 + (i / 7) * 0.6), 0.32, Vector3(0.5, 0.64, 0.5), Vector2.DOWN, [Color(0.9, 0.9, 0.88, 0), Color(0.2, 0.35, 0.6, 0), Color(0.55, 0.32, 0.2, 0)][i % 3])
 
 ## Cây đa, giếng nước, sân đình: the communal house with its yard, lotus pond, well and banyan.
-const SHRINES := [[628, -190], [560, 214], [710, 500], [712, 650]]
+const SHRINES := [[628, -190], [560, 214], [710, 500]]
 static func _shrine(b: CityBuilder, near: Vector2) -> void:
 	var half := Vector2(13.0, 13.5)
 	var c := _room(b, near, half)

@@ -5,13 +5,15 @@ class_name Outskirts
 ## ridden, up to the bamboo fence along its edge.
 
 ## Ways out: [x, y of a junction, x, y of the direction, road type, where it leads].
+## A road that goes on from there has none: three of these are for maps where somebody has changed them.
 const EXITS := [
 	[-626, -60, -1, 0, 2, "SƠN TÂY"], [-600, 318, -1, 0, 2, "HÒA LẠC"], [-622, 130, -1, 0.1, 1, "HÀ ĐÔNG"],
 	[-622, -250, -1, 0.05, 2, "THĂNG LONG"], [-612, 440, -1, 0, 1, "MỸ ĐÌNH"],
 	[-330, 556, -0.05, 1, 2, "HÀ ĐÔNG"], [-125, 560, 0.1, 1, 2, "NINH BÌNH"], [-460, 558, 0, 1, 1, "KHƯƠNG ĐÌNH"],
 	[75, 561, 0, 1, 1, "TRƯƠNG ĐỊNH"], [170, 560, 0, 1, 1, "TAM TRINH"],
 	[-2, -862, 0.1, -1, 1, "THÁI NGUYÊN"], [139, -862, 0.2, -1, 0, "SÓC SƠN"], [332, -862, -0.05, -1, 0, "CỔ LOA"],
-	[785, -16, 1, 0, 1, "HẢI PHÒNG"], [740, -474, 1, 0, 1, "BẮC NINH"], [612, 735, 0.15, 1, 1, "HƯNG YÊN"], [772, 560, 1, 0, 1, "HẢI DƯƠNG"],
+	[-4, -1182, 0, -1, 1, "THÁI NGUYÊN"], [148, -1182, 0.05, -1, 0, "SÓC SƠN"], [336, -1182, 0.05, -1, 0, "PHÙ LỖ"], [785, -962, 1, 0.1, 1, "YÊN VIÊN"], [-650, -1050, -1, 0, 1, "MÊ LINH"],
+	[785, -16, 1, 0, 1, "HẢI PHÒNG"], [740, -474, 1, 0, 1, "BẮC NINH"], [569, 590, 0.27, 1, 1, "HƯNG YÊN"], [785, -290, 1, 0, 2, "SÀI ĐỒNG"], [772, 560, 1, 0, 1, "HẢI DƯƠNG"],
 ]
 const REACH := 130.0
 const BLOCK := Vector2(58, 41)
@@ -219,9 +221,9 @@ static func _corner(i: int, j: int) -> Vector2:
 static func _country_at(p: Vector2) -> bool:
 	if p.x < 262.0 and p.y > 0.0:
 		return p.y > 968.0 or p.x < -1258.0
-	if absf(p.y) > 1250.0 or p.x > 1400.0 or p.y > 1050.0 or Airport.holds(p, 8.0) or FarBank.NORTH.has_point(p) or not FarBank.dry(p, 10.0):
+	if p.y < -1660.0 or p.x > 1400.0 or p.y > 1050.0 or Airport.holds(p, 8.0) or FarBank.SOWN.has_point(p) or not FarBank.dry(p, 10.0):
 		return false
-	return p.y < -480.0 or Geometry2D.is_point_in_polygon(p, CityData.far_lands()[1]) or p.x > 928.0 or p.y > 850.0
+	return p.y < -480.0 or Geometry2D.is_point_in_polygon(p, CityData.far_lands()[1]) or p.x > 928.0 or p.y > CityData.WORLD.end.y - 4.0
 
 static func country(b: CityBuilder) -> void:
 	var k := MeshKit.new()
@@ -231,7 +233,7 @@ static func country(b: CityBuilder) -> void:
 		if Geometry2D.is_point_in_polygon(p + Vector2(5, 0), CityData.far_lands()[2]):
 			b.put("tree", p, 0.0, Vector3.ONE * b.rng.randf_range(0.8, 1.4), Vector2.DOWN, b._pick(CityBuilder.LEAF))
 	for i in range(-25, 20):
-		for j in range(-18, 21):
+		for j in range(-23, 21):
 			var p := [_corner(i, j), _corner(i + 1, j), _corner(i + 1, j + 1), _corner(i, j + 1)]
 			var c: Vector2 = (p[0] + p[2]) * 0.5
 			if not p.all(_country_at) or CityData.WOODS.any(func(w): return not Geometry2D.intersect_polygons(PackedVector2Array(p), CityBuilder.points(w)).is_empty()) or absf(c.x + 82.0) < 50.0 and c.y < -700.0 or absf(c.y - Train.EAST[-1].y) < 50.0:

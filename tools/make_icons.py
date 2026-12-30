@@ -63,13 +63,10 @@ def strength(d):  # a barbell
     d.line((4, 6, 4, 17), "#ff9a8c"); d.line((17, 6, 17, 17), "#ff9a8c")
 
 
-def core(d):  # one leg on a balance board
-    d.ellipse((9, 1, 14, 6), SKIN); d.line([(11, 7), (11, 14)], GREEN, 4); d.line([(3, 9), (20, 9)], GREEN, 2); d.rectangle((1, 8, 3, 10), SKIN); d.rectangle((20, 8, 22, 10), SKIN)
-    d.line([(12, 14), (12, 18)], D, 2); d.line([(11, 14), (6, 17)], D, 2); d.line([(3, 19), (20, 19)], WOOD, 2); d.ellipse((9, 19, 14, 23), RED)
-
-def tumble(d):  # rolling over a mat
-    d.rectangle((1, 18, 22, 21), BLUE); d.line((1, 18, 22, 18), "#8fb8ff"); d.ellipse((6, 6, 17, 17), W); d.ellipse((9, 9, 14, 14), "#d8d2c0"); d.ellipse((13, 10, 18, 15), SKIN); d.line([(7, 8), (14, 13)], D, 2)
-    d.arc((2, 1, 21, 20), 190, 330, GOLD, 2); d.polygon([(18, 3), (22, 8), (16, 8)], GOLD)
+def core(d):  # scales on a shield: balance, and what it saves you from
+    d.polygon([(3, 4), (11, 1), (12, 1), (20, 4), (20, 12), (17, 18), (12, 22), (11, 22), (6, 18), (3, 12)], "#3f7fe8"); d.polygon([(12, 1), (20, 4), (20, 12), (17, 18), (12, 22)], "#2a5cb4")
+    d.rectangle((11, 5, 12, 17), W); d.line((6, 7, 17, 7), W); d.rectangle((9, 17, 14, 18), W)
+    for x in (6, 17): d.line((x, 8, x, 10), GOLD); d.rectangle((x - 2, 11, x + 2, 12), GOLD)
 
 def calm(d):  # a contented face
     d.ellipse((3, 3, 20, 20), GOLD); d.arc((6, 8, 10, 12), 180, 360, INK, 1); d.arc((13, 8, 17, 12), 180, 360, INK, 1); d.arc((7, 9, 16, 17), 20, 160, INK, 2)
@@ -105,12 +102,6 @@ def gear_leather(d):
     strap(d, "#8a5230")
     for y in (2, 20): d.point((11, y), "#4a2a16")
     d.ellipse((4, 4, 19, 19), L); d.ellipse((6, 6, 17, 17), W); d.line([(12, 8), (12, 12), (9, 13)], INK, 1)
-
-def gear_pocket(d):
-    d.arc((9, 0, 22, 11), 180, 60, GOLD, 1); d.rectangle((9, 3, 12, 6), "#c9962c"); d.ellipse((2, 5, 19, 22), GOLD); d.ellipse((4, 7, 17, 20), W); d.line([(11, 9), (11, 14), (14, 15)], INK, 1)
-
-def gear_clever(d):
-    strap(d, "#2c2e36"); d.rectangle((4, 5, 19, 18), G); d.rectangle((5, 6, 18, 17), "#10161f"); d.rectangle((7, 8, 9, 10), RED); d.rectangle((11, 8, 13, 10), "#35e07c"); d.rectangle((15, 8, 16, 10), GOLD); d.line([(7, 14), (10, 14), (12, 12), (16, 15)], BLUE, 1)
 
 def gear_dual(d):
     d.rectangle((10, 1, 20, 18), G); d.rectangle((12, 3, 19, 14), "#123324"); d.rectangle((3, 4, 14, 22), D); d.rectangle((4, 6, 13, 19), "#1d3a4c")
@@ -161,11 +152,6 @@ def gear_club(d):
 def strap(d, c):
     d.rectangle((8, 1, 15, 22), c)
 
-def gear_digital(d):
-    strap(d, D); d.rectangle((5, 6, 18, 17), G); d.rectangle((7, 8, 16, 15), "#b9d39a")
-    for x in (8, 12): d.rectangle((x, 10, x + 1, 13), INK)
-    d.point((10, 11), INK); d.point((10, 13), INK); d.rectangle((14, 10, 15, 13), INK)
-
 def gear_sos(d):
     strap(d, "#f07f2e"); d.ellipse((4, 4, 19, 19), "#2c2e36"); d.ellipse((6, 6, 17, 17), RED); d.rectangle((11, 8, 12, 15), W); d.rectangle((8, 11, 15, 12), W)
 
@@ -192,16 +178,42 @@ def gear_rider(d):
     handset(d, GREEN, "#123324"); d.rectangle((8, 6, 15, 9), W); d.point((9, 10), W); d.rectangle((8, 12, 15, 15), "#6fe3a0"); d.point((14, 16), "#6fe3a0")
     d.arc((14, 0, 22, 8), 270, 360, GOLD, 1); d.arc((12, -2, 24, 10), 285, 345, GOLD, 1)
 
+def gear_chef(d):
+    d.ellipse((2, 2, 12, 13), W); d.ellipse((11, 2, 21, 13), W); d.ellipse((6, 1, 17, 12), W); d.rectangle((5, 9, 18, 20), W); d.rectangle((5, 16, 18, 20), L)
+    for x in (9, 14): d.line((x, 9, x, 14), L)
+
+def gear_bowl(d):
+    d.pieslice((2, 0, 21, 21), 0, 180, W); d.rectangle((2, 9, 21, 11), "#e8c98a"); d.line((3, 13, 20, 13), "#3f6fb8"); d.rectangle((8, 20, 15, 21), L)
+    d.rectangle((4, 7, 8, 9), "#a8553c"); d.rectangle((10, 8, 12, 9), "#4f9a3c"); d.rectangle((5, 10, 9, 10), W); d.line((13, 9, 18, 1), "#8a5230"); d.line((16, 9, 21, 2), "#8a5230")
+
 def torso(d, c, sleeve):
     d.polygon([(7, 3), (16, 3), (22, 8), (20, 13), (17, 11), (17, 21), (6, 21), (6, 11), (3, 13), (1, 8)], c)
     d.line([(1, 8), (3, 13)], sleeve); d.line([(22, 8), (20, 13)], sleeve)
+
+def gear_rubber(d):
+    strap(d, "#2c2e36"); d.ellipse((4, 4, 19, 19), D); d.ellipse((6, 6, 17, 17), W); d.line([(12, 8), (12, 12), (15, 12)], INK, 1)
+    for y in (2, 21): d.line((9, y, 14, y), G)
+
+def gear_elastic(d):  # stretched, with a wavy strap
+    d.polygon([(6, 1), (17, 1), (13, 6), (13, 17), (17, 22), (6, 22), (10, 17), (10, 6)], "#35c96f"); d.ellipse((1, 6, 22, 17), "#1b8a44"); d.ellipse((3, 8, 20, 15), W); d.line([(12, 9), (12, 12), (17, 12)], INK, 1)
+
+def gear_snorkel(d):
+    d.rectangle((18, 2, 20, 16), "#f0b429"); d.rectangle((18, 1, 20, 4), RED); d.line([(19, 16), (17, 20), (12, 20)], "#f0b429", 2)
+    d.rounded_rectangle((2, 7, 16, 16), 3, D); d.rounded_rectangle((4, 9, 14, 14), 2, "#8fd8ee"); d.line((5, 12, 8, 9), W); d.rectangle((8, 13, 10, 16), D)
+
+def gear_waders(d):
+    d.line((8, 1, 9, 7), "#33492a", 2); d.line((15, 1, 14, 7), "#33492a", 2); d.rectangle((6, 6, 17, 12), "#5f8048"); d.rectangle((9, 8, 14, 11), "#4d6b3a")
+    d.rectangle((6, 12, 10, 19), "#5f8048"); d.rectangle((13, 12, 17, 19), "#5f8048"); d.rectangle((3, 18, 10, 21), "#33492a"); d.rectangle((13, 18, 20, 21), "#33492a")
 
 def gear_poncho(d):
     d.polygon([(8, 6), (15, 6), (22, 19), (1, 19)], "#5fb4e8"); d.polygon([(12, 6), (15, 6), (22, 19), (14, 19)], "#3f8fc4"); d.ellipse((7, 1, 16, 9), "#5fb4e8"); d.ellipse((9, 3, 14, 8), SKIN)
     for x in (3, 20): d.line((x, 2, x, 5), "#8fd8ee")
 
-def gear_courier(d):
-    torso(d, GREEN, LEAF); d.line((11, 4, 11, 21), LEAF, 2); d.rectangle((7, 13, 16, 14), W); d.polygon([(9, 3), (14, 3), (12, 6), (11, 6)], INK)
+def gear_trada(d):
+    torso(d, "#8a9a3c", "#6b7a2c"); d.rectangle((8, 7, 15, 18), W); d.rectangle((9, 10, 14, 17), "#d99a3c"); d.rectangle((10, 9, 11, 11), "#fbfdfc"); d.rectangle((13, 12, 14, 13), "#fbfdfc")
+
+def gear_apron(d):
+    torso(d, W, L); d.polygon([(9, 7), (14, 7), (17, 12), (17, 21), (6, 21), (6, 12)], "#a8322a"); d.line((8, 3, 9, 7), "#a8322a"); d.line((15, 3, 14, 7), "#a8322a"); d.rectangle((9, 14, 14, 18), "#c8564c"); d.line((6, 12, 17, 12), "#7a201a")
 
 def gear_vest(d):
     torso(d, "#f07f2e", "#c85f18"); d.rectangle((7, 9, 16, 10), W); d.rectangle((7, 15, 16, 16), W); d.line((11, 4, 11, 21), "#c85f18")
@@ -296,10 +308,10 @@ def outlined(im):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for draw in (hands, reflex, strength, stamina, core, tumble, calm, rest, engine, tires, tank, susp, box, frame,
-                 gear_non_la, gear_helmet, gear_fullface, gear_digital, gear_sport, gear_gold, gear_smart, gear_pro, gear_rider, gear_poncho, gear_club, gear_sos, gear_vest, gear_courier, gear_armour, gear_suit,
-                 gear_cap, gear_mu_coi, gear_beanie, gear_visor, gear_cat, gear_plastic, gear_leather, gear_pocket, gear_clever, gear_dual,
-                 gear_tee, gear_flag, gear_football, gear_denim, gear_sun, gear_belt, gear_aodai,
+    for draw in (hands, reflex, strength, stamina, core, calm, rest, engine, tires, tank, susp, box, frame,
+                 gear_non_la, gear_helmet, gear_fullface, gear_sport, gear_gold, gear_smart, gear_pro, gear_rider, gear_poncho, gear_club, gear_sos, gear_vest, gear_armour, gear_suit,
+                 gear_cap, gear_mu_coi, gear_beanie, gear_visor, gear_cat, gear_plastic, gear_leather, gear_rubber, gear_elastic, gear_snorkel, gear_waders, gear_dual,
+                 gear_tee, gear_flag, gear_football, gear_denim, gear_sun, gear_belt, gear_aodai, gear_chef, gear_bowl, gear_trada, gear_apron,
                  of_giangvo, of_longbien, of_phoco, of_caugiay, of_haiba, bike_song110, bike_dien, bike_trau150,
                  staff_rider_0, staff_rider_1, staff_rider_2, staff_dispatcher, staff_mechanic):
         im = Image.new("RGBA", (24, 24))

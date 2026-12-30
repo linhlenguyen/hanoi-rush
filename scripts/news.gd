@@ -93,7 +93,7 @@ func _food(rng: RandomNumberGenerator) -> void:
 
 func _place(rng: RandomNumberGenerator, what: String) -> void:
 	var kind: String = {"repair": "garage"}.get(what, what)
-	var p = _pick(rng, GS.city.pois.filter(func(q): return q.kind == kind), func(q): return q.stop)
+	var p = _pick(rng, GS.city.pois.filter(func(q): return q.kind == kind or kind == "gear" and q.kind == "tech"), func(q): return q.stop)
 	if p == null:
 		return
 	var cut := 0.5
@@ -108,7 +108,7 @@ func _place(rng: RandomNumberGenerator, what: String) -> void:
 		"gym":
 			cut = 0.25
 			title = "Training 25% off"
-	offers.append({"what": what, "id": p.id, "at": p.stop, "cut": cut, "icon": Glyphs.PLACE[kind], "title": title, "where": p.name})
+	offers.append({"what": what, "id": p.id, "at": p.stop, "cut": cut, "icon": Glyphs.PLACE[p.kind], "title": title, "where": p.name})
 
 ## What is left to pay of a price at the place `id`.
 func price(full: int, what: String, id: String) -> int:
@@ -146,6 +146,9 @@ func heading_for(o: Dictionary) -> bool:
 
 ## [headline, text, icon] for the front page.
 func lead() -> Array:
+	var blow := GS.weather.typhoon()
+	if not blow.is_empty():
+		return ["Typhoon!", "Very strong wind from %s to %s, and floods. Keep off the bridges. Fees are higher." % [GS.clock_text(blow[0]), GS.clock_text(blow[1])], "typhoon"]
 	for e in FIRST:
 		if e in GS.events and not (e == "walking" and not gather.is_empty()):
 			return LEADS[e] + [Calendar.EVENTS[e].icon]
@@ -162,6 +165,10 @@ func crowds() -> Array:
 		out.append([gather.street, "%s, %s-%s" % [gather.title, GS.clock_text(gather.from), GS.clock_text(gather.to)]])
 	if "walking" in GS.events:
 		out.append([", ".join(Calendar.LAKE_ROADS), "Closed to traffic all day"])
+	for whole in [true, false]:
+		var some := GS.works.filter(func(w): return w.whole == whole).map(func(w): return w.street)
+		if not some.is_empty():
+			out.append([", ".join(some), "Roadworks: closed, go round" if whole else "Roadworks: one side dug up"])
 	if not "tet" in GS.events:
 		for n in jams():
 			out.append([n, "Heavy traffic all day"])

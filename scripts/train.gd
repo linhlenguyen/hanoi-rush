@@ -4,11 +4,13 @@ class_name Train extends Node3D
 
 ## West of Lê Duẩn and behind the station, over the top of the street, up Train
 ## street and across the dyke to the northern bridge.
-const LINE: PackedVector2Array = [Vector2(-150, 690), Vector2(-150, 559.5), Vector2(-150, 384), Vector2(-154, 321.4), Vector2(-167, 290), Vector2(-167, 248), Vector2(-158, 205), Vector2(-158, 60), Vector2(-152, 30), Vector2(-131.2, 0), Vector2(-110, -27.5), Vector2(-105, -47), Vector2(-98, -150), Vector2(-95, -253), Vector2(-92, -303), Vector2(-88, -363), Vector2(-84, -429), Vector2(-82, -491), Vector2(-82, -820)]
+const LINE: PackedVector2Array = [Vector2(-150, 690), Vector2(-150, 559.5), Vector2(-150, 384), Vector2(-154, 321.4), Vector2(-167, 290), Vector2(-167, 248), Vector2(-158, 205), Vector2(-158, 60), Vector2(-152, 30), Vector2(-131.2, 0), Vector2(-110, -27.5), Vector2(-105, -47), Vector2(-98, -150), Vector2(-95, -253), Vector2(-92, -303), Vector2(-88, -363), Vector2(-84, -429), Vector2(-82, -491), Vector2(-82, -1260)]
+const CREST := -610.0             ## y where the northern line starts to come down, still over the river,
+const DOWN := -756.0              ## and where it is on the ground, for streets to cross
 const FORK := 11                  ## the branch leaves the line between this corner and the next
 ## The branch to Long Biên: up onto a viaduct over the old town, down across the river,
 ## and along the ground through the villages.
-const EAST: PackedVector2Array = [Vector2(-101.194, -103), Vector2(-90, -130), Vector2(-87, -185), Vector2(-80, -212), Vector2(-62, -231), Vector2(-38, -239), Vector2(24, -250), Vector2(43, -260.5), Vector2(72, -260.5), Vector2(110, -256), Vector2(190, -242), Vector2(255, -232), Vector2(1080, -232)]
+const EAST: PackedVector2Array = [Vector2(-101.194, -103), Vector2(-90, -130), Vector2(-87, -185), Vector2(-80, -212), Vector2(-62, -231), Vector2(-38, -243.5), Vector2(110, -256), Vector2(255, -232), Vector2(1080, -232)]
 const TOP := 8.6                  ## metres up over the old town and the near half of the river
 const FOOT := 17.0                ## metres of the branch before it starts to climb
 const RISE := 0.06
@@ -25,8 +27,8 @@ const KINDS := {
 const TIMETABLE := [
 	[440, true, "express", "SE2", 0], [500, true, "commuter", "HP1", 1], [620, false, "freight", "HH3", 0],
 	[690, false, "commuter", "HP2", 1], [850, true, "freight", "HH4", 1], [900, true, "express", "SE4", 0],
-	[1010, false, "express", "SE1", 0], [1060, false, "commuter", "HP4", 1], [1230, true, "express", "SE6", 0],
-	[1265, true, "freight", "HH6", 1], [1385, false, "express", "SE3", 0], [1495, true, "freight", "HH8", 0], [1650, false, "freight", "HH5", 0],
+	[1036, false, "express", "SE1", 0], [1060, false, "commuter", "HP4", 1], [1230, true, "express", "SE6", 0],
+	[1265, true, "freight", "HH6", 1], [1362, false, "express", "SE3", 0], [1493, true, "freight", "HH8", 0], [1685, false, "freight", "HH5", 0],
 ]
 const WARN := 8.0                 ## seconds the barriers close ahead of a train
 
@@ -118,7 +120,7 @@ static func river_gate(g: RoadGraph) -> Vector2:
 
 ## How high the rails are: on the ground, then level across the river.
 static func height(p: Vector2) -> float:
-	return Terrain.h(_gate if p.y < _gate.y else p)
+	return Terrain.h(_gate) * clampf((p.y - DOWN) / (CREST - DOWN), 0.0, 1.0) if p.y < _gate.y else Terrain.h(p)
 
 ## The same `d` metres along a line, which may be up on the viaduct.
 static func level(d: float, k: int) -> float:
@@ -132,6 +134,10 @@ static func deck(p: Vector2, s: float) -> float:
 ## Whether p is on the far part of the branch, where streets cross it.
 static func far_side(p: Vector2, margin := 0.5) -> bool:
 	return p.x > LAND and absf(p.y - EAST[-1].y) < margin
+
+## The same for the line north of the river.
+static func north_side(p: Vector2, margin := 0.5) -> bool:
+	return p.y < DOWN and absf(p.x - LINE[-1].x) < margin
 
 ## Metres from any track, the viaduct's too.
 static func near_any(p: Vector2) -> float:
@@ -147,12 +153,13 @@ func setup(g: RoadGraph) -> void:
 		var rail := false
 		for ei in g.node_edges[n]:
 			rail = rail or g.edges[ei].rail
-		if not rail and not far_side(g.nodes[n]):
+		var north := north_side(g.nodes[n])
+		if not rail and not north and not far_side(g.nodes[n]):
 			continue
 		var c := Crossing.new()
 		c.node = n
 		c.at = g.nodes[n]
-		c.way = 0 if rail else 1
+		c.way = 0 if rail or north else 1
 		c.d = locate(c.at, c.way)[0]
 		var t := (at(c.d + 6.0, c.way) - at(c.d - 6.0, c.way)).normalized()
 		for ei in g.node_edges[n]:
@@ -167,7 +174,7 @@ func _bar_line() -> void:
 	var last: Crossing = null
 	var first: Crossing = null
 	for c in crossings:
-		if c.way == 0 and (last == null or c.d > last.d):
+		if c.way == 0 and not north_side(c.at) and (last == null or c.d > last.d):
 			last = c
 		if c.way == 1 and (first == null or c.d < first.d):
 			first = c

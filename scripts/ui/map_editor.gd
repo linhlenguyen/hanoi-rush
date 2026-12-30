@@ -590,7 +590,7 @@ func _find_port() -> void:
 	_moved()
 
 static func inside(p: Vector2) -> bool:
-	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS)) or p.x < 1000.0 and p.y < 800.0 and p.y > -880.0 and p.x > -60.0 and CityData.across(p) and FarBank.dry(p, 3.0)
+	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS)) or p.x < 1000.0 and p.y < 800.0 and p.y > CityData.WORLD.position.y - 6.0 and p.x > CityData.WORLD.position.x and CityData.across(p) and FarBank.dry(p, 3.0)
 
 # ---------------------------------------------------------------- the real city
 func _grid() -> CollisionGrid:
@@ -1657,6 +1657,8 @@ func _draw_map() -> void:
 				map.seg(self, pts[k], pts[k + 1], col, wide)
 				if k > 0 and wide > 4.0:
 					draw_circle(map.to_map(pts[k]), wide * 0.5, col)
+				if t == CityData.AVENUE and r[0] in CityData.CANALS:
+					map.seg(self, pts[k], pts[k + 1], MapView.CANAL, maxf(1.0, Canal.HALF * 2.0 * map.scale))
 	for i in CityData.BRIDGES.size():
 		var q: Array = CityData.BRIDGES[i]
 		var ends := [Vector2(q[1], q[2]), Vector2(q[3], q[4])]

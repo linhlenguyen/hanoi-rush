@@ -4,10 +4,12 @@ class_name Market extends PixelUI
 signal closed
 var place := {}
 var note := ""
+var leaf := 0                      ## which shelf of a shop is in view
 
 func open(p: Dictionary) -> void:
 	place = p
 	note = ""
+	leaf = 0
 	show()
 	queue_redraw()
 
@@ -78,6 +80,27 @@ func _counter(y: float) -> void:
 		text_mid(Vector2(size.x * 0.5, y), l, TEXT)
 		y += 15
 
+const SHELF := {"hat": "Hats", "clothes": "Clothes"}
+
+## A shop's things, a screenful at a time: [title, ids]. A long row of clothes takes two.
+func shelves(high: float) -> Array:
+	if place.kind == "tech":
+		return [["", Gear.stock(place.data)]]
+	var out := []
+	for slot in place.data.sells:
+		var all := Gear.stock(place.data, slot)
+		var each := 31.0 if tall() else 19.0 # side by side on a wide screen
+		if all.size() * each + MORE * all.filter(two_lines).size() * (1.0 if tall() else 0.5) <= high:
+			out.append([SHELF[slot], all])
+		else:
+			var half := ceili(all.size() / 4.0) * 2
+			out.append([SHELF[slot], all.slice(0, half)])
+			out.append([SHELF[slot] + " 2", all.slice(half)])
+	return out
+
+func _turn(i: int) -> void:
+	leaf = i
+
 func _draw() -> void:
 	fresh()
 	var gym: bool = place.kind == "gym"
@@ -94,25 +117,37 @@ func _draw() -> void:
 		var wide := minf(size.x - 20, 420.0)
 		var x := floorf((size.x - wide) * 0.5)
 		for id in place.data.trains:
-			upgrade(Rect2(x, y, wide, 38), id, _train.bind(id))
-			y += 42
+			var high := 38.0 + MORE * (_wrap(GS.UPGRADES[id].desc, wide - 66).size() - 1)
+			upgrade(Rect2(x, y, wide, high), id, _train.bind(id))
+			y += high + 4
 	else:
-		if not deal.is_empty():
-			text_mid(Vector2(mid, y), "Today only: %s" % deal.title, GOLD)
+		var pages := shelves(size.y - y - 60)
+		leaf = mini(leaf, pages.size() - 1)
+		if pages.size() > 1:
+			var broad := minf(110.0, floorf((size.x - 8.0) / pages.size()))
+			var from := floorf(mid - broad * pages.size() * 0.5)
+			for i in pages.size():
+				var q := Rect2(from + i * broad + 2, y - 4, broad - 4, 22)
+				button(q, pages[i][0], _turn.bind(i), true, GREEN if i == leaf else Color("56627a"))
+			y += 24
 		else:
-			text_mid(Vector2(mid, y), "Things help while you wear or carry them, one of each kind. No two shops sell the same." if not up else "You can use one of each kind.", TEXT)
-		y += 22
-		var goods := Gear.ITEMS.keys().filter(func(id): return id in place.data.sells)
+			text_mid(Vector2(mid, y), "You can use one of each kind.", TEXT)
+			y += 22
+		if not deal.is_empty() and note == "":
+			text(Vector2(12, size.y - 24), fit("Today only: %s" % deal.title, size.x - 150), GOLD)
+		var goods: Array = pages[leaf][1]
 		var one: bool = up or goods.size() < 5
-		var wide := size.x - 20 if up else (minf(size.x - 20, 420.0) if one else floorf((size.x - 26) * 0.5))
-		var step := 38.0 if not up else minf(38.0, floorf((size.y - y - 32) / goods.size()))
+		var wide := size.x - 8 if up else (minf(size.x - 20, 420.0) if one else floorf((size.x - 26) * 0.5))
+		var step := 38.0 if not up else minf(38.0, floorf((size.y - y - 32 - MORE * goods.filter(two_lines).size()) / goods.size()))
 		var n := 0
 		for id in goods:
+			var row := [id] if one else goods.slice(n - n % 2, n - n % 2 + 2) # those side by side are as tall
+			var high := step + (MORE if row.any(two_lines) else 0.0)
 			var x := floorf((size.x - wide) * 0.5) if one else 10 + (n % 2) * (wide + 6)
-			wares(Rect2(x, y, wide, step - 3), id, _take.bind(id))
+			wares(Rect2(x, y, wide, high - 3), id, _take.bind(id))
 			n += 1
 			if one or n % 2 == 0:
-				y += step
+				y += high
 	if note != "":
 		text(Vector2(12, size.y - 24), fit(note, size.x - 150), LIME)
 	button(Rect2(size.x - 130, size.y - 28, 120, 22), "Done  [F]", close, true, Color("56627a"))
