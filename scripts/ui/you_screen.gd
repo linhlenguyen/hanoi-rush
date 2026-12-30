@@ -36,10 +36,10 @@ func _draw() -> void:
 	var top := Planner.bar_height(self) + 3.0
 	if tall():
 		var w := size.x - 12
-		_bike_panel(Rect2(6, top, w, 164))
+		_bike_panel(Rect2(6, top, w, 162))
 		var more := _taller()
-		_gear_panel(Rect2(6, top + 168, w, 20 + 4 * 36 + more))
-		_skills_panel(Rect2(6, top + 336 + more, w, minf(24 + GS.UPGRADES.size() * 26 + _longer(w), size.y - top - 340 - more)))
+		_gear_panel(Rect2(6, top + 165, w, 20 + 4 * 36 + more))
+		_skills_panel(Rect2(6, top + 332 + more, w, minf(24 + GS.UPGRADES.size() * 26 + _longer(w), size.y - top - 335 - more)))
 	else:
 		var h := size.y - top - 6
 		var more := floorf((size.x - 640.0) / 3.0)
@@ -65,24 +65,28 @@ func _bike_panel(r: Rect2) -> void:
 	text(r.position + Vector2(8, 3), b.name, GOLD)
 	if GS.owned.size() > 1:
 		text_right(Vector2(r.end.x - 8, r.position.y + 3), "one of %d" % GS.owned.size(), DIM)
-	var pic := Rect2(r.position + Vector2(8 if up else floorf((r.size.x - 150) * 0.5), 18), Vector2(150, 96))
+	var pic := Rect2(r.position + Vector2(4 if up else floorf((r.size.x - 125) * 0.5), 18 if up else 16), Vector2(150, 96) if up else Vector2(125, 80))
 	draw_texture_rect(_stage.get_texture(), pic, false)
-	var x := r.position.x + (166 if up else 8)
-	var y := r.position.y + (22 if up else 116)
+	var x := r.position.x + (160 if up else 8)
+	var y := r.position.y + (22 if up else 101)
 	var wide := r.end.x - 8 - x
-	for s in [["Speed", "%d km/h" % roundi(GS.stat("speed") * 3.6)], ["Cargo", "%d slots" % GS.capacity()], ["Range", "%.1f km" % (GS.stat("range") / 1000.0)],
-			["Battery" if GS.electric() else "Fuel", "%d%%" % roundi(GS.fuel * 100)], ["Health", "%d%%" % roundi(GS.condition * 100)]]:
-		text(Vector2(x, y), s[0], DIM)
-		var low: bool = s[0] in ["Fuel", "Battery"] and GS.fuel < 0.2 or s[0] == "Health" and GS.condition < 0.3
-		text_right(Vector2(x + wide, y), s[1], RED if low else TEXT)
-		y += 16 if up else 14
-	y = r.position.y + 116 if up else y + 6
+	bike_bars(GS.bike, Vector2(x, y), wide - 88)
+	y += PixelUI.BIKE_BARS.size() * 11 + 2
+	var lines := [["Battery" if GS.electric() else "Fuel", GS.fuel, 0.2], ["Health", GS.condition, 0.3]]
+	for i in 2: # side by side
+		var half := floorf((r.size.x - 24) * 0.5)
+		var from := r.position.x + 8 + i * (half + 8)
+		text(Vector2(from, y), lines[i][0], DIM)
+		text_right(Vector2(from + half, y), "%d%%" % roundi(lines[i][1] * 100), RED if lines[i][1] < lines[i][2] else TEXT)
+	y += 17
 	for i in b.parts.size():
 		var p: Dictionary = b.parts[i]
-		_pips(Vector2(r.position.x + 8, y), r.size.x - 16, p.name, GS.owned[GS.bike].lv[i], p.cost.size())
-		y += 15
+		var half := floorf((r.size.x - 24) * 0.5)
+		_pips(Vector2(r.position.x + 8 + (i % 2) * (half + 8), y) if up else Vector2(r.position.x + 8, y), half if up else r.size.x - 16, p.name, GS.owned[GS.bike].lv[i], p.cost.size())
+		if not up or i % 2 == 1:
+			y += 15
 	if not up:
-		text_mid(Vector2(r.get_center().x, y + 2), "Parts are fitted at a garage", DIM)
+		text_mid(Vector2(r.get_center().x, y + 1), "Parts are fitted at a garage", DIM)
 
 func _pips(at: Vector2, wide: float, name: String, level: int, levels: int) -> void:
 	text(at, name, TEXT if level > 0 else DIM)

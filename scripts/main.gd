@@ -340,15 +340,18 @@ func _daylight(minute: float) -> void:
 	var clear := 1.0 - grey
 	var gold := smoothstep(13.3, 16.6, h) * (1.0 - night) * float(h < 24.0) # the afternoon turns yellow, then orange
 	var noon := smoothstep(8.5, 11.5, h) * (1.0 - smoothstep(13.0, 15.5, h))
-	var top := Color("5fa3cf").lerp(Color("3f8fd6"), noon).lerp(Color("8f9fb0"), gold * 0.45).lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(Color("2c4365"), gloom * 0.95).lerp(Color("10162e"), night)
-	var low := Color("d3e0e4").lerp(Color("b9d6ea"), noon).lerp(Color("f0d493"), gold * 0.8).lerp(Color("ffb068"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(Color("667c9c"), gloom * 0.9).lerp(Color("3d3350"), night)
+	var top := Color("5fa3cf").lerp(Color("3f8fd6"), noon).lerp(Color("8f9fb0"), gold * 0.45).lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(_deep(), gloom * 0.95).lerp(Color("10162e"), night)
+	var low := Color("d3e0e4").lerp(Color("b9d6ea"), noon).lerp(Color("f0d493"), gold * 0.8).lerp(Color("ffb068"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(_deep().lightened(0.24), gloom * 0.9).lerp(Color("3d3350"), night)
+	if _flash > 0.0:
+		top = top.lerp(Color("8c9fd8"), 0.45 * _flash)
+		low = low.lerp(Color("b4c0e6"), 0.45 * _flash)
 	_clouds(top, low, grey, gloom, night, warm * clear)
 	var arc := clampf((h - 5.5) / 13.0, 0.0, 1.0)
 	sun.rotation = Vector3(-lerpf(0.35, 1.0, sin(arc * PI)), lerpf(1.9, -1.6, arc) + 0.3, 0)
 	sun.light_color = Color("fffaf0").lerp(Color("ffd27a"), gold * 0.85 * clear).lerp(Color("ff8f45"), warm * 0.8 * (0.35 + 0.65 * clear)).lerp(Color("7f93d8"), night)
-	sun.light_energy = lerpf((lerpf(1.4, 1.05, warm) - 0.1 * gold) * (1.0 - 0.65 * grey) * (1.0 - 0.4 * gloom), 0.16, night) * lerpf(sun_gain[0], sun_gain[1], night)
+	sun.light_energy = lerpf((lerpf(1.4, 1.05, warm) - 0.1 * gold) * (1.0 - 0.65 * grey) * (1.0 - 0.62 * gloom), 0.16, night) * lerpf(sun_gain[0], sun_gain[1], night)
 	env.ambient_light_color = Color("b7c4cf").lerp(Color("bdd0e4").lerp(Color("86b4f0"), noon), clear).lerp(Color("cfae88"), gold * 0.6 * clear).lerp(Color("d6a080"), warm * 0.5).lerp(Color("8fa6cc"), gloom * 0.7).lerp(Color("5a5f92"), night)
-	env.ambient_light_energy = lerpf(0.62 * shade_gain[0] * (1.0 - 0.12 * gloom), 0.5 * shade_gain[1], night)
+	env.ambient_light_energy = lerpf(0.62 * shade_gain[0] * (1.0 - 0.24 * gloom), 0.5 * shade_gain[1], night)
 	env.fog_light_color = low
 	var gust := GS.weather.gust(minute, Time.get_ticks_msec() / 1000.0)
 	RenderingServer.global_shader_parameter_set("wind", gust.limit_length(1.3)) # trees bend only so far
@@ -366,7 +369,12 @@ func _daylight(minute: float) -> void:
 		env.ambient_light_energy += _flash
 		env.ambient_light_color = env.ambient_light_color.lerp(Color("cdd8ff"), minf(1.0, _flash))
 
-## The sky itself. Clouds blow with the wind; before rain they come up dark from where it blows.
+## The color a dark sky takes today.
+func _deep() -> Color:
+	var t: float = GS.weather.tone * 2.0
+	return Color("1c2f52").lerp(Color("2b3447"), t) if t < 1.0 else Color("2b3447").lerp(Color("313d3b"), t - 1.0)
+
+## The sky itself. Clouds blow with the wind; before heavy rain there are none, it only grows dark.
 func _clouds(top: Color, low: Color, grey: float, gloom: float, night: float, warm: float) -> void:
 	var dt := minf(get_process_delta_time(), 0.1)
 	var brew := GS.weather.brewing(GS.minute)
@@ -374,7 +382,7 @@ func _clouds(top: Color, low: Color, grey: float, gloom: float, night: float, wa
 	_churn += dt * (0.01 + 0.03 * gloom)
 	var lit := Color("dfe5e8").lerp(Color("ffd2a0"), warm * 0.6).lerp(Color("aeb6bb"), minf(1.0, grey * 0.8)).lerp(Color("62789a"), gloom * 0.95).lerp(Color("2a2f4a"), night)
 	var belly := Color("b4bdc4").lerp(Color("7f898f"), grey).lerp(Color("1c2a42"), gloom).lerp(Color("12172a"), night)
-	for q in [["top", top], ["low", low], ["under", low.darkened(0.3)], ["lit", lit], ["belly", belly], ["cover", clampf(maxf(grey * 0.75, 0.25 * grey + 0.8 * gloom), 0.0, 1.0)], ["front", -GS.weather.from * 0.4 * brew], ["drift", _drift], ["churn", _churn]]:
+	for q in [["top", top], ["low", low], ["under", low.darkened(0.3)], ["lit", lit], ["belly", belly], ["cover", clampf(maxf(grey * 0.75, 0.25 * grey + 0.8 * gloom), 0.0, 1.0) * (1.0 - smoothstep(0.2, 0.7, gloom) * float(GS.weather.heavy(GS.minute)))], ["dark", gloom * float(GS.weather.heavy(GS.minute))], ["deep", _deep().lerp(Color("0a0e1c"), night).lerp(Color("8c9fd8"), 0.4 * _flash)], ["front", -GS.weather.from * 0.4 * brew], ["drift", _drift], ["churn", _churn]]:
 		sky.set_shader_parameter(q[0], q[1])
 
 ## Rain, lightning and word of what the sky is about to do.
@@ -445,24 +453,101 @@ func _lay_rain(fall: Vector3) -> void:
 	if rain.amount != many: # this starts the rain over, so only when it has to
 		rain.amount = many
 
+var _strike := MeshInstance3D.new()   ## a bolt of lightning
+var _strike_left := 0.0
+
+## One bolt somewhere in the picture, from the clouds down, with a branch or two.
+const HITS := [0.0012, 0.014]      ## chance that a bolt finds the rider: among houses, and out in the open
+
+func _in_reach() -> bool:
+	return player.down <= 0.0 and player.grace <= 0.0 and player.lift > -1.0 and not city.covered(player.pos, player.lift, Vector2.ZERO, 1.0, player.deck)
+
+## Lightning hits the rider.
+func strike() -> void:
+	_lightning(player.pos)
+	_flash = 1.0
+	_thunder = 0.0
+	Sfx.play("thunder", 4.0, 1.15)
+	GS.scorch()
+	player.scorched()
+
+func _lightning(hit := Vector2.INF) -> void:
+	var ahead := Vector2(-cam.global_basis.z.x, -cam.global_basis.z.z).normalized()
+	var far := randf_range(14.0, 24.0) if _iso_on else randf_range(90.0, 190.0)
+	var foot := player.pos + ahead.rotated(randf_range(-0.5, 0.5) * (2.0 if _iso_on else 1.0)) * far
+	var tall := 45.0 if _iso_on else 110.0
+	var fat := 0.16 if _iso_on else far * 0.0045
+	var base := 0.0
+	if hit.is_finite():
+		foot = hit
+		fat = 0.05 if not _iso_on else 0.16
+		tall = 14.0
+		base = player.lift + 0.8
+	var side := cam.global_basis.x
+	var m := ImmediateMesh.new()
+	m.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var p := Vector3(foot.x + randf_range(-0.2, 0.2) * tall, base + tall, foot.y)
+	var n := 11
+	for i in n:
+		var down := float(i + 1) / n
+		var q := Vector3(lerpf(p.x, foot.x, 1.0 / (n - i)), base + tall * (1.0 - down), foot.y) + side * randf_range(-0.05, 0.05) * tall * float(i < n - 1) * (1.6 if hit.is_finite() else 1.0)
+		_streak(m, p, q, side, fat)
+		if i in [3, 6] :
+			var b := q
+			var lean := randf_range(0.05, 0.09) * (1.0 if randf() < 0.5 else -1.0)
+			for j in 4:
+				var c := b + (side * (lean + randf_range(-0.03, 0.03)) + Vector3.DOWN * 0.06) * tall
+				_streak(m, b, c, side, fat * 0.5)
+				b = c
+		p = q
+	m.surface_end()
+	_strike.mesh = m
+	if _strike.get_parent() == null:
+		var light := StandardMaterial3D.new()
+		light.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		light.albedo_color = Color("e6ecff")
+		light.cull_mode = BaseMaterial3D.CULL_DISABLED
+		light.disable_fog = true
+		_strike.material_override = light
+		_strike.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world.add_child(_strike)
+	_strike.transparency = 0.0
+	_strike.show()
+	_strike_left = 0.55
+
+func _streak(m: ImmediateMesh, a: Vector3, b: Vector3, side: Vector3, fat: float) -> void:
+	var s := side * fat
+	for v in [a - s, a + s, b + s, a - s, b + s, b - s]:
+		m.surface_add_vertex(v)
+
 func _storm(dt: float) -> void:
 	_flash = move_toward(_flash, 0.0, dt * 1.6)
 	if state != RIDE:
 		return
-	if GS.weather.rain(GS.minute) > 0.85:
+	if _strike_left > 0.0:
+		_strike_left -= dt
+		_strike.transparency = clampf(1.0 - _strike_left / 0.3, 0.0, 1.0)
+		_strike.visible = _strike_left > 0.0
+	var electric := GS.weather.kind(GS.minute) == "thunder"
+	if GS.weather.rain(GS.minute) > (0.5 if electric else 0.85):
 		_bolt -= dt
 		if _bolt <= 0.0: # one soft flash at a time, never a flicker
-			_bolt = randf_range(9.0, 22.0)
+			_bolt = randf_range(5.0, 11.0) if electric else randf_range(18.0, 40.0)
 			_flash = 0.8
 			_thunder = randf_range(0.5, 2.2)
+			if electric:
+				if randf() < (HITS[1] if city.in_the_open(player.pos) else HITS[0]) and _in_reach():
+					strike()
+				else:
+					_lightning()
 	if _thunder > 0.0:
 		_thunder -= dt
 		if _thunder <= 0.0:
-			Sfx.play("thunder", -2.0, randf_range(0.85, 1.1))
+			Sfx.play("thunder", 1.0 if electric else -2.0, randf_range(0.85, 1.1))
 	var k := GS.weather.kind(GS.minute)
 	if k != _sky:
-		if _sky != "" and k in ["fog", "drizzle", "rain", "storm", "typhoon"]:
-			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "storm": "Storm! Strong gusts, and low streets will flood", "typhoon": "Typhoon! The wind will shove you, worst on the bridges"}[k], GS.INFO)
+		if _sky != "" and k in ["fog", "drizzle", "rain", "thunder", "storm", "typhoon"]:
+			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "thunder": "Thunderstorm! Stay off open fields, low streets flood", "storm": "Storm! Strong gusts, and low streets will flood", "typhoon": "Typhoon! The wind will shove you, worst on the bridges"}[k], GS.INFO)
 		_sky = k
 
 func _make_markers() -> void:
@@ -1232,7 +1317,7 @@ func _handover(dt: float) -> void:
 			"office":
 				hud.prompt = "[F] %s: %s today" % [GS.company.name, GS.cash(GS.company.today)]
 			"home":
-				hud.prompt = "[F] %s: sleep here" % q.name if GS.mine(q.id) else "[F] %s: rent for the night, %s, or buy" % [q.name, GS.cash(q.data.rent)]
+				hud.prompt = "[F] %s: sleep here" % q.name if GS.mine(q.id) else "[F] %s" % q.name
 			"gym":
 				hud.prompt = "[F] %s: train" % q.name
 			"bank":
@@ -1260,7 +1345,22 @@ func _handover(dt: float) -> void:
 				if c.closed and c.at.distance_to(player.pos) < 22.0:
 					hud.prompt = "Barriers down: train passing"
 
+const HACKS := 55.0                ## metres from which the hacker's phone reaches a light
+
+func _hack_lights() -> void:
+	var to := -1
+	if GS.boon("lights") > 0.0 and not player.pushing and player.deck < 0:
+		var e := graph.edges[player.loc.edge]
+		var fwd := player.forward().dot(e.dir) > 0.0
+		var n := e.b if fwd else e.a
+		var left: float = e.length - player.loc.s if fwd else player.loc.s
+		if player.loc.dist < e.half + 1.0 and left < HACKS and graph.signals.has(n):
+			to = n
+			graph.hack(n, e, traffic.clock)
+	graph.unhack(to, traffic.clock)
+
 func _red_lights() -> void:
+	_hack_lights()
 	var e := graph.edges[player.loc.edge]
 	var f := player.forward()
 	var fwd := f.dot(e.dir) > 0.0
@@ -1292,6 +1392,9 @@ func _process(dt: float) -> void:
 		_zoom_dirty -= dt
 		if _zoom_dirty <= 0.0:
 			_save_settings()
+	var out := GS.weather.out(GS.minute)
+	traffic.riders = out[0]
+	traffic.drivers = out[1]
 	traffic.density = lerpf(1.0, 0.45, smoothstep(1200.0, 1290.0, GS.minute) * (1.0 - smoothstep(1720.0, 1800.0, GS.minute)))
 	traffic.sight = maxf(60.0, cam.size * 1.3) if _iso_on else 60.0
 	if state != PAUSE:

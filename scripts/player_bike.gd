@@ -258,13 +258,19 @@ func step(dt: float) -> void:
 	var sleepy := GS.tired()
 	if sleepy > 0.0: # nodding off, and drifting with it
 		bad += sin(_age * 0.9) * maxf(0.0, sin(_age * 0.37)) * 0.55 * sleepy * clampf(v / 6.0, 0.0, 1.0)
-	var agility := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.35 * GS.load_drag()) * GS.stat("nimble")
+	var bend := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.35 * GS.load_drag()) # what the load feels, whoever rides
+	var felt := GS.unwieldy()
+	var agility := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.4 * felt * minf(1.0, GS.load_drag())) * lerpf(1.0, GS.handling(), 0.6)
+	var stiff := 0.0 if pushing else GS.stiff()
+	var laden := minf(1.0, GS.load_drag() * 2.0)
+	agility *= 1.0 - stiff * (0.12 + 0.13 * laden)
 	if in_slide:
 		agility *= 1.45
-	bad -= _load_swing(agility / GS.stat("nimble") * v, dt)
-	_steer = move_toward(_steer, in_steer + bad, dt * 6.0 * (1.0 - 0.55 * _heavy)) # slow to lean in, and to come up again
+		bend *= 1.45
+	bad -= _load_swing(bend * v, dt)
+	_steer = move_toward(_steer, in_steer + bad, dt * maxf(1.6, 6.0 * (1.0 - 0.6 * felt * _heavy) * (1.0 - stiff * (0.3 + 0.2 * laden)))) # slow to lean in, and to come up again
 	heading = wrapf(heading + _steer * agility * clampf(v / 3.0, -1.0, 1.0) * dt, -PI, PI)
-	_tip(absf(_steer) * agility / GS.stat("nimble") * v, wet, dt)
+	_tip(absf(_steer) * bend * v, wet, dt)
 	f = forward()
 	var side := Vector2(-f.y, f.x)
 	var slip := vel.dot(side)
@@ -293,6 +299,7 @@ func step(dt: float) -> void:
 		if r[1] != Vector2.ZERO:
 			_impact(r[1], -vel.dot(r[1]), 0.6)
 	_level()
+	_rattle(dt)
 	traffic.player_lift = lift
 	var c := traffic.contact(pos, RADIUS - 0.18)
 	if not c.is_empty():
@@ -526,9 +533,31 @@ func _shove(n: Vector2, by: float) -> void:
 	vel += n * maxf(0.0, minf(was + by, maxf(was, REBOUND)) - was)
 
 ## Hit by someone who caught up with you.
+## By lightning.
+func scorched() -> void:
+	_crash(3.0)
+
 func struck(away: Vector2) -> void:
 	_shove(away, 3.2)
 	_crash(5.0)
+
+const SLEEPERS := 0.55             ## metres between two bumps on the railway
+var _hop := 0.0                    ## how far a bump has thrown the bike up,
+var _hop_v := 0.0                  ## and how fast it is going up
+var _rolled := 0.0
+
+## Over the rails and the sleepers between them.
+func _rattle(dt: float) -> void:
+	var v := vel.length()
+	if deck < 0 and v > 1.0 and down <= 0.0 and Train.near_track(pos) < 1.3:
+		_rolled += v * dt
+		if _rolled > SLEEPERS:
+			_rolled = fmod(_rolled, SLEEPERS)
+			_hop_v += minf(0.75 + 0.06 * v, 1.4) * randf_range(0.75, 1.2) * lerpf(0.7, 1.0, GS.stat("soft"))
+			heading += randf_range(-0.012, 0.012)
+			Sfx.play("bump", -13.0, randf_range(1.1, 1.5))
+	_hop_v += (-_hop * 420.0 - _hop_v * 11.0) * dt
+	_hop = clampf(_hop + _hop_v * dt, -0.02, 0.13)
 
 func _impact(n: Vector2, closing: float, weight: float) -> void:
 	if closing <= 0.0:
@@ -570,6 +599,8 @@ func _sync(dt: float) -> void:
 	var w := GS.wreck() * going # a loose, rattling frame
 	_tilt.position = Vector3(sin(_age * 47.0) * 0.022, absf(sin(_age * 39.0)) * 0.05, 0) * w
 	_tilt.rotation.z += sin(_age * 31.0) * 0.05 * w
+	_tilt.position.y += _hop
+	_tilt.rotation.x = _hop_v * 0.055 * going
 	_front.rotation = Vector3(-_spin, 0, 0)
 	_rear.rotation = Vector3(-_spin, 0, 0)
 	_rider.rotation.z = -_lean * 0.25

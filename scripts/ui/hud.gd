@@ -5,6 +5,7 @@ var game: Node
 var map := MapView.new()
 const LOST_FOR := 6.0          ## seconds the alert about a lost passenger stays
 var lost: Array = []          ## [what, why, age], or empty
+const STAYS := 6.0               ## seconds a message can be read
 var toasts: Array = []        ## [text, colour, age]
 var prompt := ""
 var _radio_t := 0.0
@@ -177,6 +178,10 @@ const THUMBS := 124.0            ## upright: what the joystick needs at the foot
 func phone_rect() -> Rect2:
 	return Rect2(size.x - 160, size.y - lerpf(260.0, 33.0, smoothstep(0.0, 1.0, _fold)), 152, 272)
 
+## The looks of the phone you carry.
+func _case() -> Dictionary:
+	return CASES[GS.worn.phone]
+
 func raised() -> bool:
 	return not folded or _peek
 
@@ -198,14 +203,15 @@ func bell_tab() -> Rect2:
 func _draw_bell() -> void:
 	var r := bell_tab()
 	var over := r.has_point(get_local_mouse_position())
-	var col := APP if GS.alerts else Color("4a5264")
-	rbox(r, col.lightened(0.12) if over else col, 6, Color.WHITE if over else RIM, 1, 1)
+	var col: Color = _case().app if GS.alerts else Color("4a5264")
+	rbox(r, col.lightened(0.12) if over else col, 6, Color.WHITE if over else _case().rim, 1, 1)
 	Glyphs.put(self, "bell" if GS.alerts else "bell_off", r.position + Vector2(9, 4))
 
 func _draw_tab() -> void:
 	var r := fold_tab()
 	var over := r.has_point(get_local_mouse_position())
-	rbox(r, APP.lightened(0.12) if over else APP, 6, Color.WHITE if over else RIM, 1, 1)
+	var col: Color = _case().app
+	rbox(r, col.lightened(0.12) if over else col, 6, Color.WHITE if over else _case().rim, 1, 1)
 	var c := r.get_center().floor()
 	var d := 1.0 if raised() else -1.0 # points where the phone will go
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-7, -3 * d), c + Vector2(7, -3 * d), c + Vector2(0, 4 * d)]), Color.WHITE)
@@ -215,7 +221,7 @@ func _draw_tab() -> void:
 func _process(dt: float) -> void:
 	for i in range(toasts.size() - 1, -1, -1):
 		toasts[i][2] += dt
-		if toasts[i][2] > 3.6:
+		if toasts[i][2] > STAYS:
 			toasts.remove_at(i)
 	if not lost.is_empty() and visible:
 		lost[2] += dt
@@ -285,7 +291,7 @@ func _draw() -> void:
 		var t: Array = toasts[i]
 		if tall() and i < toasts.size() - 2: # the latest two will do
 			continue
-		var a := snappedf(clampf((3.6 - t[2]) * 2.0, 0.0, 1.0), 0.1)
+		var a := snappedf(clampf((STAYS - t[2]) * 2.0, 0.0, 1.0), 0.1)
 		var c: Color = t[1]
 		var lines := _wrap(Touch.words(t[0]), room - 24.0)
 		var w: float = lines.map(func(l): return width(l)).max() + 14
@@ -508,11 +514,12 @@ func _phone() -> void:
 	var ph := phone_rect()
 	_draw_tab()
 	_draw_bell()
-	phone(ph)
+	var skin := _case()
+	phone(ph, skin)
 	var x := ph.position.x + 6
 	var y := ph.position.y
 	var w := ph.size.x - 12
-	text(Vector2(x + 4, y + 4), GS.clock_text(GS.minute), Color.WHITE, 32)
+	text(Vector2(x + 4, y + 4), GS.clock_text(GS.minute), skin.ink, 32)
 	Glyphs.put(self, Glyphs.sky(GS.weather.kind(GS.minute), GS.minute), Vector2(x + 72, y + 4), 2)
 	var ahead := GS.weather.next(GS.minute)
 	if not ahead.is_empty(): # when it changes, and to what
@@ -520,7 +527,7 @@ func _phone() -> void:
 		text_right(Vector2(x + w - 2, y + 17), GS.clock_text(ahead[0]), DIM)
 	_next_turn(x, y + 33, w)
 	# stops and load
-	draw_rect(Rect2(x, y + 170, w, ph.size.y - 176), SHEET)
+	draw_rect(Rect2(x, y + 170, w, ph.size.y - 176), skin.sheet)
 	if game.fares.request != null:
 		_ride_request(Rect2(x, y + 170, w, 88))
 		return
@@ -534,7 +541,7 @@ func _phone() -> void:
 	var kg := "%d/%d  %d kg" % [GS.used(), GS.capacity(), roundi(GS.load_kg())]
 	icon_pkg(Vector2(x + 5, y + 3), Color("c9a06b"))
 	text(Vector2(x + 19, y), kg, _load_col())
-	bar(Rect2(x + w - 34, y + 5, 30, 5), float(GS.used()) / GS.capacity(), APP, LINE)
+	bar(Rect2(x + w - 34, y + 5, 30, 5), float(GS.used()) / GS.capacity(), skin.app.lightened(0.15), LINE)
 
 func _load_col() -> Color:
 	var tippy := maxf(GS.top_heavy(), GS.bulk()) # orange: careful in the bends, red: about to go over
@@ -542,7 +549,7 @@ func _load_col() -> Color:
 
 func _next_turn(x: float, y: float, w: float) -> void:
 	if not _idle():
-		rbox(Rect2(x, y, w, 31), APP, 5, Color.TRANSPARENT, 1, 1)
+		rbox(Rect2(x, y, w, 31), _case().app, 5, Color.TRANSPARENT, 1, 1)
 	var hint: Dictionary = game.turn_hint
 	if hint.is_empty():
 		if not GS.route.is_empty(): # between two routes

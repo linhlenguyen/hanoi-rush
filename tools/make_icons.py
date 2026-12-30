@@ -72,6 +72,13 @@ def calm(d):  # a contented face
     d.ellipse((3, 3, 20, 20), GOLD); d.arc((6, 8, 10, 12), 180, 360, INK, 1); d.arc((13, 8, 17, 12), 180, 360, INK, 1); d.arc((7, 9, 16, 17), 20, 160, INK, 2)
     d.rectangle((5, 13, 6, 14), "#ff9a8c"); d.rectangle((17, 13, 18, 14), "#ff9a8c")
 
+def control(d):  # a rider's arrow that bends round a cone
+    d.polygon([(12, 9), (13, 9), (18, 21), (7, 21)], "#f08a3c"); d.rectangle((10, 15, 15, 16), W); d.rectangle((5, 20, 20, 21), "#b85f20")
+    d.arc((3, 3, 20, 20), 170, 350, GREEN, 3); d.polygon([(15, 9), (23, 9), (19, 15)], GREEN); d.rectangle((3, 11, 5, 16), GREEN)
+
+def steer(d):  # a wide pair of handlebars
+    d.line([(4, 13), (4, 7), (8, 6), (11, 10), (12, 10), (15, 6), (19, 7), (19, 13)], L, 2); d.rectangle((2, 12, 6, 18), "#7a4a2a"); d.rectangle((17, 12, 21, 18), "#7a4a2a"); d.rectangle((10, 9, 13, 20), D); d.rectangle((9, 9, 14, 12), GOLD)
+
 def rest(d):  # the lotus seat
     d.ellipse((9, 1, 14, 6), SKIN); d.rectangle((9, 7, 14, 14), "#9a6fc0"); d.line([(8, 8), (4, 15)], "#9a6fc0", 2); d.line([(15, 8), (19, 15)], "#9a6fc0", 2)
     d.polygon([(2, 18), (8, 14), (15, 14), (21, 18), (15, 20), (8, 20)], D); d.rectangle((3, 15, 5, 16), SKIN); d.rectangle((18, 15, 20, 16), SKIN); d.line((2, 22, 21, 22), GREEN)
@@ -171,8 +178,8 @@ def gear_smart(d):
     handset(d, D, "#1d3a4c"); d.line([(8, 16), (8, 11), (15, 11), (15, 6)], RED, 2); d.line((11, 4, 11, 18), "#5fae6e")
 
 def gear_pro(d):
-    handset(d, L, "#1d3a4c"); d.line([(8, 16), (8, 13), (15, 13)], "#35e07c", 2)
-    d.polygon([(11, 4), (15, 5), (15, 9), (11, 12), (8, 9), (8, 5)], GOLD); d.polygon([(11, 6), (13, 7), (13, 9), (11, 10), (10, 9), (10, 7)], BLUE)
+    handset(d, "#2f3440", "#0d1a14"); d.rectangle((9, 4, 14, 16), "#4b4f5c") # a traffic light on the screen
+    d.rectangle((11, 5, 12, 6), "#8a2f28"); d.rectangle((11, 8, 12, 9), "#8a7428"); d.rectangle((10, 11, 13, 15), "#46f08a")
 
 def gear_rider(d):
     handset(d, GREEN, "#123324"); d.rectangle((8, 6, 15, 9), W); d.point((9, 10), W); d.rectangle((8, 12, 15, 15), "#6fe3a0"); d.point((14, 16), "#6fe3a0")
@@ -308,7 +315,7 @@ def outlined(im):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for draw in (hands, reflex, strength, stamina, core, calm, rest, engine, tires, tank, susp, box, frame,
+    for draw in (hands, reflex, strength, stamina, core, calm, control, rest, engine, steer, tires, tank, susp, box, frame,
                  gear_non_la, gear_helmet, gear_fullface, gear_sport, gear_gold, gear_smart, gear_pro, gear_rider, gear_poncho, gear_club, gear_sos, gear_vest, gear_armour, gear_suit,
                  gear_cap, gear_mu_coi, gear_beanie, gear_visor, gear_cat, gear_plastic, gear_leather, gear_rubber, gear_elastic, gear_snorkel, gear_waders, gear_dual,
                  gear_tee, gear_flag, gear_football, gear_denim, gear_sun, gear_belt, gear_aodai, gear_chef, gear_bowl, gear_trada, gear_apron,

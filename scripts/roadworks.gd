@@ -1,12 +1,15 @@
 class_name Roadworks extends Node3D
-## Every day a few streets are dug up: some closed from one junction to the next, others only on one
-## side, where everybody squeezes past in the lane that is left. Traffic that would have used them
+## Every day a few streets are dug up: some closed from one junction to the next. Of others only a lane
+## is gone, or one whole half, so that both directions squeeze through on the other, or the middle. Traffic that would have used them
 ## fills the roads around. Which ones follows from the day, so a loaded game has the same.
 
 const WHOLE := [2, 3]              ## streets closed a day: fewest and most
 const PART := [4, 6]               ## and dug up on one side
-const PIT := [0.0, 2.9, 3.7]       ## what is left of that half of the road, metres, per type of road
+enum {LANE, HALF, MIDDLE}
+const PIT := [0.0, 2.9, 3.7]       ## what LANE leaves of its half of the road, metres, per type of road
+const MID := [0.0, 0.8, 1.5]       ## and half the width of what MIDDLE takes
 const APPROACH := 22.0             ## metres before it where everyone has moved over
+const LONG := 30.0                 ## and where they have to cross to the other half
 const APART := 150.0               ## metres between two of them
 const NEAR := 650.0                ## half of them are within this of where you start the day
 const ROUND := 480.0               ## a street is only closed if the way round it is no longer than this
@@ -43,15 +46,18 @@ static func plan(g: RoadGraph, day: int, kept: Dictionary, from: Vector2, me := 
 				e.dug = 2
 				e.shut = true
 			else:
-				var room := e.length - (g.node_trim[e.a] + g.node_trim[e.b]) - APPROACH * 2.0
+				var sort: int = [LANE, HALF, MIDDLE][left % 3]
+				var before := LONG if sort == HALF else APPROACH
+				var room := e.length - (g.node_trim[e.a] + g.node_trim[e.b]) - before * 2.0
 				var long := minf(rng.randf_range(10.0, 18.0), room)
 				if long < 9.0:
 					continue
-				var s := g.node_trim[e.a] + APPROACH + rng.randf() * (room - long)
+				var s := g.node_trim[e.a] + before + rng.randf() * (room - long)
 				e.dug = 1
+				e.pit_kind = sort
 				e.pit = Vector2(s, s + long)
 				e.pit_side = 1.0 if rng.randf() < 0.5 else -1.0
-			out.append({"edge": e.id, "whole": kind == "whole", "street": e.name, "at": e.at((e.pit.x + e.pit.y) * 0.5 if kind == "part" else e.length * 0.5)})
+			out.append({"edge": e.id, "whole": kind == "whole", "kind": e.pit_kind if kind == "part" else -1, "street": e.name, "at": e.at((e.pit.x + e.pit.y) * 0.5 if kind == "part" else e.length * 0.5)})
 			left -= 1
 	for w in out:
 		_spill(g, g.edges[w.edge])
@@ -128,6 +134,8 @@ func dress() -> void:
 		var e: RoadGraph.Edge = game.graph.edges[w.edge]
 		if w.whole:
 			_closed(e)
+		elif e.pit_kind == MIDDLE:
+			_middle(e)
 		else:
 			_narrow(e)
 
@@ -172,17 +180,17 @@ func _closed(e: RoadGraph.Edge) -> void:
 			at += 3.1
 			n += 1
 	_solid(e.at((s + last) * 0.5), e.dir, Vector2((last - s) * 0.5, e.half * 0.9), 1.0)
-	_digger(k, 0.0, (s + last) * 0.5, 1.0)
+	digger(k, 0.0, (s + last) * 0.5, 1.0)
 	for z: float in [s - 1.6, last + 1.6]:
-		_worker(k, -e.half * 0.4, z, 0.6)
-		_worker(k, e.half * 0.35, z, -2.2)
+		worker(k, -e.half * 0.4, z, 0.6)
+		worker(k, e.half * 0.35, z, -2.2)
 		_pipes(k, e.half * 0.7, z)
 	_show(k)
 
 func _narrow(e: RoadGraph.Edge) -> void:
 	var k := _kit(e)
 	var side := -e.pit_side
-	var inner: float = PIT[e.type]
+	var inner: float = 0.35 if e.pit_kind == HALF else PIT[e.type]
 	var a := minf(side * inner, side * e.half)
 	var b := maxf(side * inner, side * e.half)
 	var s := e.pit.x
@@ -190,24 +198,53 @@ func _narrow(e: RoadGraph.Edge) -> void:
 	for z: float in [s, last]:
 		_boards(k, a + 0.05, b - 0.05, z)
 	_words("CÔNG TRƯỜNG", e, s if side < 0.0 else last, -(a + b) * 0.5, side)
+	if e.pit_kind == HALF: # and for those who will have company in their half
+		_words("NHƯỜNG ĐƯỜNG", e, last if side < 0.0 else s, -(a + b) * 0.5, -side)
 	_hole(k, a + 0.6, b - 0.35, s + 1.2, last - 1.2)
 	var z := s + 1.4
 	while z < last - 0.6: # cones along the lane that is left, tape between them
 		_cone(k, side * (inner + 0.25), z)
 		z += 2.0
 	k.box(Vector3(side * (inner + 0.25), 0.62, (s + last) * 0.5), Vector3(0.03, 0.09, last - s), ORANGE, Vector2(0, 0.2))
-	if e.type == CityData.AVENUE:
-		_digger(k, (a + b) * 0.5, (s + last) * 0.5, 0.72)
+	if e.type == CityData.AVENUE or e.pit_kind == HALF:
+		digger(k, (a + b) * 0.5, (s + last) * 0.5, 0.72)
 	else:
 		_heap(k, (a + b) * 0.5, (s + last) * 0.5, 0.6)
-	_worker(k, (a + b) * 0.5, s + 0.9, 0.4)
-	_worker(k, (a + b) * 0.5 + 0.3, last - 0.9, 2.6)
+	worker(k, (a + b) * 0.5, s + 0.9, 0.4)
+	worker(k, (a + b) * 0.5 + 0.3, last - 0.9, 2.6)
 	_solid(e.at((s + last) * 0.5, -(a + b) * 0.5), e.dir, Vector2((last - s) * 0.5, (b - a) * 0.5 - 0.05))
 	for q: float in [-1.0, 1.0]: # cones that lead everyone over
 		var from := s if q < 0.0 else last
 		if q == -e.pit_side: # only for those who come towards it
 			for i in 4:
 				_cone(k, side * lerpf(inner + 0.4, e.half - 0.2, (i + 1) / 4.0), from + q * (i + 1) * 1.7)
+	_show(k)
+
+## A trench down the middle, with traffic on both sides of it.
+func _middle(e: RoadGraph.Edge) -> void:
+	var k := _kit(e)
+	var m: float = MID[e.type]
+	var s := e.pit.x
+	var last := e.pit.y
+	for z: float in [s, last]:
+		_boards(k, -m, m, z)
+	_words("CÔNG TRƯỜNG", e, s, 0.0, -1.0, m / 1.65)
+	_words("CÔNG TRƯỜNG", e, last, 0.0, 1.0, m / 1.65)
+	_hole(k, -m + 0.5, m - 0.5, s + 1.4, last - 1.4)
+	for side: float in [-1.0, 1.0]:
+		var z := s + 1.4
+		while z < last - 0.6:
+			_cone(k, side * (m - 0.1), z)
+			z += 2.0
+		k.box(Vector3(side * (m - 0.1), 0.62, (s + last) * 0.5), Vector3(0.03, 0.09, last - s), ORANGE, Vector2(0, 0.2))
+		for i in 3: # a wedge of cones before either end
+			_cone(k, side * m * (1.0 - (i + 1) / 3.0), s - (i + 1) * 1.6)
+			_cone(k, side * m * (1.0 - (i + 1) / 3.0), last + (i + 1) * 1.6)
+	if e.type == CityData.AVENUE:
+		digger(k, 0.0, (s + last) * 0.5, 0.72)
+	worker(k, 0.0, s + 0.8, 0.4)
+	worker(k, 0.1, last - 0.8, 2.6)
+	_solid(e.at((s + last) * 0.5), e.dir, Vector2((last - s) * 0.5, m - 0.05))
 	_show(k)
 
 ## Striped boards across, with a lamp at either end.
@@ -244,7 +281,7 @@ func _pipes(k: MeshKit, x: float, z: float) -> void:
 	for q in [Vector2(-0.3, 0.27), Vector2(0.18, 0.27), Vector2(-0.06, 0.66)]:
 		k.box(Vector3(x + q.x, q.y, z), Vector3(0.4, 0.4, 2.2), Color("4f7fa6").lightened(0.1 * q.y))
 
-func _worker(k: MeshKit, x: float, z: float, turn: float) -> void:
+static func worker(k: MeshKit, x: float, z: float, turn: float) -> void:
 	var r := Basis(Vector3.UP, turn)
 	var on := func(p: Vector3) -> Vector3: return Vector3(x, 0.05, z) + r * p
 	for s: float in [-1.0, 1.0]:
@@ -257,7 +294,7 @@ func _worker(k: MeshKit, x: float, z: float, turn: float) -> void:
 	k.box(on.call(Vector3(0.22, 0.75, -0.3)), Vector3(0.05, 1.4, 0.05), Color("8a6238"), MeshKit.PLAIN, r) # a shovel
 	k.box(on.call(Vector3(0.22, 0.1, -0.3)), Vector3(0.24, 0.3, 0.04), Color("9aa0a6"), MeshKit.PLAIN, r)
 
-func _digger(k: MeshKit, x: float, z: float, by: float) -> void:
+static func digger(k: MeshKit, x: float, z: float, by: float) -> void:
 	var b := func(p: Vector3, size: Vector3, col: Color, r := Basis.IDENTITY) -> void:
 		k.box(Vector3(x, 0.1, z) + p * by, size * by, col, MeshKit.PLAIN, r)
 	for s: float in [-1.0, 1.0]:
@@ -271,20 +308,20 @@ func _digger(k: MeshKit, x: float, z: float, by: float) -> void:
 	b.call(Vector3(0.4, 1.2, 3.1), Vector3(0.95, 0.6, 0.7), Color("6d7379"))
 
 ## A board with words on it, to be read by those who come from `out` (1: from the far end).
-func _words(text: String, e: RoadGraph.Edge, s: float, lat: float, out: float) -> void:
+func _words(text: String, e: RoadGraph.Edge, s: float, lat: float, out: float, by := 1.0) -> void:
 	var p := e.at(s, lat)
 	var turn := Basis.looking_at(Vector3(-e.dir.x, 0, -e.dir.y) * out, Vector3.UP)
 	var k := MeshKit.new()
 	k.xf = Transform3D(turn, Vector3(p.x, 0, p.y))
-	for x: float in [-1.0, 1.0]:
+	for x: float in [-by, by]:
 		k.box(Vector3(x, 1.0, 0), Vector3(0.09, 2.0, 0.09), Color("4a5054"))
-	k.box(Vector3(0, 1.95, 0), Vector3(3.3, 0.74, 0.09), Color("f0b21e"), Vector2(0, 0.3))
+	k.box(Vector3(0, 1.95, 0), Vector3(3.3 * by, 0.74 * maxf(0.7, by), 0.09), Color("f0b21e"), Vector2(0, 0.3))
 	_show(k)
 	var l := Label3D.new()
 	l.text = text
 	l.font = PixelUI.font
 	l.font_size = 64
-	l.pixel_size = 0.0085
+	l.pixel_size = 0.0085 * by
 	l.modulate = Color("1c1a18")
 	l.outline_size = 0
 	l.transform = Transform3D(turn, Vector3(p.x, 1.95, p.y)).translated_local(Vector3(0, 0, 0.06))

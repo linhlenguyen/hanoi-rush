@@ -37,7 +37,7 @@ const ITEMS := {
 	"gold":     {"slot": "watch", "name": "Gold watch", "desc": "Passengers pay 15% more", "price": 1600, "gives": {"fares": 0.15}},
 	"smart":    {"slot": "phone", "name": "Smart phone", "desc": "Maps show traffic", "price": 130, "gives": {"jams": 1.0}},
 	"dual":     {"slot": "phone", "name": "Two-SIM phone", "desc": "More passenger ride calls", "price": 270, "gives": {"jams": 1.0, "calls": 0.25}},
-	"pro":      {"slot": "phone", "name": "Pro phone", "desc": "Detect police sooner", "price": 390, "gives": {"jams": 1.0, "spot": 90.0}},
+	"pro":      {"slot": "phone", "name": "Hacker's phone", "desc": "Traffic lights turn green for you", "price": 390, "gives": {"jams": 1.0, "lights": 1.0}},
 	"rider":    {"slot": "phone", "name": "Riders' phone", "desc": "Member's assistance", "price": 340, "gives": {"rescue": 1.0}},
 	"flag":     {"slot": "clothes", "name": "Red star T-shirt", "desc": PLAIN, "price": 25, "gives": {}},
 	"denim":    {"slot": "clothes", "name": "Denim jacket", "desc": PLAIN, "price": 80, "gives": {}},
@@ -68,11 +68,11 @@ const SHOPS := [
 
 ## `trains`: which of GS.UPGRADES.
 const GYMS := [
-	{"id": "gym_langha", "name": "Gym Láng Hạ", "at": [-400, 230], "trains": ["strength", "stamina", "core"], "col": "b8433a"},
-	{"id": "gym_haiba", "name": "Gym Bạch Mai", "at": [120, 390], "trains": ["strength", "stamina", "rest"], "col": "b8433a"},
-	{"id": "club_tayho", "name": "CLB Cầu Lông Tây Hồ", "at": [-199, -480], "trains": ["reflex", "hands", "calm"], "col": "3f8f5a"},
-	{"id": "club_cg", "name": "Võ Đường Cầu Giấy", "at": [-560, -60], "trains": ["reflex", "core"], "col": "3f8f5a"},
-	{"id": "club_lb", "name": "CLB Thể Thao Long Biên", "at": [470, -60], "trains": ["stamina", "hands", "core", "calm", "rest"], "col": "3f8f5a"},
+	{"id": "gym_langha", "name": "Gym Láng Hạ", "at": [-400, 230], "col": "b8433a"},
+	{"id": "gym_haiba", "name": "Gym Bạch Mai", "at": [120, 390], "col": "b8433a"},
+	{"id": "club_tayho", "name": "CLB Cầu Lông Tây Hồ", "at": [-199, -480], "col": "3f8f5a"},
+	{"id": "club_cg", "name": "Võ Đường Cầu Giấy", "at": [-560, -60], "col": "3f8f5a"},
+	{"id": "club_lb", "name": "CLB Thể Thao Long Biên", "at": [470, -60], "col": "3f8f5a"},
 ]
 
 ## What a shop has on its shelves, or only its hats, watches...

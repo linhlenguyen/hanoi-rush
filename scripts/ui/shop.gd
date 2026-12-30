@@ -61,11 +61,11 @@ func _draw() -> void:
 	fresh()
 	var top := title_bar("Garage") + 4.0
 	var up := tall()
-	var deep := 258.0
+	var deep := 270.0
 	_list(Rect2(10, top, 168, deep) if not up else Rect2(10, top, size.x - 20, 93))
-	_card(Rect2(184, top, size.x - 194, deep) if not up else Rect2(10, top + 96, size.x - 20, 222))
+	_card(Rect2(184, top, size.x - 194, deep) if not up else Rect2(10, top + 96, size.x - 20, 266))
 	if GS.company.registered:
-		var gr := Rect2(10, top + (deep + 3 if not up else 324.0), size.x - 20, 20)
+		var gr := Rect2(10, top + (deep + 3 if not up else 368.0), size.x - 20, 20)
 		box(gr, Color("3b2f16"), GOLD)
 		text(gr.position + Vector2(6, 3), GS.company.name, GOLD)
 		text_right(Vector2(gr.end.x - 6, gr.position.y + 3), "%d riders" % GS.company.riders().size(), LIME)
@@ -75,7 +75,7 @@ func _draw() -> void:
 		var worn := GS.condition < 0.995
 		button(Rect2(10, y, 190, 18) if not up else Rect2(10, y - 6, 206, 24), "Repair bike %d%%  %s" % [roundi(GS.condition * 100), GS.tag(rp)] if worn else "Bike in top shape", _repair, worn and (rp == 0 or GS.money > 0), Color("f08a3c"))
 	if note != "":
-		text_mid(Vector2(size.x * 0.5, y - 17 if not up else top + 350.0), fit(note, size.x - 16), LIME)
+		text_mid(Vector2(floorf((200.0 + size.x - 130.0) * 0.5) if not up else size.x * 0.5, y + 1 if not up else top + 394.0), fit(note, size.x - (346 if not up else 16)), LIME)
 	button(Rect2(size.x - 130, y, 120, 18) if not up else Rect2(size.x - 130, y - 6, 120, 24), "Done  [F]", close)
 
 func _list(r: Rect2) -> void:
@@ -118,24 +118,11 @@ func _card(r: Rect2) -> void:
 	text(at - Vector2(0, 2), b.name, GOLD, 32)
 	text(at + Vector2(long_name + 10, 9), b.desc, DIM)
 	var x := r.position.x + (162 if not roomy else 248)
-	var n := 0
 	var long := (90.0 if not roomy else r.size.x - 344.0) if not tall() else r.size.x - 258.0
-	for s in [["Speed", "speed", 12.0, 23.0], ["Acceleration", "pull", 3.0, 10.8], ["Grip", "grip", -0.8, 4.0], ["Cargo", "slots", 0.0, 26.0],
-			["Range", "range", 0.0, 6600.0], ["Strength", "carry", 40.0, 420.0], ["Running cost", "fill", 0.0, 1.0]]:
-		var y := r.position.y + 29 + n * 11
-		text(Vector2(x, y - 2), s[0], DIM)
-		var v := GS.strength(pick) if s[1] == "carry" else GS.stat(s[1], pick)
-		if s[1] == "fill": # what a kilometre costs, the shorter the better
-			var km := GS.stat("fill", pick) / GS.stat("range", pick)
-			bar(Rect2(x + 88, y + 3, long, 5), km / 0.0135, Color("e0a43a"))
-		else:
-			var g: float = GS.BIKES[pick][s[1]] * (GS.BIKES[pick].pull / GS.GRUNT if s[1] == "carry" else 1.0)
-			bar(Rect2(x + 88, y + 3, long, 5), (v - s[2]) / (s[3] - s[2]), LIME)
-			bar(Rect2(x + 88, y + 3, floorf(long * clampf((g - s[2]) / (s[3] - s[2]), 0.0, 1.0)), 5), 1.0, GREEN)
-		n += 1
-	var act := Rect2(r.end.x - 74, r.position.y + 52, 68, 20) if not tall() else Rect2(r.position.x + 6, r.position.y + 107, r.size.x - 12, 21)
+	bike_bars(pick, Vector2(x, r.position.y + 29), long)
+	var act := Rect2(r.end.x - 74, r.position.y + 52, 68, 20) if not tall() else Rect2(r.position.x + 6, r.position.y + 118, r.size.x - 12, 21)
 	if roomy:
-		act = Rect2(x, r.position.y + 113, r.end.x - 8 - x, 22)
+		act = Rect2(x, r.position.y + 120, r.end.x - 8 - x, 21)
 	if not mine:
 		button(act, "Buy " + GS.cash(b.price), _buy_bike, GS.money >= b.price, GOLD)
 	elif pick == GS.bike:
@@ -147,7 +134,7 @@ func _card(r: Rect2) -> void:
 		button(act, "Ride" if fits else "Too small", _ride, fits, Color("5fb4e8"))
 	for i in b.parts.size():
 		var p: Dictionary = b.parts[i]
-		item(Rect2(r.position.x + 6, r.position.y + ((106 if not roomy else 146) if not tall() else 131) + i * (30 if not roomy else 36), r.size.x - 12, 28 if not roomy else 33), _icons[p.icon], p.name, p.desc, GS.owned[pick].lv[i] if mine else 0, p.cost.size(), GS.part_cost(pick, i), _buy_part.bind(i), mine)
+		item(Rect2(r.position.x + 6, r.position.y + (146 if not tall() else 142) + i * 30, r.size.x - 12, 28), _icons[p.icon], p.name, p.desc, GS.owned[pick].lv[i] if mine else 0, p.cost.size(), GS.part_cost(pick, i), _buy_part.bind(i), mine)
 
 func _repair() -> void:
 	if GS.repair():

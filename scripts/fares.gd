@@ -451,7 +451,7 @@ func _chat(p: Dictionary, v: float, dt: float) -> void:
 	game.trouble.shout(player, line, Color("bfe8ff"))
 	_next_talk = Trouble.reading(line) + rng.randf_range(TALK_GAP[0], TALK_GAP[1])
 
-const WET := ["drizzle", "rain", "storm", "typhoon"]
+const WET := ["drizzle", "rain", "thunder", "storm", "typhoon"]
 var _sky_was := ""
 var _turned := ""                  ## what the weather has just turned to, until somebody has said so
 
@@ -485,7 +485,7 @@ func _about(p: Dictionary, v: float) -> Array:
 	var sky := _sky()
 	if sky != "":
 		out.append(sky)
-	if sky in ["storm", "typhoon"]:
+	if sky in ["thunder", "storm", "typhoon"]:
 		out.append("rain")
 	elif h > 11.0 and h < 15.0 and sky == "sunny":
 		out.append("heat")

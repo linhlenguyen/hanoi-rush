@@ -9,6 +9,7 @@ const KINDS := {
 	"fog":     {"name": "Fog", "rain": 0.0, "grey": 0.6, "fog": 1.0, "wind": 0.0},
 	"drizzle": {"name": "Drizzle", "rain": 0.25, "grey": 0.6, "fog": 0.35, "wind": 0.12},
 	"rain":    {"name": "Rain", "rain": 0.65, "grey": 0.8, "fog": 0.2, "wind": 0.28},
+	"thunder": {"name": "Thunderstorm", "rain": 0.9, "grey": 1.0, "fog": 0.2, "wind": 0.4},
 	"storm":   {"name": "Storm", "rain": 1.0, "grey": 1.0, "fog": 0.3, "wind": 0.65},
 	"typhoon": {"name": "Typhoon", "rain": 1.0, "grey": 1.0, "fog": 0.45, "wind": 1.8},
 }
@@ -19,11 +20,13 @@ const WET_NIGHTS := 0.4            ## share of nights with rain or worse
 const FILL := 0.0125               ## how fast streets fill in the hardest rain, per minute
 const DRAIN := 0.0035              ## how fast they empty once it eases
 const EASE := 12.0                 ## minutes one kind takes to turn into the next
-const BREW := 55.0                 ## minutes before rain in which the sky turns dark,
+const BREW := 55.0                 ## minutes before rain in which the sky turns dark, more or less,
 const LIFT := 40.0                 ## and how long it takes to clear once the rain eases
-const DARK := {"drizzle": 0.45, "rain": 0.8, "storm": 1.0, "typhoon": 1.0}
+const DARK := {"drizzle": 0.45, "rain": 0.8, "thunder": 1.0, "storm": 1.0, "typhoon": 1.0}
 const DEPTH := 0.42                ## metres of water in the lowest spot when fully flooded
 
+var brew := BREW                   ## how long it takes to turn dark today,
+var tone := 0.5                    ## and to what: 0 deep blue, 0.5 slate, 1 a greenish grey
 var from := Vector2.RIGHT          ## where the wind blows to
 var plan: Array = []               ## [[start minute, kind], ...]
 var _water := PackedFloat32Array()
@@ -57,6 +60,11 @@ func roll(day: int) -> void:
 		plan = [[0.0, "sunny"], [t - 60.0, "cloudy"], [t, "typhoon" if big else "storm"], [t + hard, "rain"], [t + hard + 60.0, "drizzle"], [t + hard + 120.0, "cloudy"]]
 	if day > 1 and rng.randf() < WET_NIGHTS:
 		_wet_night(rng)
+	brew = 40.0 + float(hash("brew%d" % day) % 36)
+	tone = float(hash("tone%d" % day) % 101) * 0.01
+	for i in plan.size(): # every other storm is a thunderstorm
+		if plan[i][1] == "storm" and hash("thunder%d,%d" % [day, i]) % 2 == 0:
+			plan[i][1] = "thunder"
 	_fill(0.0)
 
 ## Something after dark as well, starting between half past seven and two, and over by dawn.
@@ -77,6 +85,8 @@ func _wet_night(rng: RandomNumberGenerator) -> void:
 ## Holds one kind all day, for the title screen and the tests.
 func force(what: String, water_now := -1.0) -> void:
 	plan = [[0.0, what]]
+	brew = BREW
+	tone = 0.5
 	_fill(maxf(0.0, water_now))
 	if water_now >= 0.0:
 		_water.fill(water_now)
@@ -134,8 +144,18 @@ func gloom(minute: float) -> float:
 	if i > 0:
 		now = maxf(now, lerpf(DARK.get(plan[i - 1][1], 0.0), now, smoothstep(0.0, LIFT, minute - plan[i][0])))
 	if i + 1 < plan.size():
-		now = maxf(now, lerpf(now, DARK.get(plan[i + 1][1], 0.0), smoothstep(plan[i + 1][0] - BREW, plan[i + 1][0], minute)))
+		now = maxf(now, lerpf(now, DARK.get(plan[i + 1][1], 0.0), smoothstep(plan[i + 1][0] - brew, plan[i + 1][0], minute)))
 	return now
+
+## Whether the dark is that of heavy rain: what is falling, about to, or has just been.
+func heavy(minute: float) -> bool:
+	var i := _spell(minute)
+	var some := [plan[i][1]]
+	if i > 0 and minute - plan[i][0] < LIFT:
+		some.append(plan[i - 1][1])
+	if i + 1 < plan.size() and minute > plan[i + 1][0] - brew:
+		some.append(plan[i + 1][1])
+	return some.any(func(k): return DARK.get(k, 0.0) > 0.7)
 
 ## How much of that is still on its way: the front comes from one side.
 func brewing(minute: float) -> float:
@@ -150,6 +170,12 @@ func murk(minute: float) -> float:
 
 func wind(minute: float) -> float:
 	return _mix(minute, "wind")
+
+## How many still go out: [on two wheels or on foot, by car]. Drizzle keeps nobody in.
+func out(minute: float) -> Array:
+	var hard := smoothstep(0.35, 1.0, rain(minute))
+	var g := gale(minute)
+	return [lerpf(lerpf(1.0, 0.35, hard), 0.08, g), lerpf(lerpf(1.0, 0.85, hard), 0.4, g)]
 
 ## How far it is past a storm: 0 up to one, 1 in a full typhoon.
 func gale(minute: float) -> float:
@@ -183,7 +209,7 @@ func next(minute: float) -> Array:
 ## The rest of the day in blocks of four hours, as [from, to, picture]: the worst
 ## each block brings, so that a shower is never left out.
 const BLOCK := 240.0
-const WORSE := ["sunny", "cloudy", "fog", "drizzle", "rain", "storm", "typhoon"]
+const WORSE := ["sunny", "cloudy", "fog", "drizzle", "rain", "thunder", "storm", "typhoon"]
 func blocks(minute: float, until: float) -> Array:
 	var out: Array = []
 	var a := floorf(minute / 60.0) * 60.0

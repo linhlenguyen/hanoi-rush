@@ -94,6 +94,7 @@ func _ready() -> void:
 	_airport_side(g, city)
 	_closed(g, city)
 	_works(g, city)
+	_sites(g, city)
 	var told := {}
 	for d in range(1, Oddities.STORIES.size() + 1):
 		told[Oddities.of(d)] = true
@@ -483,7 +484,7 @@ func _ready() -> void:
 	for d in range(1, 40): # the forecast at the start of the day
 		GS.weather.roll(d)
 		var whole := GS.weather.blocks(420.0, GS.DAWN)
-		var wet_told := whole.any(func(o): return o[2] in ["drizzle", "rain", "storm", "typhoon"])
+		var wet_told := whole.any(func(o): return o[2] in ["drizzle", "rain", "thunder", "storm", "typhoon"])
 		if whole.size() != 6 or whole[0][0] != 420.0 or whole[0][1] != 660.0 or whole[-1][1] != GS.DAWN or wet_told != GS.weather.plan.any(func(q): return Weather.KINDS[q[1]].rain > 0.0):
 			ok(false, "forecast for day %d: %s" % [d, whole])
 	ok(GS.weather.blocks(1080.0, GS.DAWN).size() == 3 and GS.weather.blocks(GS.NOON, GS.DAWN)[0][0] == GS.NOON, "a shorter forecast for those who start late")
@@ -653,7 +654,7 @@ func _ready() -> void:
 	var old := FileAccess.open(GS.save_path, FileAccess.WRITE) # a save from before the bikes
 	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{"hands":2,"engine":2,"box":1,"phone":3,"tumble":2,"core":1},"fuel":0.7,"condition":0.8,"won":false}')
 	old.close()
-	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 + 600 + 420 and GS.up.hands == 2 and GS.up.core == 1 and GS.worn.phone == "pro" and GS.spot_range() > 100.0 and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
+	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 + 600 + 420 and GS.up.hands == 2 and GS.up.core == 1 and GS.worn.phone == "pro" and GS.boon("lights") > 0.0 and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
 	old = FileAccess.open(GS.save_path, FileAccess.WRITE) # and one with watches that are no longer sold
 	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{},"fuel":0.7,"condition":0.8,"won":false,"gear":["pocket","clever","courier","egg","sos","tee","football"],"worn":{"watch":"pocket","clothes":"football"}}')
 	old.close()
@@ -728,7 +729,7 @@ func _gear() -> void:
 	for slot in ["hat", "watch", "clothes"]:
 		ok(Gear.ITEMS.values().filter(func(it): return it.slot == slot and it.gives.is_empty()).size() > 1, "plain things to wear: " + slot)
 	for u in GS.UPGRADES:
-		ok(Gear.GYMS.filter(func(s): return u in s.trains).size() > 1 and ResourceLoader.exists("res://assets/icons/%s.png" % u), "%s can be trained" % u)
+		ok(ResourceLoader.exists("res://assets/icons/%s.png" % u), "%s can be trained" % u)
 	for s in Gear.SHOPS + Gear.GYMS + Bank.BRANCHES:
 		var p := GS.poi(s.id)
 		print("%s: %s, %s" % [s.name, p.stop.round(), GS.graph.edges[p.edge].name])
@@ -835,7 +836,24 @@ func _gear() -> void:
 		got[q.name] = true
 		if q.slots > maxi(GS.capacity(), 6) or q.slots != GS.HEAVY[q.name].slots:
 			got["wrong"] = q
-	ok(not got.has("wrong") and got.size() == GS.HEAVY.values().filter(func(b): return b.slots <= maxi(GS.capacity(), 6)).size(), "every big thing that fits turns up: %d" % got.size())
+	ok(not got.has("wrong") and got.size() == GS.HEAVY.values().filter(GS.can_haul).size(), "every big thing that fits turns up: %d" % got.size())
+	var last := 0.0
+	var ridden := GS.bike
+	for id in ["co50", "song110", "trau150"]: # the stronger the bike the heavier the jobs
+		GS.owned[id] = GS._new_bike(id)
+		GS.bike = id
+		var kilos := 0.0
+		var top := 0.0
+		for i in 200:
+			var q := GS.make_parcel("bulky", CityData.WAREHOUSES[i % CityData.WAREHOUSES.size()])
+			kilos += q.kg / 200.0
+			top = maxf(top, q.kg)
+		print("big things for %s: %.0f kg on average, up to %.0f" % [id, kilos, top])
+		ok(kilos > last * 1.1, "%s is asked to carry more" % id)
+		last = kilos
+	GS.owned.trau150.lv = [2, 1, 2, 0]
+	ok(GS.can_haul(GS.HEAVY["Truck engine"]) and not GS.can_haul({"slots": 4, "kg": [400, 400]}), "and the workhorse with every part carries the heaviest (%.0f)" % GS.strength())
+	GS.bike = ridden
 	print("how hard to keep upright: %s" % hard)
 	ok(hard.small < 0.3 and hard.rider < 0.2 and hard.peach > 0.1 and hard.sack > 0.6 and hard.big > 0.9 and hard.strong < hard.big, "the bigger the load the harder to balance: %s" % hard)
 	GS.condition = state[0]
@@ -854,19 +872,33 @@ func _bikes() -> void:
 	GS.money = 40000
 	for id in GS.BIKES:
 		var b: Dictionary = GS.BIKES[id]
-		ok(b.parts.size() == 3, id + " has three parts of its own")
+		ok(b.parts.size() == 4, id + " has four parts of its own")
 		ok(id == "co50" or not GS.buy_part(id, 0), "no parts for a bike you do not own")
 		ok(id == "co50" or GS.buy_bike(id), "buy " + id)
 		ok(not GS.buy_bike(id), "but only once")
 		ok(id == "co50" or GS.ride_bike(id), "ride " + id)
 		var before := [GS.top_speed(), GS.capacity(), GS.stat("pull")]
-		for i in 3:
+		for i in b.parts.size():
 			while GS.part_cost(id, i) > 0:
 				ok(GS.buy_part(id, i), "fit " + b.parts[i].name)
 			ok(ResourceLoader.exists("res://assets/icons/%s.png" % b.parts[i].icon), "icon for " + b.parts[i].name)
+		ok(GS.handling() > b.nimble + 0.19 and GS.unwieldy() < 1.05, id + " turns more easily with wide bars")
 		ok(GS.top_speed() > before[0] and GS.capacity() > before[1] or id in ["trau150", "co50"], id + " gets better")
 		ok(GS.top_speed() < 23.5 and GS.capacity() <= 26 and GS.stat("soft") > 0.1, id + " stays within bounds")
 		ok(Models.hero_body(id).get_surface_count() == 1, "a model of " + id)
+	GS.up.control = 0
+	var clumsy := GS.unwieldy("trau150")
+	GS.up.control = 3
+	ok(GS.unwieldy("trau150") < clumsy - 0.1, "practice makes a load less unwieldy")
+	ok(GS.stiff("gio155") == 0.0, "a nimble bike with wide bars and practice answers at once")
+	GS.up.control = 0
+	ok(GS.weather.has_method("out"), "weather keeps people in")
+	for w in [["sunny", 1.0, 1.0], ["drizzle", 1.0, 1.0], ["storm", 0.36, 0.86], ["typhoon", 0.1, 0.45]]:
+		var sky_then: Array = GS.weather.plan
+		GS.weather.plan = [[0.0, w[0]]]
+		var out := GS.weather.out(700.0)
+		GS.weather.plan = sky_then
+		ok(out[0] <= w[1] and out[1] <= w[2] and out[0] <= out[1] and (w[1] < 1.0 or out[0] > 0.9), "%s: %d%% of the riders and %d%% of the cars are out" % [w[0], roundi(out[0] * 100.0), roundi(out[1] * 100.0)])
 	for what in ["speed", "slots", "soft", "fill"]:
 		var top := ""
 		for id in GS.BIKES:
@@ -1618,8 +1650,32 @@ func _redrawn() -> void:
 	ok(CityData.airport_trouble().is_empty() and Airport.PLACE.distance_to(Vector2(-262, -1042.8)) < 0.01, "and back again")
 
 ## A new set of roadworks every day: never in front of somewhere you have to be, always with a way round.
+func _sites(g: RoadGraph, city: CityBuilder) -> void:
+	var big := city.sites.filter(func(q): return q.big)
+	print("building sites: %d small, %d with a crane" % [city.sites.size() - big.size(), big.size()])
+	ok(city.sites.size() - big.size() > 40 and big.size() > 9 and big.size() < 30, "houses going up all over town")
+	for q in city.sites:
+		var plot := Vector2(q.w * 0.5, q.depth * 0.5)
+		ok(not city.addresses.any(func(a): return absf((a.door - q.c).dot(q.along)) < plot.x - 0.3 and absf((a.door - q.c).dot(q.out)) < plot.y + 0.9), "nobody lives in one yet")
+		var near: Dictionary = g.locate(q.c + q.out * plot.y)
+		ok(near.dist > g.edges[near.edge].half, "none stands in the road: %s, %.1f m from the middle of %s, half %.1f, deck %s, gone %s" % [q.c, near.dist, g.edges[near.edge].name, g.edges[near.edge].half, g.edges[near.edge].deck, not city.site_nodes.has(q.id)])
+	ok(not city.in_the_open(Vector2(48, -124)), "among houses")
+	ok(city.fields.any(func(f): return city.in_the_open(f[0])), "and out in the fields")
+	GS.condition = 1.0
+	GS.scorch()
+	ok(GS.condition < 0.75 and GS.condition > 0.5, "lightning costs a good part of the bike: %.2f left" % GS.condition)
+	GS.condition = 1.0
+	var said := []
+	var hear := func(m, _k): said.append(m)
+	GS.toast.connect(hear)
+	GS.special_job("cake")
+	GS.toast.disconnect(hear)
+	ok(said.is_empty(), "special jobs come in quietly: %s" % [said])
+	ok(Gear.ITEMS.keys().filter(func(i): return Gear.ITEMS[i].slot == "phone").all(func(i): return PixelUI.CASES.has(i)), "every phone has its own look")
+
 func _works(g: RoadGraph, city: CityBuilder) -> void:
 	var seen := {}
+	var kinds := {}
 	for d in range(1, 31):
 		GS.reset()
 		GS.day = d
@@ -1638,6 +1694,11 @@ func _works(g: RoadGraph, city: CityBuilder) -> void:
 				ok("tet" in GS.events or near.any(func(o): return o.detour > 0.3 and g.congestion(o, 720.0, false) > 0.5), "it is busy round %s on day %d" % [e.name, d])
 			else:
 				ok(e.pit.x > g.node_trim[e.a] + 20.0 and e.pit.y < e.length - g.node_trim[e.b] - 20.0, "room to move over in %s" % e.name)
+				kinds[w.kind] = true
+				if w.kind == Roadworks.MIDDLE:
+					ok(e.core(e.pit.x + 2.0) > 1.0 and e.core(2.0) == 0.0 and e.half - Roadworks.MID[e.type] > 3.0, "room on both sides of it")
+					continue
+				ok(e.shared(e.pit.x) == (w.kind == Roadworks.HALF) and not e.shared(1.0), "only then is the other half for everyone")
 				ok(e.room(e.pit.x + 2.0, e.pit_side) < e.half and e.room(e.pit.x + 2.0, -e.pit_side) == e.half and e.room(2.0, e.pit_side) == e.half, "one side is dug up")
 		for w in GS.offers:
 			for p in GS.offers[w]:
@@ -1647,6 +1708,7 @@ func _works(g: RoadGraph, city: CityBuilder) -> void:
 		if not "tet" in GS.events:
 			ok(GS.news.crowds().any(func(q): return "Roadworks: closed" in q[1]), "the paper says so")
 	ok(seen.size() > 25, "other streets every day")
+	ok(kinds.size() == 3, "a lane, a half or the middle: %s" % [kinds.keys()])
 	GS.reset()
 	g.set_events([])
 	ok(g.edges.all(func(e): return e.dug == 0 and e.detour == 0.0), "and they are gone again")

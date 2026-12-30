@@ -341,7 +341,7 @@ func _race_by(dt: float) -> void:
 		var before := h.pos.distance_to(player.pos)
 		var done := trouble._follow_path(h, dt, h.vmax)
 		var road := graph.edges[h.deck if h.deck >= 0 else graph.locate(h.pos).edge]
-		h.aside = move_toward(h.aside, clampf(h.lane + sin(h.time * 1.6 + h.sway) * 0.8, 0.2, maxf(0.3, road.room((h.pos - road.pa).dot(road.dir), signf(h.dir.dot(road.dir))) - 1.6 - (road.inner + 1.6 if road.canal else 0.0))), 2.5 * dt) # weaving, but off the kerb
+		h.aside = move_toward(h.aside, clampf(h.lane + sin(h.time * 1.6 + h.sway) * 0.8, maxf(0.2, road.core((h.pos - road.pa).dot(road.dir))), maxf(0.3 + road.core((h.pos - road.pa).dot(road.dir)), road.room((h.pos - road.pa).dot(road.dir), signf(h.dir.dot(road.dir))) - 1.6 - (road.inner + 1.6 if road.canal else 0.0))), 2.5 * dt) # weaving, but off the kerb
 		_show(h, h.aside)
 		var d := (h.pos - h.dir.orthogonal() * h.aside).distance_to(player.pos)
 		if before < 45.0 and h.close <= 0.0:

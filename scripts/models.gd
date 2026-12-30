@@ -1871,6 +1871,67 @@ static func _haul(k: MeshKit, what: String, half: float, y: float) -> float:
 				var r := lerpf(0.42, 0.18, up)
 				k.blob(Vector3(cos(i * 2.4) * r, 0.52 + up * 0.72, sin(i * 2.4) * r), Vector3.ONE * 0.065, Color("ff9a1f"), 5, 3)
 			ropes = []
+		"Cement bags":
+			h = 0.56
+			for i in 4:
+				k.box(Vector3(0.03 * (i % 2), 0.07 + i * 0.14, 0), Vector3(half * 2.0 - 0.04 * (i % 2), 0.13, 0.58), Color("b9bab4").darkened(0.06 * (i % 2)))
+				k.box(Vector3(0, 0.07 + i * 0.14, 0.295), Vector3(half, 0.07, 0.01), Color("2f62bd"))
+		"Family altar": # a carved table with a red cloth
+			h = 0.82
+			k.box(Vector3(0, 0.76, 0), Vector3(half * 2.0, 0.1, 0.6), Color("6b2f1a"))
+			k.box(Vector3(0, 0.55, 0), Vector3(half * 1.8, 0.3, 0.5), Color("8a3f22"))
+			k.box(Vector3(0, 0.56, 0.256), Vector3(half * 1.5, 0.2, 0.01), Color("e8b04a"))
+			k.box(Vector3(0, 0.68, 0.305), Vector3(half * 0.8, 0.26, 0.01), Color("c8372d"))
+			for s in [-1.0, 1.0]:
+				for z in [-0.22, 0.22]:
+					k.box(Vector3(s * (half - 0.14), 0.2, z), Vector3(0.12, 0.42, 0.1), Color("6b2f1a"))
+			ropes = [-0.75, 0.75]
+		"Double fridge": # lying on its back
+			h = 0.66
+			k.box(Vector3(0, 0.32, 0), Vector3(half * 2.0, 0.64, 0.7), Color("aeb8bf"))
+			k.box(Vector3(half * 0.2, 0.32, 0.355), Vector3(0.02, 0.6, 0.01), Color("5b646c"))
+			for x in [0.08, 0.32]:
+				k.box(Vector3(half * x, 0.42, 0.37), Vector3(0.04, 0.26, 0.04), Color("5b646c"))
+		"Stone lions": # a pair, for a gate
+			h = 0.8
+			for s in [-1.0, 1.0]:
+				var x: float = s * half * 0.52
+				var stone := Color("a7a69c")
+				k.box(Vector3(x, 0.07, 0), Vector3(half * 0.86, 0.14, 0.5), stone.darkened(0.2))
+				k.box(Vector3(x, 0.32, -0.04), Vector3(0.34, 0.38, 0.4), stone)
+				k.box(Vector3(x, 0.62, 0.04), Vector3(0.36, 0.32, 0.34), stone.lightened(0.08))
+				k.box(Vector3(x, 0.56, 0.22), Vector3(0.2, 0.12, 0.08), stone.darkened(0.12))
+				for q in [-0.09, 0.09]:
+					k.box(Vector3(x + q, 0.68, 0.215), Vector3(0.05, 0.05, 0.02), Color("23262e"))
+					k.box(Vector3(x + q, 0.24, 0.2), Vector3(0.1, 0.22, 0.1), stone)
+			ropes = [0.0]
+		"Upright piano":
+			h = 1.0
+			var wood := Color("2a1a14")
+			k.box(Vector3(0, 0.5, -0.1), Vector3(half * 2.0, 1.0, 0.4), wood)
+			k.box(Vector3(0, 0.52, 0.2), Vector3(half * 2.0, 0.09, 0.28), wood.lightened(0.08))
+			k.box(Vector3(0, 0.58, 0.22), Vector3(half * 1.8, 0.04, 0.2), Color("f4f0e4"))
+			for i in 15:
+				if i % 7 not in [2, 6]:
+					k.box(Vector3((i - 7) * half * 0.118, 0.61, 0.18), Vector3(0.04, 0.03, 0.11), Color("16181f"))
+			k.box(Vector3(0, 0.8, 0.105), Vector3(half * 1.5, 0.22, 0.01), Color("4a2f1c"))
+			ropes = [-0.8, 0.8]
+		"Steel safe":
+			h = 0.84
+			k.box(Vector3(0, 0.42, 0), Vector3(half * 2.0, 0.84, 0.72), Color("46525e"))
+			k.box(Vector3(0, 0.42, 0.365), Vector3(half * 1.7, 0.7, 0.02), Color("5d6b78"))
+			k.cyl(Vector3(0.05, 0.46, 0.38), 0.13, 0.05, Color("d8b04a"), 10, -1.0, MeshKit.PLAIN, Basis(Vector3.RIGHT, PI / 2))
+			k.box(Vector3(-0.22, 0.46, 0.39), Vector3(0.05, 0.2, 0.04), Color("d8b04a"))
+			ropes = [-0.85, 0.85]
+		"Truck engine":
+			h = 0.78
+			k.box(Vector3(0, 0.05, 0), Vector3(half * 2.0, 0.1, 0.7), Color("9a6a3a"))
+			k.box(Vector3(0, 0.34, 0), Vector3(half * 1.6, 0.46, 0.5), Color("5a5f66"))
+			k.box(Vector3(0, 0.63, 0), Vector3(half * 1.4, 0.14, 0.34), Color("c8372d"))
+			for i in 4:
+				_bar(k, Vector3((i - 1.5) * half * 0.36, 0.5, 0.22), Vector3((i - 1.5) * half * 0.36, 0.24, 0.36), 0.08, Color("8a5a3c"))
+			k.cyl(Vector3(half * 0.88, 0.34, 0), 0.24, 0.06, Color("2c2e36"), 12, -1.0, MeshKit.PLAIN, Basis(Vector3.BACK, PI / 2))
+			ropes = [-0.5]
 		"Beer crate":
 			h = 0.62
 			for i in 2:

@@ -317,27 +317,39 @@ func _drive(dt: float) -> void:
 	var d := heading(front)
 	var right := Vector2(-d.y, d.x)
 	var stuck: Traffic.Agent = null
+	var off := right
+	var tail: float = cars[-1].back + 4.0
 	for a in t.agents:
-		var r := a.pos - head
-		var on_ := r.dot(d)
-		if on_ < -1.0 or on_ > 22.0 or front + on_ < 0.0 or absf(a.lift - Terrain.h(a.pos)) > 2.0 and a.lift > 2.0:
+		if a.pos.distance_squared_to(head) > pow(maxf(26.0, tail + 8.0), 2.0) or absf(a.lift - Terrain.h(a.pos)) > 2.0: # far off, on a flyover or in a tunnel
 			continue
-		var x := r.dot(right)
-		var wide: float = Traffic.HALF_LEN[a.kind] * absf(a.dir.dot(right)) + Traffic.HALF_WID[a.kind] * absf(a.dir.dot(d))
-		var deep: float = Traffic.HALF_LEN[a.kind] * absf(a.dir.dot(d)) + Traffic.HALF_WID[a.kind] * absf(a.dir.dot(right))
+		var l := locate(a.pos) # along the way, so that it sees round the corner it is about to take
+		var on_ := l.x - front
+		if on_ < -1.0 and on_ > -tail and a.speed > 0.0: # the rest are still passing: nobody slips in between
+			var hw: float = Traffic.HALF_WID[a.kind]
+			var nose := locate(a.pos + a.dir * (Traffic.HALF_LEN[a.kind] + 1.3)).y
+			if (l.y < 0.4 - hw or l.y > 3.6 + hw) and nose > 0.4 - hw and nose < 3.6 + hw:
+				a.speed = 0.0
+		if on_ < -1.0 or on_ > 22.0 or l.x <= 0.0:
+			continue
+		var x := l.y
+		var there := heading(l.x)
+		var aside := Vector2(-there.y, there.x)
+		var wide: float = Traffic.HALF_LEN[a.kind] * absf(a.dir.dot(aside)) + Traffic.HALF_WID[a.kind] * absf(a.dir.dot(there))
+		var deep: float = Traffic.HALF_LEN[a.kind] * absf(a.dir.dot(there)) + Traffic.HALF_WID[a.kind] * absf(a.dir.dot(aside))
+		if _past.has(a) and x > 0.2 - wide and x < 3.75 + wide: # still in the way: keep moving it aside
+			_shove(a, aside)
 		if x > 0.5 - wide and x < 3.45 + wide and not _past.has(a):
-			var v := maxf(0.0, (on_ - deep - 3.0) * 0.9 + maxf(0.0, a.speed * a.dir.dot(d)))
+			var v := maxf(0.0, (on_ - deep - 3.0) * 0.9 + maxf(0.0, a.speed * a.dir.dot(there)))
 			if v < want:
 				want = v
 				stuck = a
+				off = aside
 	_jam = _jam + dt if stuck != null and want < 1.5 else 0.0
 	if _jam > (4.0 if not stuck.turning else 8.0) if stuck != null else false:
 		_past[stuck] = true
 		_jam = 0.0
 	if _jam > 2.5: # it cannot get out of the way by itself
-		stuck.flee = 1.5
-		stuck.ghost = 2.0
-		t.nudge(stuck, right * 0.35 * (1.0 if stuck.lat >= 0.0 == (stuck.edge.right.dot(right) > 0.0) else -1.0))
+		_shove(stuck, off)
 	var r := pl.pos - head
 	var in_way: bool = pl.deck < 0 and r.dot(d) > 0.0 and r.dot(d) < 24.0 and r.dot(right) > -0.2 and r.dot(right) < ROOM + 0.3
 	if in_way:
@@ -385,6 +397,12 @@ func _drive(dt: float) -> void:
 			t.holds[way_n[k]] = way_e[k - 1] if way_s[k] - front > 75.0 else -1
 		if way_s[k] > q.x and way_s[k - 1] < q.y:
 			t.cleared[way_e[k - 1]] = graph.edges[way_e[k - 1]].b == way_n[k]
+
+## Moves something aside that cannot get out of the way by itself.
+func _shove(a: Traffic.Agent, right: Vector2) -> void:
+	a.flee = 1.5
+	a.ghost = 2.0
+	game.traffic.nudge(a, right * 0.35 * (1.0 if a.lat >= 0.0 == (a.edge.right.dot(right) > 0.0) else -1.0))
 
 ## Nobody gets through one of them.
 func _touch(c: Car) -> void:

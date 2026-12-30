@@ -168,7 +168,7 @@ func crowds() -> Array:
 	for whole in [true, false]:
 		var some := GS.works.filter(func(w): return w.whole == whole).map(func(w): return w.street)
 		if not some.is_empty():
-			out.append([", ".join(some), "Roadworks: closed, go round" if whole else "Roadworks: one side dug up"])
+			out.append([", ".join(some), "Roadworks: closed, go round" if whole else "Roadworks: only part of the road is open"])
 	if not "tet" in GS.events:
 		for n in jams():
 			out.append([n, "Heavy traffic all day"])

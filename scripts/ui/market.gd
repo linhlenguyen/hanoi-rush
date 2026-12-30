@@ -114,11 +114,14 @@ func _draw() -> void:
 		text_mid(Vector2(mid, y), "Training counts on every bike you ride.", TEXT)
 		text_mid(Vector2(mid, y + 15), "A session takes %d minutes." % int(Gear.SESSION) + ("" if deal.is_empty() else " %s today!" % deal.title), DIM if deal.is_empty() else GOLD)
 		y += 38
-		var wide := minf(size.x - 20, 420.0)
-		var x := floorf((size.x - wide) * 0.5)
-		for id in place.data.trains:
-			var high := 38.0 + MORE * (_wrap(GS.UPGRADES[id].desc, wide - 66).size() - 1)
-			upgrade(Rect2(x, y, wide, high), id, _train.bind(id))
+		var each := 1 if up else 2 # side by side on a wide screen
+		var wide := size.x - 12 if up else floorf((size.x - 26) * 0.5)
+		var all: Array = GS.UPGRADES.keys()
+		for i in range(0, all.size(), each):
+			var row := all.slice(i, i + each)
+			var high: float = 38.0 + MORE * (row.map(func(id): return _wrap(GS.UPGRADES[id].desc, wide - 66).size()).max() - 1)
+			for k in row.size():
+				upgrade(Rect2((6.0 if up else 10.0) + k * (wide + 6), y, wide, high), row[k], _train.bind(row[k]))
 			y += high + 4
 	else:
 		var pages := shelves(size.y - y - 60)

@@ -129,7 +129,11 @@ var _near_weight := 0.0
 var _scan := 0.0
 var _filling := true
 var sight := 60.0             ## nobody appears closer than this
+var _people := MAX_WALKERS       ## how many there should be on foot
 var density := 1.0
+var riders := 1.0               ## share of the usual motorbikes, bicycles and people on foot who go out in this weather
+var drivers := 1.0              ## and of the cars, trucks and buses
+const TWO_WHEELS := 0.8         ## share of the traffic that is on two wheels on a fine day
 var livery := Color.TRANSPARENT ## your company's colour
 var liveried := 0.0            ## share of loaded bikes that ride for it
 var _tick := 0
@@ -195,6 +199,7 @@ func step(dt: float, minute: float) -> void:
 		if a.turning and absf(a.speed) < 0.6:
 			_knots[a.node] = _knots.get(a.node, 0) + (1 if LIGHT[a.kind] else 2)
 	crowd = 0.0
+	var over := agents.size() > mini(MAX_AGENTS, int(_near_weight * 0.2 * density * lerpf(drivers, riders, TWO_WHEELS))) + 6 and riders < 0.95
 	for i in range(agents.size() - 1, -1, -1):
 		var a := agents[i]
 		if not a.hunted and not a.visiting:
@@ -204,14 +209,20 @@ func step(dt: float, minute: float) -> void:
 		var d := a.pos.distance_squared_to(player_pos)
 		if d < 900.0:
 			crowd += 0.05
-		if d > DROP * DROP or (a.stuck > 9.0 and (d > 2500.0 or d > 700.0 and (a.pos - player_pos).dot(player_dir) < 0.0 and not in_view)):
+		if over and LIGHT[a.kind] and d > 2500.0 and not a.hunted and not a.visiting and (d > 9000.0 or (a.pos - player_pos).dot(player_dir) < 0.0 and not in_view): # they get home while you look the other way
+			_close.erase(a)
+			agents[i] = agents[-1]
+			agents.pop_back()
+			over = false
+		elif d > DROP * DROP or (a.stuck > 9.0 and (d > 2500.0 or d > 700.0 and (a.pos - player_pos).dot(player_dir) < 0.0 and not in_view)):
 			_close.erase(a)
 			agents[i] = agents[-1]
 			agents.pop_back()
 	for i in range(walkers.size() - 1, -1, -1):
 		var w := walkers[i]
 		_walk(w, dt)
-		if w.pos.distance_squared_to(player_pos) > 12000.0:
+		var off := w.pos.distance_squared_to(player_pos)
+		if off > 12000.0 or walkers.size() > _people + 4 and off > 1600.0 and ((w.pos - player_pos).dot(player_dir) < 0.0 and not in_view or off > 8000.0):
 			walkers[i] = walkers[-1]
 			walkers.pop_back()
 
@@ -247,7 +258,7 @@ func _pick_edge() -> RoadGraph.Edge:
 func _populate(_minute: float) -> void:
 	if _near_edges.is_empty():
 		return
-	var target := mini(MAX_AGENTS, int(_near_weight * 0.2 * density))
+	var target := mini(MAX_AGENTS, int(_near_weight * 0.2 * density * lerpf(drivers, riders, TWO_WHEELS)))
 	var tries := 400 if _filling else 4
 	var min_d := 12.0 if _filling else sight
 	while agents.size() < target and tries > 0:
@@ -259,6 +270,8 @@ func _populate(_minute: float) -> void:
 		people = MAX_WALKERS
 	else: # few roads, few people: not everyone on the only one there is
 		people = mini(people, int(_paths / 16.0))
+	people = int(people * riders)
+	_people = people
 	while walkers.size() < people and tries > 0:
 		tries -= 1
 		_spawn_walker(min_d if _filling else sight - 5.0)
@@ -291,13 +304,16 @@ func _spawn(min_d: float) -> void:
 		a.kind = BICYCLE
 	if e.deck and not e.bridge and not _may_climb(a.kind):
 		a.kind = BIKE
+	if riders < drivers and LIGHT[a.kind] and rng.randf() > riders / maxf(drivers, 0.01): # most two-wheelers sit it out
+		return
 	a.edge = e
 	a.fwd = rng.randf() < 0.5
 	a.s = _somewhere(e, 4.0)
 	a.lat = _lane(a.kind, e, a.fwd)
 	if e.dug == 1:
-		var most := _span(a).y
-		a.lat = clampf(a.lat, -most, most)
+		var fits := _span(a)
+		var sgn := 1.0 if a.fwd else -1.0
+		a.lat = clampf(a.lat * sgn, fits.x, fits.y) * sgn
 	a.want_lat = a.lat
 	a.dir = e.way(a.s) if a.fwd else -e.way(a.s)
 	a.pos = e.at(a.s, a.lat)
@@ -376,6 +392,10 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 			want *= Weather.wade(Weather.depth(Weather.bowl(a.pos), water))
 	if a.turning:
 		want = minf(want, 5.5)
+	elif e.dug == 1 and e.pit_kind == Roadworks.HALF:
+		var pit := _pit(a)
+		if pit.x < Roadworks.LONG and pit.y < 4.0:
+			want = minf(want, 4.5)
 	var side := Vector2(-a.dir.y, a.dir.x)
 	var hl: float = HALF_LEN[a.kind]
 	var hw: float = HALF_WID[a.kind]
@@ -513,14 +533,25 @@ func _span(a: Agent) -> Vector2:
 		lo = maxf(lo, 0.7) # and nobody across the middle
 	if e.dug == 1:
 		var pit := _pit(a)
-		if pit.x < Roadworks.APPROACH and pit.y < HALF_LEN[a.kind] + 1.0:
+		var gone: bool = pit.y > HALF_LEN[a.kind] + 1.0
+		if e.pit_kind == Roadworks.HALF:
+			var mid := e.half * 0.5 # what is left is shared between the two directions
+			if a.fwd == (e.pit_side > 0.0):
+				if pit.x < Roadworks.LONG and not gone:
+					hi = -0.3 - hw
+					return Vector2(minf(0.1 + hw - mid, hi), hi)
+			elif pit.x < Roadworks.LONG and pit.y < Roadworks.LONG:
+				return Vector2(minf(mid + 0.1 + hw, hi), hi)
+		elif pit.x < Roadworks.APPROACH and not gone:
+			if e.pit_kind == Roadworks.MIDDLE:
+				return Vector2(minf(Roadworks.MID[e.type] + 0.2 + hw, hi), hi)
 			hi = minf(hi, Roadworks.PIT[e.type] - 0.1 - hw)
 	return Vector2(minf(lo + hw * 0.5, hi), hi)
 
-## How far ahead the roadworks on this one's side of the street begin, and how far behind it they end.
+## How far ahead the roadworks that this one has to pass begin, and how far behind it they end.
 func _pit(a: Agent) -> Vector2:
 	var e := a.edge
-	if e.dug != 1 or a.fwd != (e.pit_side > 0.0):
+	if e.dug != 1 or e.pit_kind == Roadworks.LANE and a.fwd != (e.pit_side > 0.0):
 		return Vector2(INF, INF)
 	return Vector2(e.pit.x - a.s, a.s - e.pit.y) if a.fwd else Vector2(a.s - e.pit.y, e.pit.x - a.s)
 
@@ -864,7 +895,7 @@ func _drive(a: Agent, dt: float) -> void:
 	var held := false # beside the cones already, but not over far enough to pass them
 	if e.dug == 1:
 		var pit := _pit(a)
-		held = pit.x < HALF_LEN[a.kind] + 0.8 and pit.y < 0.0 and a.lat * sgn > span.y + 0.15
+		held = pit.x < HALF_LEN[a.kind] + 0.8 and pit.y < 0.0 and (a.lat * sgn > span.y + 0.15 or e.pit_kind == Roadworks.MIDDLE and a.lat * sgn < span.x - 0.15)
 	a.lat = move_toward(a.lat, a.want_lat, 0.9 * dt if held else clampf(a.speed * 0.4, 1.0 if cleared.get(e.id) == a.fwd else (0.8 if LIGHT[a.kind] else 0.5) if a.dodge != 0.0 else 0.0, 1.5) * dt)
 	if held:
 		a.speed = minf(a.speed, 0.0)

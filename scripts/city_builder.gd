@@ -137,6 +137,10 @@ var metro_line := PackedVector2Array()
 var fields: Array[PackedVector2Array] = []   ## the rice fields across the river
 var _b := {}
 var _limits := points(CityData.LIMITS)
+var sites: Array = []                 ## houses still being built, see BuildingSite
+var site_nodes := {}                  ## house -> what stands there
+var site_meshes: Array = []           ## [mesh, metres from which it shows]
+var _mute := false                    ## the next house is one of them
 var _houses: Array = []                ## [centre, front, half width, half depth, height]
 ## Landmarks and flyovers, for telling whether they hide the rider. Their ids start at SIGHTS.
 const SIGHTS := 100000
@@ -281,6 +285,7 @@ func build(g: RoadGraph) -> void:
 	for i in CityData.LANDS.size():
 		_lay_land(i, self)
 	Backs.build(self)
+	BuildingSite.build(self)
 	_later = false
 	for e in graph.decks:
 		if e.bow != 0.0:
@@ -416,6 +421,8 @@ func far_sight(on: bool) -> void:
 	for k in _b:
 		for mi in _b[k].nodes:
 			mi.visibility_range_end = 0.0 if on else _b[k].reach
+	for q in site_meshes:
+		q[0].visibility_range_end = 0.0 if on else q[1]
 
 ## Whether a tree top stands between a rider at p, height y, and the camera.
 func behind_tree(p: Vector2, y: float, toward: Vector3) -> bool:
@@ -475,6 +482,16 @@ func ramp_at(p: Vector2) -> int:
 			if s > 0.0 and s < o.length and absf(o.edge.lat_of(p)) < o.half + 0.5 and o.edge.lift(s) < 1.5:
 				return o.edge.id
 	return -1
+
+const OPEN := 24.0                     ## metres without a house
+
+## Whether nothing taller than a rider stands anywhere near p.
+func in_the_open(p: Vector2) -> bool:
+	for list: Array in [_houses, _sights]:
+		for h in list:
+			if h[4] > 0.0 and h[0].distance_squared_to(p) < pow(OPEN + minf(h[2], h[3]), 2.0):
+				return false
+	return true
 
 func _claim(c: Vector2, front: Vector2, w: float, depth: float, tall: float) -> void:
 	Batch.owner = _houses.size()
@@ -866,7 +883,11 @@ func _frontage(e: RoadGraph.Edge, side: int) -> void:
 				w = maxf(3.0, e.length + 1.0 - s)
 			var c := e.at(s + w * 0.5, (line + depth * 0.5) * side)
 			if not _reserved.overlaps(c, e.dir, Vector2(w * 0.5 - 0.03, depth * 0.5 - 0.03)):
+				_mute = not french and BuildingSite.here(e, c, w, style)
 				_house(e, side, s + w * 0.5, c, out, w, depth, style, line)
+				if _mute:
+					BuildingSite.claim(self, e, s + w * 0.5, out, e.dir)
+					_mute = false
 				placed = true
 				break
 			if attempt == 0 and french: # a narrow town villa where no garden fits
@@ -895,6 +916,7 @@ func _level(at: Vector2, c: Vector2, out: Vector2, w: float, depth: float) -> fl
 
 func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vector2, w: float, depth: float, style: int, line: float, want_floors := 0) -> void:
 	_reserved.add(c, e.dir, Vector2(w * 0.5, depth * 0.5))
+	Batch.mute = _mute
 	var floors := rng.randi_range(2, 5)
 	var alley := e.type == CityData.ALLEY
 	if alley: # tall and thin: land is dear, so families build up
@@ -978,6 +1000,7 @@ func _raise_house(e: RoadGraph.Edge, side: int, s: float, c: Vector2, out: Vecto
 		Batch.mute = false
 	else:
 		_dress(front, out, e.dir, w, style, floors, alley, col)
+	Batch.mute = false
 	Batch.owner = -1
 
 	var key := e.name + str(side)
@@ -2481,6 +2504,8 @@ func _draw_thing(id: int, on: bool) -> void:
 	var parts: Array = _house_parts.get(id, []) if id >= 0 else _item_parts[-1 - id]
 	for o in parts:
 		o[0].set_instance_transform(o[1], o[2] if on else Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), o[2].origin))
+	if site_nodes.has(id):
+		site_nodes[id].visible = on
 	if id < 0:
 		for n in items[-1 - id].nodes:
 			n.visible = on

@@ -102,7 +102,8 @@ const ART := {
 	"fog": [".............", "....WWWW.....", "..WWWWWWWW...", ".............", "WWWWWWWWWWW..", ".............", "..wwwwwwwwwww", ".............", "wwwwwwwwwww..", ".............", "...wwwwwww...", ".............", "............."],
 	"drizzle": ["....WWWW.....", "...WWWWWW....", ".WWWWWWWWWW..", "WWWWWWWWWWWW.", "WWWWWWWWWWWWW", ".wwwwwwwwwww.", ".............", "...B.....B...", "...B.....B...", ".............", "......B......", "......B......", "............."],
 	"rain": ["....wwww.....", "...wwwwww....", ".wwwwwwwwww..", "wwwwwwwwwwww.", "wwwwwwwwwwwww", ".ggggggggggg.", ".............", "..B..B..B..B.", ".B..B..B..B..", ".............", "...B..B..B...", "..B..B..B....", "............."],
-	"storm": ["....gggg.....", "...gggggg....", ".gggggggggg..", "gggggggggggg.", "ggggggggggggg", ".ggggYYggggg.", ".....YY......", ".B..YYYY..B..", ".B....YY..B..", ".....YY......", "..B..Y...B...", "..B......B...", "............."],
+	"storm": ["....gggg.....", "...gggggg....", ".gggggggggg..", "gggggggggggg.", "ggggggggggggg", ".ggggggggggg.", ".............", "....B..B..B..", "...B..B..B...", "WWWWWWWWW....", ".........W...", "WWWWWW..W....", "............."],
+	"thunder": ["....gggg.....", "...gggggg....", ".gggggggggg..", "gggggggggggg.", "ggggggggggggg", ".ggYYgggYYgg.", "..YY...YY....", ".YYYY..YYY...", "...YY....YY..", "..YY....YY...", "..Y.....Y....", ".............", "............."],
 }
 
 ## What a sign says -> what is sold there. The first match wins.

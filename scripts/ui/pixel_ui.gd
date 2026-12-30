@@ -19,6 +19,13 @@ const RIM := Color("3b4454")
 const APP := Color("0c9f55")          ## the delivery app's green
 const SHEET := Color("171d28")
 const ON_SHEET := TEXT
+## And what the case and the screen of each phone look like; "" is the old one everybody starts with.
+const CASES := {
+	"": {"mark": "old", "body": Color("24282e"), "rim": Color("7f858c"), "app": Color("5b7180"), "sheet": Color("1c2026"), "ink": Color("d8dccb"), "round": 4},
+	"smart": {"mark": "smart", "body": BODY, "rim": Color("5b667a"), "app": APP, "sheet": SHEET, "ink": Color.WHITE, "round": 11},
+	"dual": {"mark": "dual", "body": Color("0f1a33"), "rim": Color("5f86c9"), "app": Color("2f6cc4"), "sheet": Color("152240"), "ink": Color.WHITE, "round": 8},
+	"pro": {"mark": "hacker", "body": Color("050a07"), "rim": Color("2bd96b"), "app": Color("0f5a30"), "sheet": Color("08160e"), "ink": Color("5cf59a"), "round": 1},
+	"rider": {"mark": "rider", "body": Color("0a3d25"), "rim": Color("ffd35c"), "app": Color("0c9f55"), "sheet": Color("0d3020"), "ink": Color("fff3c4"), "round": 11}}
 const ON_SHEET_DIM := DIM
 
 static var _shapes := {}
@@ -100,8 +107,31 @@ func rbox(r: Rect2, col: Color, radius := 5, edge := Color.TRANSPARENT, rim := 1
 	draw_style_box(_shapes[key], r)
 
 ## The phone's case.
-func phone(r: Rect2) -> void:
-	rbox(r, BODY, 11, RIM, 2)
+func phone(r: Rect2, skin: Dictionary = CASES.smart) -> void:
+	rbox(r, skin.body, skin.round, skin.rim, 2)
+	var a := r.position
+	var b := Vector2(r.end.x, r.position.y)
+	match skin.mark:
+		"old": # knocks and scratches
+			for q in [[Vector2(2, 22), Vector2(5, 27)], [Vector2(5, 27), Vector2(3, 33)], [Vector2(5, 27), Vector2(8, 30)]]:
+				draw_line(a + q[0], a + q[1], skin.rim.lightened(0.25), 1.0)
+			draw_rect(Rect2(b + Vector2(-13, 0), Vector2(6, 2)), skin.body)
+		"smart": # buttons on its side
+			for y: float in [40.0, 60.0]:
+				draw_rect(Rect2(a + Vector2(-2, y), Vector2(2, 14)), skin.rim)
+		"dual": # two cards in its side
+			for i in 2:
+				var c := Rect2(a + Vector2(-5, 38 + i * 19), Vector2(7, 15))
+				draw_rect(c, [Color("ffb04a"), Color("7cc8f5")][i])
+				draw_rect(Rect2(c.position + Vector2(1, 4), Vector2(3, 6)), INK)
+		"hacker": # corners like a gun sight
+			for q in [[a, 1.0], [b, -1.0]]:
+				draw_rect(Rect2(q[0] + Vector2(-3.0 if q[1] > 0.0 else -15.0, -3), Vector2(18, 3)), skin.rim)
+				draw_rect(Rect2(q[0] + Vector2(-3.0 if q[1] > 0.0 else 0.0, -3), Vector2(3, 16)), skin.rim)
+		"rider": # an aerial, and the club's stripe down its side
+			draw_rect(Rect2(a + Vector2(9, -14), Vector2(3, 15)), skin.rim)
+			draw_rect(Rect2(a + Vector2(8, -17), Vector2(5, 5)), skin.rim)
+			draw_rect(Rect2(a + Vector2(2, 12), Vector2(2, r.size.y - 14)), Color("2fbf62"))
 
 ## The green bar across the top of a full-screen app.
 func app_bar(high: float) -> void:
@@ -194,6 +224,25 @@ func wares(r: Rect2, id: String, cb: Callable) -> void:
 	var b := Rect2(r.end.x - 63, r.position.y + floorf((r.size.y - 20) * 0.5), 59, 20)
 	button(b, ("Take off" if on else "Wear") if mine and g.slot != "phone" else (("Put away" if on else "Use") if mine else GS.cash(price)), cb, mine or GS.money >= price, Color("56627a") if mine else GREEN)
 	labels[id] = b
+
+const BIKE_BARS := [["Speed", "speed", 12.0, 23.0], ["Acceleration", "pull", 3.0, 10.8], ["Grip", "grip", -0.8, 4.0], ["Handling", "nimble", 0.6, 1.7], ["Cargo", "slots", 0.0, 26.0],
+	["Range", "range", 0.0, 6600.0], ["Strength", "carry", 40.0, 420.0], ["Running cost", "fill", 0.0, 1.0]]
+
+## What a bike is good at, as bars; the light end of one is what its parts and your training add.
+func bike_bars(id: String, at: Vector2, long: float, step := 11.0) -> void:
+	for n in BIKE_BARS.size():
+		var s: Array = BIKE_BARS[n]
+		var y := at.y + n * step
+		text(Vector2(at.x, y - 2), s[0], DIM)
+		var v := GS.strength(id) if s[1] == "carry" else GS.handling(id) if s[1] == "nimble" else GS.stat(s[1], id)
+		var q := Rect2(at.x + 88, y + 3, long, 5)
+		labels["bar " + s[0]] = q
+		if s[1] == "fill": # what a kilometre costs, the shorter the better
+			bar(q, GS.stat("fill", id) / GS.stat("range", id) / 0.0135, Color("e0a43a"))
+		else:
+			var g: float = GS.BIKES[id][s[1]] * (GS.BIKES[id].pull / GS.GRUNT if s[1] == "carry" else 1.0)
+			bar(q, (v - s[2]) / (s[3] - s[2]), LIME)
+			bar(Rect2(q.position, Vector2(floorf(long * clampf((g - s[2]) / (s[3] - s[2]), 0.0, 1.0)), 5)), 1.0, GREEN)
 
 func upgrade(r: Rect2, id: String, cb: Callable) -> void:
 	var u: Dictionary = GS.UPGRADES[id]

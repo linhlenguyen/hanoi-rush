@@ -35,6 +35,7 @@ class Edge:
 	var dug := 0           ## roadworks today: 1 along one side, 2 all of it, see Roadworks
 	var pit := Vector2.ZERO  ## from where to where they are, metres,
 	var pit_side := 1.0    ## and on which side
+	var pit_kind := 0      ## how much of it is dug up: Roadworks.LANE, HALF or MIDDLE
 	var detour := 0.0      ## the traffic that comes this way because of others
 	var crowd := false     ## a fair or a concert is on in it, see News
 	var school := false    ## a school gate opens on it: packed when class is over, see Civic
@@ -66,7 +67,15 @@ class Edge:
 		return shut or dug > 0
 	## How far from the middle there is road on that side.
 	func room(s: float, side: float) -> float:
-		return Roadworks.PIT[type] if dug == 1 and side * pit_side > 0.0 and s > pit.x - 1.0 and s < pit.y + 1.0 else half
+		if dug != 1 or pit_kind == Roadworks.MIDDLE or side * pit_side < 0.0 or s < pit.x - 1.0 or s > pit.y + 1.0:
+			return half
+		return 0.0 if pit_kind == Roadworks.HALF else Roadworks.PIT[type]
+	## And how far out it begins.
+	func core(s: float) -> float:
+		return Roadworks.MID[type] + 0.5 if dug == 1 and pit_kind == Roadworks.MIDDLE and s > pit.x - 3.0 and s < pit.y + 3.0 else 0.0
+	## Where everybody has to share the other half of the road, so that nobody is on the wrong side.
+	func shared(s: float) -> bool:
+		return dug == 1 and pit_kind == Roadworks.HALF and s > pit.x - Roadworks.LONG - 4.0 and s < pit.y + Roadworks.LONG + 4.0
 	## Height of a flyover's deck above the ground, eased in at both ends of the ramp.
 	func lift(s: float) -> float:
 		if not deck:
@@ -792,8 +801,36 @@ func flooded(e: Edge, minute: float) -> float:
 func signal_state(n: int, e: Edge, clock: float) -> int:
 	if not signals.has(n):
 		return 0
-	var t := fposmod(clock + n * 3.7, CYCLE)
 	var first := absf(e.dir.dot(signals[n])) > 0.7
+	var was := _cycle(n, first, clock)
+	if not hacked.has(n):
+		return was
+	var h: Dictionary = hacked[n]
+	var mine: bool = first == h.first
+	if clock > h.until: # let go: the light changes back the way lights do
+		return (1 if mine else 2) if was != (0 if mine else 2) else was
+	if clock - h.since < CLEARS: # first the others get their yellow
+		return was if mine else maxi(was, 1)
+	return 0 if mine else 2
+
+var hacked := {}                   ## lights the hacker's phone has turned: junction -> {"first", "since", "until"}
+const CLEARS := 1.6                ## seconds until the other roads have stopped, and until it all goes back
+
+## Turns the light at n green for whoever comes along e, and keeps it so.
+func hack(n: int, e: Edge, clock: float) -> void:
+	if signals.has(n) and (not hacked.has(n) or clock > hacked[n].until):
+		hacked[n] = {"first": absf(e.dir.dot(signals[n])) > 0.7, "since": clock, "until": INF}
+
+## Lets go of every light but that one.
+func unhack(but: int, clock: float) -> void:
+	for n in hacked.keys():
+		if n != but and hacked[n].until == INF:
+			hacked[n].until = clock
+		elif clock > hacked[n].until + CLEARS:
+			hacked.erase(n)
+
+func _cycle(n: int, first: bool, clock: float) -> int:
+	var t := fposmod(clock + n * 3.7, CYCLE)
 	if not first:
 		t = fposmod(t + CYCLE * 0.5, CYCLE)
 	if t < CYCLE * 0.5 - 3.0:

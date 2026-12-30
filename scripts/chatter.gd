@@ -199,7 +199,7 @@ const TALK := {
 		"Mặt trời hôm nay xin nghỉ phép à?",
 	],
 	"brewing": [
-		"Mây đen kìa! Sắp mưa to rồi!",
+		"Trời đen kịt kìa! Sắp mưa to rồi!",
 		"Trời tối sầm lại rồi, nhanh lên nhé!",
 		"Mình ngửi thấy mùi mưa rồi đấy.",
 		"Bác có mang áo mưa không đấy?",
@@ -220,10 +220,17 @@ const TALK := {
 		"Mưa phùn cả tuần, tường nhà mình mọc nấm.",
 		"Mưa bé tí mà ướt lúc nào không hay.",
 	],
-	"storm": [
+	"thunder": [
 		"Sét kìa! Ôi giật cả mình!",
-		"Mưa như trút nước thế này cơ à!",
 		"Sấm to quá, tim mình rớt mất rồi!",
+		"Ối, chớp sáng cả phố luôn!",
+		"Tránh xa mấy cái cây ra, kẻo sét đánh!",
+		"Một, hai, ba... Đấy, ùng oàng rồi!",
+		"Ông trời đang chụp ảnh đấy à?",
+	],
+	"storm": [
+		"Mưa như trút nước thế này cơ à!",
+		"Gió to thế, xe cứ lắc lư ấy nhỉ!",
 		"Hay là tấp vào đâu trú một lát?",
 		"Mưa quất vào mặt rát quá!",
 		"Cái ô của ai bay kìa!",

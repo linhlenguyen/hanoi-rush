@@ -32,7 +32,7 @@ const KINDS := {
 	"food":        {"slots": [1, 2], "kg": [1, 3], "fee": 20, "k": 1.4, "slack": [38, 62], "frag": 0.3, "lvl": 0, "tag": "HOT", "col": "ff9152", "names": ["Phở bò x2", "Bún chả", "Bánh cuốn", "Xôi gà", "Chả cá"]},
 	"fabric":      {"slots": [2, 3], "kg": [2, 5], "fee": 24, "k": 2.4, "slack": [110, 210], "frag": 0.0, "lvl": 0, "tag": "PARCEL", "col": "d98ac0", "names": ["Áo dài silk", "Denim roll", "Curtains", "School uniforms"]},
 	"flower":      {"slots": [2, 2], "kg": [1, 2], "fee": 32, "k": 1.7, "slack": [55, 100], "frag": 0.6, "lvl": 1, "tag": "FRAGILE", "col": "ff8fb8", "names": ["Nhật Tân peach", "Lotus bunch", "Wedding roses"]},
-	"bulky":       {"slots": [4, 9], "kg": [12, 55], "fee": 48, "k": 2.6, "slack": [130, 240], "frag": 0.0, "lvl": 1, "tag": "HEAVY", "col": "9db4c0", "names": []},
+	"bulky":       {"slots": [4, 12], "kg": [12, 175], "fee": 48, "k": 2.6, "slack": [130, 240], "frag": 0.0, "lvl": 1, "tag": "HEAVY", "col": "9db4c0", "names": []},
 	"ceramic":     {"slots": [2, 3], "kg": [4, 9], "fee": 42, "k": 2.4, "slack": [100, 190], "frag": 1.0, "lvl": 1, "tag": "FRAGILE", "col": "7fb7e8", "names": ["Bát Tràng vase", "Tea set", "Altar bowls"]},
 	"electronics": {"slots": [2, 4], "kg": [2, 8], "fee": 62, "k": 2.0, "slack": [80, 150], "frag": 0.8, "lvl": 2, "tag": "FRAGILE", "col": "8f8cf0", "names": ["Laptop", "Game console", "Camera kit", "Monitor"]},
 	"gift":        {"slots": [1, 2], "kg": [1, 2], "fee": 85, "k": 1.45, "slack": [42, 75], "frag": 0.5, "lvl": 3, "tag": "VIP", "col": "ffd24a", "names": ["Gold ring", "Aged whisky", "Jade pendant"]},
@@ -61,6 +61,13 @@ const HEAVY := {
 	"Washing machine": {"slots": 8, "kg": [42, 54], "half": 0.45, "extra": 20, "frag": 0.3},
 	"Sofa":            {"slots": 9, "kg": [38, 50], "half": 0.92, "extra": 30, "frag": 0.0},
 	"Wardrobe":        {"slots": 9, "kg": [40, 55], "half": 0.9, "extra": 30, "frag": 0.1},
+	"Cement bags":     {"slots": 6, "kg": [44, 56], "half": 0.5, "extra": 28, "frag": 0.0},
+	"Family altar":    {"slots": 8, "kg": [54, 66], "half": 0.85, "extra": 45, "frag": 0.4},
+	"Double fridge":   {"slots": 9, "kg": [66, 80], "half": 0.8, "extra": 62, "frag": 0.3},
+	"Stone lions":     {"slots": 7, "kg": [84, 98], "half": 0.7, "extra": 85, "frag": 0.0},
+	"Upright piano":   {"slots": 12, "kg": [104, 120], "half": 0.88, "extra": 125, "frag": 0.5},
+	"Steel safe":      {"slots": 8, "kg": [128, 142], "half": 0.45, "extra": 150, "frag": 0.0},
+	"Truck engine":    {"slots": 10, "kg": [152, 170], "half": 0.6, "extra": 190, "frag": 0.0},
 }
 const HAULAGE := 0.16              ## how often any depot gets one of these in place of its usual goods
 const JOBS := ["cake", "fish", "peach", "fridge"]   ## turn up at a depot now and then, one at a time
@@ -75,50 +82,57 @@ const UPGRADES := {
 	"hands":    {"name": "Quick hands", "desc": "Faster parcel handover", "cost": [90, 220, 480]},
 	"core":     {"name": "Balance", "desc": "Reduce fall damage", "cost": [100, 260, 560]},
 	"calm":     {"name": "Smooth riding", "desc": "Passengers stay calmer", "cost": [130, 320, 680]},
+	"control":  {"name": "Bike control", "desc": "Easier to turn with a heavy load", "cost": [100, 260, 560]},
 	"rest":     {"name": "Yoga", "desc": "Steadier when tired and riding a damaged bike", "cost": [90, 230, 500]},
 }
 
 ## The bikes. speed: m/s, pull: acceleration, grip: tyres and brakes, slots: cargo,
 ## carry: kg that would weigh it right down, range: metres on a tank, fill: price of one,
 ## soft: share of a knock that reaches fragile cargo, tough: share the bike itself takes,
-## nimble: how quickly it turns. Each part gives its numbers once per level.
+## nimble: how easily it turns, see handling. Each part gives its numbers once per level.
 const BIKES := {
 	"co50": {"name": "Cò 50", "desc": "Grandad's old moped", "price": 0,
-		"speed": 14.0, "pull": 5.2, "grip": 0.0, "slots": 6, "carry": 130.0, "range": 4200.0, "fill": 45.0, "soft": 1.0, "tough": 1.0, "nimble": 1.0,
+		"speed": 14.0, "pull": 5.2, "grip": 0.0, "slots": 6, "carry": 130.0, "range": 4200.0, "fill": 45.0, "soft": 1.0, "tough": 1.0, "nimble": 0.92,
 		"parts": [
 			{"name": "Rebuilt engine", "icon": "engine", "desc": "Faster, better acceleration", "cost": [120, 300], "gives": {"speed": 1.2, "pull": 0.8}},
 			{"name": "Bigger rack", "icon": "box", "desc": "+3 cargo slots", "cost": [120, 280], "gives": {"slots": 3}},
-			{"name": "New tyres", "icon": "tires", "desc": "Grip and brakes, less slippery when wet", "cost": [100], "gives": {"grip": 1.0}}]},
+			{"name": "New tyres", "icon": "tires", "desc": "Grip and brakes, less slippery when wet", "cost": [100], "gives": {"grip": 1.0}},
+			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [90, 220], "gives": {"nimble": 0.1}}]},
 	"song110": {"name": "Sóng 110", "desc": "Does a bit of everything", "price": 900,
-		"speed": 17.0, "pull": 6.4, "grip": 1.0, "slots": 9, "carry": 145.0, "range": 6500.0, "fill": 50.0, "soft": 0.9, "tough": 0.85, "nimble": 1.0,
+		"speed": 17.0, "pull": 6.4, "grip": 1.0, "slots": 9, "carry": 145.0, "range": 6500.0, "fill": 50.0, "soft": 0.9, "tough": 0.85, "nimble": 1.02,
 		"parts": [
 			{"name": "Bigger cylinder", "icon": "engine", "desc": "Faster, better acceleration", "cost": [350, 700], "gives": {"speed": 1.3, "pull": 0.8}},
 			{"name": "Delivery box", "icon": "box", "desc": "+4 cargo slots", "cost": [350, 750], "gives": {"slots": 4}},
-			{"name": "Grippy tyres", "icon": "tires", "desc": "Grip and brakes, less slippery when wet", "cost": [300], "gives": {"grip": 1.0}}]},
+			{"name": "Grippy tyres", "icon": "tires", "desc": "Grip and brakes, less slippery when wet", "cost": [300], "gives": {"grip": 1.0}},
+			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [250, 500], "gives": {"nimble": 0.1}}]},
 	"lua125": {"name": "Lụa 125", "desc": "Smooth scooter, kind to vases", "price": 1500,
-		"speed": 17.5, "pull": 6.8, "grip": 2.0, "slots": 8, "carry": 140.0, "range": 5600.0, "fill": 55.0, "soft": 0.5, "tough": 1.0, "nimble": 1.15,
+		"speed": 17.5, "pull": 6.8, "grip": 2.0, "slots": 8, "carry": 140.0, "range": 5600.0, "fill": 55.0, "soft": 0.5, "tough": 1.0, "nimble": 1.18,
 		"parts": [
 			{"name": "Air shocks", "icon": "susp", "desc": "Fragile cargo safer", "cost": [300, 600], "gives": {"soft": -0.18}},
 			{"name": "Seat locker", "icon": "box", "desc": "+4 cargo slots", "cost": [400, 800], "gives": {"slots": 4}},
-			{"name": "Racing belt", "icon": "engine", "desc": "Faster, better acceleration", "cost": [500], "gives": {"speed": 1.4, "pull": 0.9}}]},
+			{"name": "Racing belt", "icon": "engine", "desc": "Faster, better acceleration", "cost": [500], "gives": {"speed": 1.4, "pull": 0.9}},
+			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [350, 650], "gives": {"nimble": 0.1}}]},
 	"dien": {"name": "Điện E1", "desc": "Electric: quick, quiet, cheap to run", "price": 1900, "electric": true,
 		"speed": 17.0, "pull": 9.0, "grip": 1.0, "slots": 8, "carry": 135.0, "range": 3400.0, "fill": 14.0, "soft": 0.85, "tough": 1.0, "nimble": 1.1,
 		"parts": [
 			{"name": "Battery pack", "icon": "tank", "desc": "Goes 1.4 km further", "cost": [300, 650], "gives": {"range": 1400.0}},
 			{"name": "Hub motor", "icon": "engine", "desc": "Faster, better acceleration", "cost": [500, 900], "gives": {"speed": 1.4, "pull": 0.8}},
-			{"name": "Side bags", "icon": "box", "desc": "+4 cargo slots", "cost": [450], "gives": {"slots": 4}}]},
+			{"name": "Side bags", "icon": "box", "desc": "+4 cargo slots", "cost": [450], "gives": {"slots": 4}},
+			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [300, 650], "gives": {"nimble": 0.1}}]},
 	"trau150": {"name": "Trâu 150", "desc": "Workhorse: slow, carries a houseful", "price": 2400,
-		"speed": 15.5, "pull": 6.2, "grip": 1.0, "slots": 18, "carry": 260.0, "range": 6500.0, "fill": 70.0, "soft": 0.85, "tough": 0.65, "nimble": 0.85,
+		"speed": 15.5, "pull": 6.2, "grip": 1.0, "slots": 18, "carry": 260.0, "range": 6500.0, "fill": 70.0, "soft": 0.85, "tough": 0.65, "nimble": 0.8,
 		"parts": [
 			{"name": "Steel panniers", "icon": "box", "desc": "+4 cargo slots", "cost": [600, 1100], "gives": {"slots": 4}},
 			{"name": "Welded frame", "icon": "frame", "desc": "Heavy loads slow it less", "cost": [500], "gives": {"carry": 80.0}},
-			{"name": "Low gears", "icon": "engine", "desc": "Faster, better acceleration", "cost": [600, 1000], "gives": {"speed": 1.3, "pull": 0.9}}]},
+			{"name": "Low gears", "icon": "engine", "desc": "Faster, better acceleration", "cost": [600, 1000], "gives": {"speed": 1.3, "pull": 0.9}},
+			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [400, 800], "gives": {"nimble": 0.1}}]},
 	"gio155": {"name": "Gió 155", "desc": "The fastest thing in the alley", "price": 3200,
-		"speed": 20.5, "pull": 9.2, "grip": 3.0, "slots": 7, "carry": 115.0, "range": 5200.0, "fill": 65.0, "soft": 1.0, "tough": 1.1, "nimble": 1.1,
+		"speed": 20.5, "pull": 9.2, "grip": 3.0, "slots": 7, "carry": 115.0, "range": 5200.0, "fill": 65.0, "soft": 1.0, "tough": 1.1, "nimble": 1.25,
 		"parts": [
 			{"name": "Race tuning", "icon": "engine", "desc": "Faster, better acceleration", "cost": [900, 1500], "gives": {"speed": 1.2, "pull": 0.7}},
 			{"name": "Tail box", "icon": "box", "desc": "+3 cargo slots", "cost": [500, 900], "gives": {"slots": 3}},
-			{"name": "Soft slicks", "icon": "tires", "desc": "Grip and brakes", "cost": [500], "gives": {"grip": 1.0}}]},
+			{"name": "Soft slicks", "icon": "tires", "desc": "Grip and brakes", "cost": [500], "gives": {"grip": 1.0}},
+			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [600, 1100], "gives": {"nimble": 0.1}}]},
 }
 const FIRST_BIKE := "co50"
 ## What the old bike upgrades cost, to pay back anyone whose save still has them.
@@ -262,6 +276,18 @@ func stat(what: String, id := bike) -> float:
 		for i in BIKES[id].parts.size():
 			v += BIKES[id].parts[i].gives.get(what, 0.0) * owned[id].lv[i]
 	return v
+
+## How easily a bike turns, most of all with a load: the garage's Handling. Practice helps on any bike.
+func handling(id := bike) -> float:
+	return stat("nimble", id) + 0.07 * up.get("control", 0)
+
+## How much of a load's weight you feel in a bend: nearly all of it on a clumsy bike, less than half on a nimble one.
+func unwieldy(id := bike) -> float:
+	return lerpf(1.2, 0.45, clampf((handling(id) - 0.8) / 0.75, 0.0, 1.0))
+
+## How lazily a bike answers the bars: 0 on one that handles really well, 1 on the clumsiest.
+func stiff(id := bike) -> float:
+	return clampf((1.4 - handling(id)) / 0.6, 0.0, 1.0)
 
 func electric() -> bool:
 	return BIKES[bike].has("electric")
@@ -501,7 +527,7 @@ func live_traffic() -> bool:
 
 ## How far off you know about a police officer, in metres.
 func spot_range() -> float:
-	return 32.0 + boon("spot")
+	return 32.0
 
 ## How badly heavy rain blinds you, 0..1: a visor or a poncho's hood keeps some of it off.
 func blinded() -> float:
@@ -735,8 +761,6 @@ func special_job(kind := "") -> Dictionary:
 	var w: Dictionary = depots[rng.randi() % depots.size()]
 	var p := make_parcel(kind, w)
 	offers[w.id].append(p)
-	if alerts:
-		toast.emit("Special job at %s: %s, %s" % [w.name, p.name.to_lower(), cash(p.fee)], INFO)
 	return p
 
 const LATE := 1260.0                ## 21:00: most warehouses close
@@ -841,6 +865,15 @@ func _special(from: Vector2, addr: Dictionary) -> Dictionary:
 		some = city.addresses.filter(func(a): return a.district == where and a.stop.distance_to(from) >= far and a.stop.distance_to(from) < HAUL_FAR)
 	return addr if some.is_empty() else some[rng.randi() % some.size()]
 
+const HAULS := 0.42                ## share of a bike's strength that one thing may weigh
+
+## Whether this bike can be asked to move a big thing: it has the room and the strength.
+func can_haul(big: Dictionary) -> bool:
+	return big.slots <= maxi(capacity(), 6) and (big.kg[0] + big.kg[1]) * 0.5 <= strength() * HAULS
+
+func _asked(big: Dictionary) -> float:
+	return 0.2 + big.kg[1] / (strength() * HAULS)
+
 func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 	var k: Dictionary = KINDS[kind]
 	var from := poi(w.id)
@@ -871,8 +904,15 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 	var big := {}
 	var name := ""
 	if kind == "bulky": # nothing that would never fit on this bike
-		var fits := HEAVY.keys().filter(func(n): return HEAVY[n].slots <= maxi(capacity(), 6))
-		name = fits[rng.randi() % fits.size()]
+		var fits := HEAVY.keys().filter(func(n): return can_haul(HEAVY[n]))
+		var sum: float = fits.map(func(n): return _asked(HEAVY[n])).reduce(func(a, b): return a + b)
+		var at := rng.randf() * sum # the stronger the bike, the heavier the jobs that come
+		name = fits[-1]
+		for n in fits:
+			at -= _asked(HEAVY[n])
+			if at < 0.0:
+				name = n
+				break
 		big = HEAVY[name]
 		slots = big.slots
 		kg = big.kg
@@ -1113,6 +1153,12 @@ func helped(fee: int, tip: int) -> void:
 const KNOCK_BIKE := 0.01           ## share of the bike a knock costs, per unit of force
 
 ## Knock the bike and shake the cargo. force is impact speed in m/s.
+const BOLT := 0.32                 ## share of the bike that lightning costs, besides the fall
+
+func scorch() -> void:
+	condition = maxf(0.0, condition - BOLT * stat("tough"))
+	toast.emit("Struck by lightning!", BAD)
+
 func hurt(force: float) -> void:
 	condition = maxf(0.0, condition - force * KNOCK_BIKE * stat("tough"))
 	for p in cargo:

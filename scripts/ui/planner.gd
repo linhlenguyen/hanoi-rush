@@ -506,6 +506,8 @@ func _draw_map(r: Rect2) -> void:
 		map._pin(self, GS.poi("mark").stop, "mark")
 	if map.shows(game.player.pos):
 		map.player(self, game.player.pos, game.player.heading)
+	if who != null:
+		_draw_flags(who)
 	if aim != null and not GS.route.has(aim):
 		aim = null
 	if aim != null and map.shows(GS.stop_pos(aim)): # corners round it and an arrow from above
@@ -560,11 +562,16 @@ func _draw_trip(w: Fares.Waiting) -> void:
 			var c := map.to_map(p).floor()
 			if i == 0:
 				draw_rect(Rect2(c - Vector2(9, 9), Vector2(19, 19)), GOLD, false, 2.0)
-			else: # a flag where they get off
-				draw_rect(Rect2(c - Vector2(1, 12), Vector2(3, 14)), INK)
-				draw_rect(Rect2(c - Vector2(0, 11), Vector2(1, 12)), Color.WHITE)
-				draw_rect(Rect2(c + Vector2(1, -12), Vector2(10, 8)), INK)
-				draw_rect(Rect2(c + Vector2(1, -11), Vector2(9, 6)), RIDE_COL)
+
+## A flag wherever they get off, over every other icon.
+func _draw_flags(w: Fares.Waiting) -> void:
+	for t in game.fares.stops(w):
+		if map.shows(t.stop):
+			var c := map.to_map(t.stop).floor()
+			draw_rect(Rect2(c - Vector2(1, 12), Vector2(3, 14)), INK)
+			draw_rect(Rect2(c - Vector2(0, 11), Vector2(1, 12)), Color.WHITE)
+			draw_rect(Rect2(c + Vector2(1, -12), Vector2(10, 8)), INK)
+			draw_rect(Rect2(c + Vector2(1, -11), Vector2(9, 6)), RIDE_COL)
 
 const RIDE_COL := Color("56c8ff")
 const HELP_COL := Color("ffb45a")
