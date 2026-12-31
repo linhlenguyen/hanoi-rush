@@ -1047,6 +1047,26 @@ const ESTATES := [
 static func estates() -> Array:
 	return ESTATES.map(func(e): return {"kind": e[0], "at": [e[2], e[3]], "turn": e[4], "scale": 1})
 
+## Version 22: the block between Tây Sơn and Phạm Ngọc Thạch is one estate, round the park.
+const NAM_DONG := [
+	["tap_the_great", -298.2, 343.4, -179, 1], ["tap_the_small", -307.1, 365.2, 91, 1], ["tap_the_small", -291.2, 365.2, -91, 1],
+	["tap_the_long", -239.2, 354.4, -87.6, 0.82],
+	["tap_the_great", -294.2, 398.2, -88, 1], ["tap_the_small", -291.6, 420.6, 2, 0.95],
+	["tap_the_small", -269.6, 405.6, 91, 0.85], ["tap_the_small", -268.2, 420.9, 91, 0.82],
+	["tap_the_long", -242.4, 407.4, -87.6, 0.92],
+]
+
+static func nam_dong() -> Array:
+	return NAM_DONG.map(func(e): return {"kind": e[0], "at": [e[1], e[2]], "turn": e[3], "scale": e[4]})
+
+## And Văn Miếu has its whole block, between the four streets round it.
+static func _van_mieu(m: Dictionary) -> void:
+	for b in m.buildings:
+		if b.kind == "temple_of_literature" and Vector2(b.at[0], b.at[1]).distance_to(Vector2(-265, 2)) < 40.0:
+			b.at = [-272, 2]
+			b.turn = 0
+			b.scale = 1
+
 ## Gives a map from before version 8 its new collective housing, and the three old blocks that are low and yellow now.
 static func _settle(m: Dictionary) -> void:
 	for was in BASE_BUILDINGS:
@@ -1169,7 +1189,7 @@ static func _meets(a: Array, b: Array) -> float:
 		far += p.distance_to(q)
 	return -1.0
 
-const VERSION := 21
+const VERSION := 22
 ## Phúc Tân's shore, north to south as x, z. The land behind it reaches back to the dyke wall.
 const BANK := [262,-366, 292,-346, 326,-326, 342,-296, 344,-254, 343,-216, 338,-180, 338,-150, 341,-90, 345,-24, 348,36, 347,90, 343,146, 338,201, 339,250, 338,322, 336,360, 340,400, 336,440, 333,472, 326,504, 318,536, 304,562, 288,578]
 ## Flyovers as ["avenue it follows|its name", x, y of the junction it crosses]; one that passes over other
@@ -1185,10 +1205,6 @@ const ROUNDABOUTS := [[-282.5, -94]]
 const CLOSED := [["Hùng Vương", -365, -168]]
 ## Underpasses, in the same way; with a second spot, under every junction from the first to the second.
 const TUNNELS := [
-	["Đường Láng, Đường Bưởi|Hầm chui Kim Mã", -626, -60],
-	["Nguyễn Chí Thanh, Liễu Giai|Hầm chui Núi Trúc", -469, -2],
-	["Tôn Đức Thắng|Hầm chui Hào Nam", -323, 186],
-	["Đường Láng|Hầm chui Chùa Láng", -622, 130],
 	["Đại Cồ Việt|Hầm chui Kim Liên", -154, 321.4, -125, 322],
 ]
 ## Avenues with water down the middle, see Canal.
@@ -1374,6 +1390,8 @@ static func built_in() -> Dictionary:
 	_giang_vo(m)
 	_south_side(m)
 	_balance(m)
+	_plant(m, nam_dong())
+	_van_mieu(m)
 	return m
 
 static func current() -> Dictionary:
@@ -1450,6 +1468,9 @@ static func read(path: String) -> Dictionary:
 				_south_side(m)
 			if m.get("version", 1) < 21:
 				_balance(m)
+			if m.get("version", 1) < 22:
+				_plant(m, nam_dong())
+				_van_mieu(m)
 			if m.get("version", 1) < 3:
 				_move_railway(m)
 			m.version = VERSION

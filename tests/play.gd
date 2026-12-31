@@ -176,6 +176,7 @@ func _opening() -> void:
 	await _label(game.menus, "Career 1")
 	await _say("80k to start with, and a room that costs nothing", 3.0)
 	GS.money = int(opt("money", str(GS.money)))
+	game._greet = 0.0 # it knows how to play: that page would wait for ever
 	_note("started")
 	top.line = "First job: find a warehouse"
 	_busy = false
@@ -581,22 +582,10 @@ func _next_move() -> String:
 		return "office of_giangvo" if m >= 300 else ""
 	if c.staff.size() >= c.desks():
 		return "office of_haiba" if m >= leap and c.hq != "of_haiba" else ""
-	var room := 0
-	for d in c.depots:
-		room += Company.PER_DEPOT - c.crew(d)
-	if room == 0:
-		var best := ""
-		for w in CityData.WAREHOUSES:
-			if not c.depots.has(w.id) and Company.pay_of(w.id) >= 21 and Company.depot_rent(w.id) * Company.FIT_OUT + 250 <= m:
-				if best == "" or Company.pay_of(w.id) - c.commute(w.id) * 0.08 > Company.pay_of(best) - c.commute(best) * 0.08:
-					best = w.id
-		return "depot " + best if best != "" else ""
-	var who := c.applicants.filter(func(p): return p.role == "rider")
-	if who.is_empty() or m < 330:
+	var who := c.applicants.filter(func(p): return p.role == "rider" and Company.sign_on(p) + 60 <= m)
+	if who.is_empty():
 		return ""
-	if c.fleet.size() <= c.riders().size():
-		return "bike"
-	who.sort_custom(func(a, b): return a.pace * 400.0 - a.wage > b.pace * 400.0 - b.wage)
+	who.sort_custom(func(a, b): return Company.suit(a, Company.best_job(a)) * 550.0 - a.wage > Company.suit(b, Company.best_job(b)) * 550.0 - b.wage)
 	return "hire " + who[0].name
 
 func _manage() -> void:
@@ -619,25 +608,18 @@ func _manage() -> void:
 				await _say("A small office is enough to begin" if arg == "of_giangvo" else "Every desk is taken: moving to a bigger office", 2.0)
 				await _label(desk, "Office")
 				await _label(desk, "Rent  %s/day" % GS.cash(Company.office(arg).rent))
-			"depot":
-				await _say("%s pays %s a drop" % [Company.depot(arg).name, GS.cash(Company.pay_of(arg))], 1.6)
-				await _label(desk, "Warehouses")
-				var i := CityData.WAREHOUSES.find_custom(func(w): return w.id == arg)
-				desk._scroll = maxi(0, i - 4)
-				desk.queue_redraw()
-				await _frames(2)
-				await _click(desk, Vector2(253, 65 + (i - desk._scroll) * 34 + 16))
-			"bike":
-				await _say("A rented bike for the next rider", 1.0)
-				await _label(desk, "Bikes")
-				await _label(desk, "Rent  55k/day")
 			"hire":
+				arg = move.trim_prefix("hire ")
 				await _say("Hiring %s" % arg, 1.0)
-				await _label(desk, "Team")
-				desk._scroll = 99
-				desk.queue_redraw()
-				await _frames(2)
+				await _label(desk, "Hire")
+				desk._scroll = 0
+				while not desk.labels.has("Hire " + arg) and desk._scroll < 6:
+					desk._scroll += 1
+					desk.queue_redraw()
+					await _frames(2)
 				await _label(desk, "Hire " + arg)
+				var p: Dictionary = GS.company.staff[-1]
+				GS.company.order(p, Company.best_job(p), -1)
 	if GS.won:
 		_won = true
 	await _rest(1.0)

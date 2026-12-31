@@ -18,9 +18,14 @@ const GATES := [["Ngõ Vân Trì", "LÀNG VÂN TRÌ"], ["Ngõ Nam Hồng", "LÀN
 	["Ngõ Cự Khối", "LÀNG CỰ KHỐI"]]
 const TILE := ["a8513a", "9c4732", "b5603f", "8d4a3a", "7c4a3e"]
 const LIME := ["e8d9a8", "d9c48e", "e6dcc4", "cfd8c0", "d8b48a", "c9cfc4"]
-const RICE := ["6fae3a", "7fbb42", "5d9c38", "a9b545", "d3b34a", "c9a63e"]
+const RICE := ["7fbb42", "6fae3a", "5d9c38", "a9b545", "d3b34a", "c9a63e"] ## from young to ripe
+const WET := Color("8fb0b4")
+const GROWN := [0.55, 0.78, 0.98, 1.2, 1.42, 1.55] ## and how tall each of them stands, times Grove.RICE_TALL
+const SEEDLINGS := 0.45            ## the light green shoots in a flooded paddy
 const ROW := 0.28                  ## metres between rows of rice; WET_ROW in flooded paddies, where the water shows
 const WET_ROW := 0.42
+const BUND := 1.1                  ## metres from the middle of the bank between two fields to the rice: it is ridden like a path
+const TRODDEN := Color("a48a5c")
 const ROW_PIECE := 14.0            ## a row longer than this is made of several planes end to end
 const BRICK := Color("a5654a")
 
@@ -681,7 +686,7 @@ static func infill(b: CityBuilder) -> void:
 static func _sow(b: CityBuilder, k: MeshKit, ponds: MeshKit, square: PackedVector2Array, which: int) -> void:
 	for land in _fit(b, square, which):
 		for part in _cut(b.rng, land):
-			for r in Geometry2D.offset_polygon(part, -0.42): # a bund's width in from the next one
+			for r in Geometry2D.offset_polygon(part, -BUND): # a bank's width in from the next one
 				var f := _plain(r)
 				if _is_field(f):
 					b.fields.append(f)
@@ -926,18 +931,26 @@ static func _paddy(b: CityBuilder, k: MeshKit, ponds: MeshKit, f: PackedVector2A
 	# neighbouring fields are sown together, so the colour runs in broad patches
 	var phase := sin(c.x * 0.021) + sin(c.y * 0.017 + 1.3) + rng.randf_range(-0.35, 0.35)
 	var flooded := phase > 1.25
-	var col := Color(RICE[clampi(int((phase + 2.0) / 3.3 * RICE.size()), 0, RICE.size() - 1)])
+	var age := clampi(int((phase + 2.0) / 3.3 * RICE.size()), 0, RICE.size() - 1)
+	if crop != "":
+		age = 4 if crop == "rice_ripe" else 0
+	var col := Color(RICE[age])
 	if crop != "":
 		flooded = crop == "paddy"
 		col = Lands.KINDS[crop].color
+	for bank in Geometry2D.offset_polygon(f, BUND * 0.7): # bare earth where people walk and ride
+		var t := Geometry2D.triangulate_polygon(bank)
+		for i in range(0, t.size(), 3):
+			k.tri(b.v3(bank[t[i]], 0.04), b.v3(bank[t[i + 1]], 0.04), b.v3(bank[t[i + 2]], 0.04), Vector3.UP, TRODDEN)
 	var tris := Geometry2D.triangulate_polygon(f)
 	for i in range(0, tris.size(), 3):
-		(ponds if flooded else k).tri(b.v3(f[tris[i]], 0.03), b.v3(f[tris[i + 1]], 0.03), b.v3(f[tris[i + 2]], 0.03), Vector3.UP, Color.WHITE if flooded else col.darkened(0.25))
+		(ponds if flooded else k).tri(b.v3(f[tris[i]], 0.06), b.v3(f[tris[i + 1]], 0.06), b.v3(f[tris[i + 2]], 0.06), Vector3.UP, Color.WHITE if flooded else col.darkened(0.2).lerp(WET, 0.62)) # water between the rows
 	var shoots := Color("8cc84e") if flooded else col
 	var x := long.normalized()
 	var y := x.orthogonal()
 	var far := box.size.length()
-	var tall := 0.6 if flooded else 1.15
+	var tall: float = SEEDLINGS if flooded else GROWN[age]
+	b.sow(f, box, tall)
 	var gap := WET_ROW if flooded else ROW
 	for i in range(-ceili(far / gap), ceili(far / gap) + 1):
 		var at := c + y * i * gap
@@ -972,7 +985,7 @@ static func _life(b: CityBuilder, f: PackedVector2Array, c: Vector2) -> void:
 		for i in 5: # egrets
 			b.put("egret", spot.call(), 0.0, Vector3.ONE, Vector2.from_angle(rng.randf() * TAU), Color(0, 0, 0, 0))
 	elif r < 0.22: # an ancestor's grave on the bund
-		b.block(f[0], 0.35, Vector3(1.2, 0.7, 1.8), Vector2.DOWN, Color("d8d4c8"))
+		b.block(f[0].move_toward(c, 1.6), 0.35, Vector3(1.2, 0.7, 1.8), Vector2.DOWN, Color("d8d4c8"))
 		b.block(f[0] - Vector2(0, 0.7), 0.85, Vector3(0.9, 0.7, 0.2), Vector2.DOWN, Color("b8b2a4"))
 
 ## Bát Tràng fires pottery: brick kilns with tall chimneys, pots stacked outside.

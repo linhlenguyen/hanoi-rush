@@ -710,6 +710,53 @@ func stop_back(n: int, e: Edge) -> float:
 func free_of(n: int, e: Edge) -> float:
 	return e.clear[0 if n == e.a else 1]
 
+## Whether the lines of `e` run on through junction `n`: where a road goes straight on, or bends, and no more
+## than one other joins it. Alleys never break a line.
+const STRAIGHT := 1.0              ## radians a road may bend and still be the same one
+func through(n: int, e: Edge) -> bool:
+	if rings.has(n):
+		return false
+	var arms: Array = Array(node_edges[n]).map(func(i): return edges[i]).filter(func(o): return o.type > 0 and (not o.deck or o.bridge))
+	if arms.size() < 2 or arms.size() > 3:
+		return false
+	var best := STRAIGHT
+	var pair := []
+	for i in arms.size():
+		for j in i:
+			var p: Edge = arms[i]
+			var q: Edge = arms[j]
+			var bend := absf((p.dir if p.b == n else -p.dir).angle_to(q.dir if q.a == n else -q.dir)) + (0.3 if p.type != q.type and arms.size() > 2 else 0.0)
+			if bend < best:
+				best = bend
+				pair = [p, q]
+	return e in pair and not pair.any(func(o): return o.canal or o.deck)
+
+## From where to where along `e` its lines are painted, in metres: up to the stop line where there is one, else
+## to the edge of the junction, and right through where the road goes on. A zebra crossing makes a gap.
+func lines(e: Edge) -> Array:
+	if e.type == CityData.ALLEY or e.canal: # the water is the middle line
+		return []
+	var out := []
+	var span := [0.0, 0.0]
+	for i in 2:
+		var n: int = [e.a, e.b][i]
+		var on := node_trim[n] + free_of(n, e)
+		var back := node_trim[n] + stop_back(n, e)
+		var lit := signals.has(n)
+		var goes := through(n, e)
+		if not goes and not lit: # a side road's line comes right up to the road it joins, however wide its own mouth
+			for ei in node_edges[n]:
+				var o := edges[ei]
+				if o != e and through(n, o):
+					on = minf(on, o.half / maxf(absf(o.dir.cross(e.dir)), 0.3))
+		var zebra := lit and back > on
+		span[i] = 0.0 if goes and not zebra else back + 0.65 if lit else on + 0.6
+		if goes and zebra:
+			out.append(Vector2(0.0, on + 0.5) if i == 0 else Vector2(e.length - on - 0.5, e.length))
+	if e.length - span[1] - span[0] > 0.5:
+		out.append(Vector2(span[0], e.length - span[1]))
+	return out
+
 ## Where two roads meet at a sharp angle they share tarmac well past the junction.
 ## Lines, crossings and waiting traffic keep back to where each is on its own.
 func _part_ways(n: int) -> void:
@@ -1056,6 +1103,9 @@ func path_to(x: Dictionary, to: Dictionary) -> Dictionary:
 			for j in range(int(absf(s1 - s0) / 6.0), 0, -1):
 				pts.insert(i + 1, c.at(s0 + j * 6.0 * signf(s1 - s0)))
 				es.insert(i, c.id)
+	if to.has("off"): # and on along the banks to someone out in the fields
+		pts.append(to.stop)
+		es.append(to.edge)
 	var d := 0.0
 	for i in pts.size() - 1:
 		d += pts[i].distance_to(pts[i + 1])

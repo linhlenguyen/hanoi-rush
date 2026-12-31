@@ -21,10 +21,14 @@ const SHEET := Color("171d28")
 const ON_SHEET := TEXT
 ## And what the case and the screen of each phone look like; "" is the old one everybody starts with.
 const CASES := {
-	"": {"mark": "old", "body": Color("24282e"), "rim": Color("7f858c"), "app": Color("5b7180"), "sheet": Color("1c2026"), "ink": Color("d8dccb"), "round": 4},
+	"": {"mark": "old", "body": Color("4b525c"), "rim": Color("8d959e"), "app": Color("5b7180"), "sheet": Color("1c2026"), "ink": Color("20281c"), "round": 6},
 	"smart": {"mark": "smart", "body": BODY, "rim": Color("5b667a"), "app": APP, "sheet": SHEET, "ink": Color.WHITE, "round": 11},
 	"dual": {"mark": "dual", "body": Color("0f1a33"), "rim": Color("5f86c9"), "app": Color("2f6cc4"), "sheet": Color("152240"), "ink": Color.WHITE, "round": 8},
 	"pro": {"mark": "hacker", "body": Color("050a07"), "rim": Color("2bd96b"), "app": Color("0f5a30"), "sheet": Color("08160e"), "ink": Color("5cf59a"), "round": 1},
+	"health": {"mark": "health", "body": Color("e9edf2"), "rim": Color("f0708a"), "app": Color("c8405f"), "sheet": Color("2a1c26"), "ink": Color("ffe3e9"), "round": 13},
+	"eco": {"mark": "eco", "body": Color("6b4a2c"), "rim": Color("8fc25a"), "app": Color("4f8a34"), "sheet": Color("1b2616"), "ink": Color("e6f5d2"), "round": 9},
+	"depot": {"mark": "depot", "body": Color("2b2d33"), "rim": Color("f2b51f"), "app": Color("a8741a"), "sheet": Color("26211a"), "ink": Color("ffe9b8"), "round": 4},
+	"foodie": {"mark": "foodie", "body": Color("a83226"), "rim": Color("ffd9a0"), "app": Color("c25a28"), "sheet": Color("2e1a15"), "ink": Color("fff0d8"), "round": 12},
 	"rider": {"mark": "rider", "body": Color("0a3d25"), "rim": Color("ffd35c"), "app": Color("0c9f55"), "sheet": Color("0d3020"), "ink": Color("fff3c4"), "round": 11}}
 const ON_SHEET_DIM := DIM
 
@@ -128,10 +132,170 @@ func phone(r: Rect2, skin: Dictionary = CASES.smart) -> void:
 			for q in [[a, 1.0], [b, -1.0]]:
 				draw_rect(Rect2(q[0] + Vector2(-3.0 if q[1] > 0.0 else -15.0, -3), Vector2(18, 3)), skin.rim)
 				draw_rect(Rect2(q[0] + Vector2(-3.0 if q[1] > 0.0 else 0.0, -3), Vector2(3, 16)), skin.rim)
+		"health": # a heart on a clip
+			draw_rect(Rect2(b + Vector2(-2, 38), Vector2(4, 20)), skin.rim)
+			for q in [Rect2(40, -11, 4, 3), Rect2(46, -11, 4, 3), Rect2(40, -8, 10, 3), Rect2(42, -5, 6, 2), Rect2(44, -3, 2, 1)]:
+				draw_rect(Rect2(a + q.position, q.size), skin.rim)
+		"eco": # two leaves sprouting from the top
+			draw_rect(Rect2(a + Vector2(44, -8), Vector2(2, 9)), Color("5f8a3a"))
+			for q in [Rect2(38, -10, 6, 3), Rect2(40, -7, 4, 2), Rect2(46, -13, 6, 3), Rect2(46, -10, 4, 2)]:
+				draw_rect(Rect2(a + q.position, q.size), skin.rim)
+		"depot": # rubber corners and warning stripes
+			for i in 5:
+				draw_rect(Rect2(a + Vector2(-2, 24 + i * 9), Vector2(4, 5)), skin.rim)
+				draw_rect(Rect2(b + Vector2(-2, 24 + i * 9), Vector2(4, 5)), skin.rim)
+		"foodie": # chopsticks behind it
+			for i in 2:
+				draw_line(a + Vector2(43 + i * 4, 1), a + Vector2(39 + i * 9, -14), Color("e0b070"), 2.0)
 		"rider": # an aerial, and the club's stripe down its side
-			draw_rect(Rect2(a + Vector2(9, -14), Vector2(3, 15)), skin.rim)
-			draw_rect(Rect2(a + Vector2(8, -17), Vector2(5, 5)), skin.rim)
+			draw_rect(Rect2(a + Vector2(43, -14), Vector2(3, 15)), skin.rim)
+			draw_rect(Rect2(a + Vector2(42, -17), Vector2(5, 5)), skin.rim)
 			draw_rect(Rect2(a + Vector2(2, 12), Vector2(2, r.size.y - 14)), Color("2fbf62"))
+
+## What is on the screen of the phone you ride with, behind the clock: `r` is that strip, `sheet` the list of stops
+## below the map. Every phone has a picture, a casing and a badge of its own.
+func wallpaper(ph: Rect2, r: Rect2, sheet: Rect2, skin: Dictionary) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	var a := r.position
+	var w := r.size.x
+	var h := r.size.y
+	var at := a + Vector2(w - 41, 5) # the badge
+	var left := ph.position.x
+	var right := ph.end.x
+	match skin.mark:
+		"old": # a liquid crystal display in a case held together with screws and tape
+			_shade(r, Color("b6c49a"), Color("a3b388"))
+			for i in int(h / 2.0):
+				draw_rect(Rect2(a + Vector2(0, i * 2), Vector2(w, 1)), Color(0.1, 0.15, 0.05, 0.05))
+			draw_rect(Rect2(a, Vector2(w, 2)), Color(0, 0, 0, 0.25))
+			for x: float in [left + 3, right - 5]:
+				for y: float in [120.0, 200.0]:
+					draw_rect(Rect2(x, ph.position.y + y, 2, 2), Color("23272d"))
+			draw_colored_polygon(PackedVector2Array([Vector2(right - 6, ph.position.y + 74), Vector2(right + 2, ph.position.y + 70), Vector2(right + 2, ph.position.y + 84), Vector2(right - 6, ph.position.y + 88)]), Color("cfc39a"))
+			draw_polyline(PackedVector2Array([a + Vector2(w, 9), a + Vector2(w - 7, 13), a + Vector2(w - 5, 19), a + Vector2(w - 13, 26)]), Color(1, 1, 1, 0.5), 1.0)
+		"smart": # the city at dusk
+			_shade(r, Color("1d3b6b"), Color("b5617a"))
+			var tall := [7, 11, 5, 14, 9, 6, 12, 17, 8, 5, 10, 13, 6, 9, 15, 7, 11, 5, 8, 12]
+			for i in tall.size():
+				var x := a.x + i * w / tall.size()
+				draw_rect(Rect2(x, a.y + h - tall[i], ceilf(w / tall.size()), tall[i]), Color("16233f"))
+				if tall[i] > 8:
+					draw_rect(Rect2(x + 2, a.y + h - tall[i] + 3, 1, 2), Color("ffd98a"))
+			draw_rect(Rect2(ph.get_center().x - 9, ph.position.y + 1, 18, 1), Color("5b667a"))
+		"dual": # one half for each card
+			_shade(r, Color("1c4f9c"), Color("153a75"))
+			draw_colored_polygon(PackedVector2Array([a, a + Vector2(w * 0.62, 0), a + Vector2(w * 0.46, h), a + Vector2(0, h)]), Color("8a4a1c"))
+			draw_colored_polygon(PackedVector2Array([a, a + Vector2(w * 0.62, 0), a + Vector2(w * 0.54, h * 0.5), a + Vector2(0, h * 0.5)]), Color("9c5722"))
+			draw_line(a + Vector2(w * 0.62, 0), a + Vector2(w * 0.46, h), Color("dfe9ff"), 1.0)
+			for k in 2:
+				for i in 3:
+					draw_rect(Rect2(at + Vector2(k * 7 + i * 2, 6 - i * 2), Vector2(1, 2 + i * 2)), [Color("ffb04a"), Color("7cc8f5")][k])
+			draw_rect(Rect2(left + 2, ph.position.y + 34, 2, ph.size.y - 34), Color("ffb04a"))
+			draw_rect(Rect2(right - 4, ph.position.y + 34, 2, ph.size.y - 34), Color("7cc8f5"))
+		"hacker": # figures running down, and a circuit board for a case
+			draw_rect(r, Color("03100a"))
+			for i in int(w / 6.0):
+				var run := fmod(t * (5.0 + i * 7 % 5) + i * 11.0, h + 14.0)
+				for j in 5:
+					var y := floorf((run - j * 4.0) / 4.0) * 4.0
+					if y >= 0.0 and y < h - 3.0:
+						draw_rect(Rect2(a + Vector2(i * 6 + 1, y), Vector2(1 + (i + int(y / 4.0)) % 2 * 2, 3)), Color(0.17, 0.85, 0.42, (0.5 if j == 0 else 0.3 - j * 0.05)))
+			for i in int(sheet.size.y / 3.0):
+				draw_rect(Rect2(sheet.position + Vector2(0, i * 3), Vector2(w, 1)), Color(0.17, 0.85, 0.42, 0.05))
+			for q in [[left + 3, 50, 40], [left + 3, 130, 26], [right - 4, 70, 52], [right - 4, 160, 30]]:
+				draw_rect(Rect2(q[0], ph.position.y + q[1], 1, q[2]), Color("1c8a48"))
+				for y: float in [q[1], q[1] + q[2]]:
+					draw_rect(Rect2(q[0] - 1, ph.position.y + y, 3, 3), Color("2bd96b"))
+			if fmod(t, 1.0) < 0.6:
+				draw_rect(Rect2(at + Vector2(6, 0), Vector2(5, 8)), Color("5cf59a"))
+			draw_polyline(PackedVector2Array([at + Vector2(0, 1), at + Vector2(3, 4), at + Vector2(0, 7)]), Color("5cf59a"), 1.0)
+		"health": # a heartbeat
+			_shade(r, Color("5a1f38"), Color("35162a"))
+			for i in int(w / 10.0):
+				draw_rect(Rect2(a + Vector2(i * 10 + 4, 0), Vector2(1, h)), Color(1, 0.6, 0.7, 0.07))
+			var beat := [0, 0, 0, -1, 0, 1, -9, 7, -2, 0, 0, -3, -3, 0, 0, 0]
+			var pts := PackedVector2Array()
+			for i in int(w / 3.0) + 1:
+				pts.append(a + Vector2(minf(i * 3, w), h - 10 + beat[i % beat.size()]))
+			draw_polyline(pts, Color(0.94, 0.44, 0.54, 0.45), 1.0)
+			var head := fmod(t * 45.0, w)
+			for i in pts.size() - 1:
+				var behind := head - (pts[i].x - a.x)
+				if behind >= 0.0 and behind < 34.0:
+					draw_line(pts[i], pts[i + 1], Color(1, 0.75, 0.82, 1.0 - behind / 34.0), 1.0)
+			var big := 1.0 if fmod(t, 1.0) < 0.2 else 0.0
+			for q in [Rect2(0, 0, 4, 3), Rect2(6, 0, 4, 3), Rect2(0, 3, 10, 2), Rect2(2, 5, 6, 2), Rect2(4, 7, 2, 1)]:
+				draw_rect(Rect2(at + q.position - Vector2(0, big), q.size), Color("ff8fa8"))
+			for y: float in [70.0, 90.0, 110.0]: # a strap of silicone
+				draw_rect(Rect2(left + 2, ph.position.y + y, 2, 8), Color("c9d2dc"))
+				draw_rect(Rect2(right - 4, ph.position.y + y, 2, 8), Color("c9d2dc"))
+		"eco": # hills in the morning, in a wooden case
+			_shade(r, Color("2f6b4a"), Color("9cb865"))
+			for i in int(w / 2.0):
+				var x := i * 2.0
+				var far := 9.0 + 4.0 * sin(x * 0.06 + 1.0)
+				var near := 5.0 + 3.0 * sin(x * 0.1 + 3.0)
+				draw_rect(Rect2(a + Vector2(x, h - far), Vector2(2, far)), Color("4c8a45"))
+				draw_rect(Rect2(a + Vector2(x, h - near), Vector2(2, near)), Color("2c6236"))
+			for q in [Rect2(5, 0, 5, 2), Rect2(3, 2, 7, 3), Rect2(3, 5, 4, 2), Rect2(1, 7, 2, 2)]:
+				draw_rect(Rect2(at + q.position, q.size), Color("d8f0a0"))
+			for x: float in [left + 2, left + 4, right - 3, right - 5]: # the grain
+				var y := 20.0 + fmod(x * 7.0, 13.0)
+				while y < ph.size.y - 20.0:
+					draw_rect(Rect2(x, ph.position.y + y, 1, 22), Color("4d331d"))
+					y += 31.0
+		"depot": # warning tape and bolts
+			_shade(r, Color("3a3d45"), Color("2a2c32"))
+			for i in int(w / 10.0) + 1:
+				var x := minf(i * 10.0, w)
+				draw_colored_polygon(PackedVector2Array([a + Vector2(x, h - 4), a + Vector2(minf(x + 5, w), h - 4), a + Vector2(minf(x + 2, w), h), a + Vector2(maxf(x - 3, 0), h)]) if x < w - 3 else PackedVector2Array([a + Vector2(w - 3, h - 4), a + Vector2(w, h - 4), a + Vector2(w, h)]), Color("f2b51f"))
+			for x: float in [left + 2, right - 5]:
+				for y: float in [5.0, 96.0, 168.0]:
+					draw_rect(Rect2(x, ph.position.y + y, 3, 3), Color("8d929c"))
+					draw_rect(Rect2(x + 1, ph.position.y + y + 1, 1, 1), Color("1d1f24"))
+			var x := 0
+			for n in [2, 1, 1, 3, 1, 2, 1, 1, 2, 3, 1, 1]: # a label with a bar code
+				draw_rect(Rect2(sheet.end.x - 34 + x, sheet.end.y - 40, n, 9), Color(1, 0.8, 0.4, 0.16))
+				x += n + 1
+		"foodie": # lacquer with waves in gold, and something hot
+			_shade(r, Color("9c2f1f"), Color("5e1a16"))
+			for row in 3:
+				for i in int(w / 12.0) + 1:
+					var c := a + Vector2(i * 12 + row % 2 * 6, h - row * 6)
+					if c.x < a.x + w - 5 and c.x > a.x + 5:
+						for q: float in [5.0, 2.5]:
+							draw_arc(c, q, PI, TAU, 7, Color(1, 0.8, 0.45, 0.28), 1.0)
+			draw_rect(Rect2(at + Vector2(0, 5), Vector2(11, 2)), Color("fff0d8"))
+			draw_rect(Rect2(at + Vector2(1, 7), Vector2(9, 2)), Color("8fd8ee"))
+			draw_rect(Rect2(at + Vector2(3, 9), Vector2(5, 1)), Color("fff0d8"))
+			for i in 3:
+				draw_rect(Rect2(at + Vector2(2 + i * 3 + int(fmod(t * 2.0 + i, 2.0)), 0), Vector2(1, 3)), Color(1, 1, 1, 0.7))
+			draw_rect(Rect2(left + 3, ph.position.y + 14, 1, ph.size.y), Color("ffd9a0"))
+			draw_rect(Rect2(right - 4, ph.position.y + 14, 1, ph.size.y), Color("ffd9a0"))
+		"rider":
+			_shade(r, Color("0e6b3d"), Color("0a3d25"))
+	_round_top(ph, r, skin)
+	draw_rect(Rect2(sheet.position, Vector2(w, 1)), skin.rim) # the list hangs from a line
+	draw_rect(Rect2(sheet.position + Vector2(0, 1), Vector2(w, 2)), Color(skin.app, 0.5))
+
+## The case again over the upper corners of the picture, which would otherwise stick out over a round frame.
+func _round_top(ph: Rect2, r: Rect2, skin: Dictionary) -> void:
+	var turn: float = skin.round
+	var n := clampi(skin.round - 4, 0, 9)
+	for y in n:
+		var cut := roundi(n - sqrt(n * n - pow(n - y - 0.5, 2.0)))
+		for x in cut:
+			var off := Vector2(turn, turn) - (r.position - ph.position + Vector2(x, y) + Vector2.ONE * 0.5)
+			var col: Color = skin.rim if off.x > 0.0 and off.y > 0.0 and off.length() > turn - 2.0 else skin.body
+			draw_rect(Rect2(r.position + Vector2(x, y), Vector2.ONE), col)
+			draw_rect(Rect2(r.end.x - 1 - x, r.position.y + y, 1, 1), col)
+
+## From one colour to another in flat steps.
+func _shade(r: Rect2, top: Color, foot: Color) -> void:
+	var n := 6
+	for i in n:
+		var y := floorf(r.size.y * i / n)
+		draw_rect(Rect2(r.position + Vector2(0, y), Vector2(r.size.x, floorf(r.size.y * (i + 1) / n) - y)), top.lerp(foot, i / (n - 1.0)))
 
 ## The green bar across the top of a full-screen app.
 func app_bar(high: float) -> void:
@@ -226,7 +390,7 @@ func wares(r: Rect2, id: String, cb: Callable) -> void:
 	labels[id] = b
 
 const BIKE_BARS := [["Speed", "speed", 12.0, 23.0], ["Acceleration", "pull", 3.0, 10.8], ["Grip", "grip", -0.8, 4.0], ["Handling", "nimble", 0.6, 1.7], ["Cargo", "slots", 0.0, 26.0],
-	["Range", "range", 0.0, 6600.0], ["Strength", "carry", 40.0, 420.0], ["Running cost", "fill", 0.0, 1.0]]
+	["Range", "range", 0.0, 7300.0], ["Strength", "carry", 40.0, 420.0], ["Running cost", "fill", 0.0, 1.0]]
 
 ## What a bike is good at, as bars; the light end of one is what its parts and your training add.
 func bike_bars(id: String, at: Vector2, long: float, step := 11.0) -> void:
@@ -346,8 +510,11 @@ func icon_pkg(p: Vector2, col: Color, wide := 9) -> void:
 const CLOSED := Color("565b68")      ## the rim of one that is shut
 
 ## A warehouse, garage or petrol station: its icon on a pale tile with a coloured rim.
-func place_badge(p: Vector2, kind: String, col: Color) -> void:
+func place_badge(p: Vector2, kind: String, col: Color, face := "") -> void:
 	p = p.floor()
+	if face != "": # somebody in particular
+		Glyphs.bare(self, face, p - Vector2(4, 4))
+		return
 	if kind.begins_with("stuck"):
 		Glyphs.put(self, Glyphs.PLACE[kind], p - Vector2(4, 4))
 		return

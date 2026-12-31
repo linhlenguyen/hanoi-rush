@@ -486,6 +486,57 @@ func ramp_at(p: Vector2) -> int:
 const OPEN := 24.0                     ## metres without a house
 
 ## Whether nothing taller than a rider stands anywhere near p.
+const PATCH := 24.0
+var _crops := {}                       ## square of PATCH metres -> the rice in it: [outline, its box, how tall]
+
+func sow(f: PackedVector2Array, box: Rect2, tall: float) -> void:
+	var to := (box.end / PATCH).floor()
+	var from := (box.position / PATCH).floor()
+	for x in range(int(from.x), int(to.x) + 1):
+		for y in range(int(from.y), int(to.y) + 1):
+			_crops.get_or_add(Vector2i(x, y), []).append([f, box, tall])
+
+## How tall the rice is where you stand, and how many metres in from the bank that is: zero outside a field.
+func rice_at(p: Vector2) -> Vector2:
+	for c in _crops.get(Vector2i((p / PATCH).floor()), []):
+		if c[1].has_point(p) and Geometry2D.is_point_in_polygon(p, c[0]):
+			var f: PackedVector2Array = c[0]
+			var least := INF
+			for i in f.size():
+				least = minf(least, Geometry2D.get_closest_point_to_segment(p, f[i - 1], f[i]).distance_to(p))
+			return Vector2(c[2], least)
+	return Vector2.ZERO
+
+const MIRE := 0.42                 ## metres of water and mud in the middle of a rice field
+
+static func mire(inset: float) -> float:
+	return MIRE * smoothstep(0.6, 4.0, inset)
+
+var _plots_out: Array = []             ## see field_spots
+var _plots_done := false
+
+## Corners of the banks out among the rice where somebody can wait for a delivery, like `addresses`; off: metres from the road.
+func field_spots() -> Array:
+	if _plots_done:
+		return _plots_out
+	_plots_done = true
+	for f in fields:
+		var c := Vector2.ZERO
+		for q in f:
+			c += q / f.size()
+		for q in f:
+			var p := q + (q - c).normalized() * FarBank.BUND
+			var at := graph.locate(p)
+			var road := graph.edges[at.edge]
+			if at.dist < road.half + 16.0 or at.dist > 90.0 or road.deck or road.rail or road.shut or at.s < 4.0 or at.s > road.length - 4.0:
+				continue
+			if rice_at(p) != Vector2.ZERO or not CityData.open_land(p) or solid.push_out(p, 1.0)[1] != Vector2.ZERO or _plots_out.any(func(a): return a.stop.distance_to(p) < 12.0):
+				continue
+			var out := (q - c).normalized()
+			_plots_out.append({"edge": road.id, "s": at.s, "side": 1 if at.lat > 0.0 else -1, "no": 0, "label": "Rice field, " + road.name, "stop": p, "door": p - out * 1.7, "out": out,
+				"district": CityData.district_of(p), "off": at.dist})
+	return _plots_out
+
 func in_the_open(p: Vector2) -> bool:
 	for list: Array in [_houses, _sights]:
 		for h in list:
@@ -587,23 +638,13 @@ func _roads() -> void:
 				_disc(k, n, 0.0, 0.016 if bare else 0.024 + 0.008 * t, dirt if bare else tone[t])
 	var paint := Color("d9d6c8")
 	for e in graph.streets:
-		var s0 := graph.node_trim[e.a] + e.clear[0] + 3.6
-		var s1 := e.length - graph.node_trim[e.b] - e.clear[1] - 3.6
-		if e.canal:
-			pass # the water is the middle line
-		elif e.type == CityData.AVENUE:
-			for lat in [-0.18, 0.18]:
-				_strip(k, e, lat - 0.08, lat + 0.08, s0, s1, 0.052, Color("d8b13f"))
-			var s := s0
-			while s < s1 - 2.5:
-				for lat in [-4.0, 4.0]:
-					_strip(k, e, lat - 0.08, lat + 0.08, s, s + 2.5, 0.052, paint)
-				s += 7.0
-		elif e.type == CityData.STREET:
-			var s := s0
-			while s < s1 - 1.8:
-				_strip(k, e, -0.09, 0.09, s, s + 1.8, 0.052, paint)
-				s += 5.0
+		for q: Vector2 in graph.lines(e):
+			if e.type == CityData.AVENUE:
+				for lat in [-0.18, 0.18]:
+					_strip(k, e, lat - 0.08, lat + 0.08, q.x, q.y, 0.052, Color("d8b13f"))
+				_dashes(k, e, [-4.0, 4.0], q, 2.5, 7.0, paint)
+			else:
+				_dashes(k, e, [0.0], q, 1.8, 5.0, paint)
 		if e.rail:
 			var s := 0.0
 			while s < e.length:
@@ -687,6 +728,17 @@ func _flood_sheet() -> void:
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+## A dashed line from q.x to q.y, spaced so that it comes out even and carries on into the next road.
+func _dashes(k: MeshKit, e: RoadGraph.Edge, lats: Array, q: Vector2, long: float, every: float, col: Color) -> void:
+	if q.y - q.x < long:
+		return
+	var n := maxi(1, roundi((q.y - q.x) / every))
+	var gap := (q.y - q.x) / n
+	for i in n:
+		var s := q.x + (i + 0.5) * gap - long * 0.5
+		for lat: float in lats:
+			_strip(k, e, lat - 0.08, lat + 0.08, s, s + long, 0.052, col)
 
 func _strip(k: MeshKit, e: RoadGraph.Edge, l0: float, l1: float, s0: float, s1: float, y: float, col: Color) -> void:
 	if s1 <= s0:

@@ -41,7 +41,7 @@ const KINDS := {
 	"cathedral": {"name": "St Joseph's cathedral", "group": "Sights", "plots": [[2, 0, 17, 11]], "foot": [0, 0, 14, 8]},
 	"flag_tower": {"name": "Flag tower", "group": "Sights", "plots": [[0, 0, 15, 15]], "foot": [0, 0, 12, 12]},
 	"opera": {"open": true, "name": "Opera house", "group": "Sights", "plots": [[0, 0, 17, 16]], "foot": [0, 0, 14, 11]},
-	"temple_of_literature": {"name": "Temple of Literature", "group": "Sights", "plots": [[0, 0, 30, 36]]},
+	"temple_of_literature": {"name": "Temple of Literature", "group": "Sights", "plots": [[0, 0, 38.5, 40.5], [-30, -43.5, 9, 3], [-11, -42.4, 10, 2], [10, -41.5, 10, 1], [-28, 42, 10, 1.6], [-11.5, 41.6, 7.5, 1.4], [10, 41.2, 7, 0.9], [-39, -8, 0.9, 34], [40, -6, 1.2, 33]]},
 	"dong_xuan": {"name": "Đồng Xuân market", "group": "Sights", "plots": [[0, 0, 9, 17]]},
 	"water_tower": {"name": "Hàng Đậu water tower", "group": "Sights", "plots": [[0, 0, 11.4, 11.4]]},
 	"history_museum": {"name": "History museum", "group": "Sights", "plots": [[0, 0, 11, 14]]},

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c2fulhgjsu7sx"
-path="res://.godot/imported/staff_rider_0.png-b5de009ae8bd53438bd5100e7d7dabda.ctex"
+uid="uid://l41sslsisplq"
+path="res://.godot/imported/gear_eco.png-e96f5340c866cbedbb6f2f9389c25da5.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/staff_rider_0.png"
-dest_files=["res://.godot/imported/staff_rider_0.png-b5de009ae8bd53438bd5100e7d7dabda.ctex"]
+source_file="res://assets/icons/gear_eco.png"
+dest_files=["res://.godot/imported/gear_eco.png-e96f5340c866cbedbb6f2f9389c25da5.ctex"]
 
 [params]
 

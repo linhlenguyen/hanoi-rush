@@ -3,6 +3,7 @@ class_name Shop extends PixelUI
 
 signal closed
 var at_garage := true
+var barn := false                  ## the one in the village, where every bike can be tried
 var note := ""
 var pick := GS.FIRST_BIKE          ## the bike being looked at
 var _icons := {}
@@ -14,8 +15,9 @@ func _ready() -> void:
 			_icons[p.icon] = load("res://assets/icons/%s.png" % p.icon)
 	add_child(_stage)
 
-func open(garage: bool) -> void:
+func open(garage: bool, tryout := false) -> void:
 	at_garage = garage
+	barn = tryout
 	note = ""
 	_look_at(GS.bike)
 	_stage.run(true)
@@ -49,7 +51,7 @@ func _buy_part(i: int) -> void:
 
 func _buy_bike() -> void:
 	if GS.buy_bike(pick):
-		var on := GS.ride_bike(pick)
+		var on := pick == GS.bike or GS.ride_bike(pick)
 		_done(true, "%s is yours%s" % [GS.BIKES[pick].name, "" if on else ". Unload some parcels to ride it"])
 	else:
 		_done(false, "")
@@ -57,25 +59,33 @@ func _buy_bike() -> void:
 func _ride() -> void:
 	_done(GS.ride_bike(pick), "Riding the " + GS.BIKES[pick].name)
 
+func _try() -> void:
+	if GS.test_ride(pick):
+		Sfx.play("load")
+		note = "Riding the " + GS.BIKES[pick].name
+	else:
+		Sfx.play("deny")
+
 func _draw() -> void:
 	fresh()
-	var top := title_bar("Garage") + 4.0
+	var top := title_bar("Garage" if not barn else "Test ride") + 4.0
 	var up := tall()
 	var deep := 270.0
+	var deeper: float = 30.0 * (GS.BIKES[pick].parts.size() - 4) if up else 0.0
 	_list(Rect2(10, top, 168, deep) if not up else Rect2(10, top, size.x - 20, 93))
-	_card(Rect2(184, top, size.x - 194, deep) if not up else Rect2(10, top + 96, size.x - 20, 266))
-	if GS.company.registered:
-		var gr := Rect2(10, top + (deep + 3 if not up else 368.0), size.x - 20, 20)
+	_card(Rect2(184, top, size.x - 194, deep) if not up else Rect2(10, top + 96, size.x - 20, 266 + deeper))
+	if GS.company.registered and not barn:
+		var gr := Rect2(10, top + (deep + 3 if not up else 368.0 + deeper), size.x - 20, 20)
 		box(gr, Color("3b2f16"), GOLD)
 		text(gr.position + Vector2(6, 3), GS.company.name, GOLD)
 		text_right(Vector2(gr.end.x - 6, gr.position.y + 3), "%d riders" % GS.company.riders().size(), LIME)
 	var y := size.y - 24
-	if at_garage:
+	if at_garage and not barn:
 		var rp := GS.repair_price()
 		var worn := GS.condition < 0.995
 		button(Rect2(10, y, 190, 18) if not up else Rect2(10, y - 6, 206, 24), "Repair bike %d%%  %s" % [roundi(GS.condition * 100), GS.tag(rp)] if worn else "Bike in top shape", _repair, worn and (rp == 0 or GS.money > 0), Color("f08a3c"))
 	if note != "":
-		text_mid(Vector2(floorf((200.0 + size.x - 130.0) * 0.5) if not up else size.x * 0.5, y + 1 if not up else top + 394.0), fit(note, size.x - (346 if not up else 16)), LIME)
+		text_mid(Vector2(floorf((200.0 + size.x - 130.0) * 0.5) if not up else size.x * 0.5, y + 1 if not up else top + 394.0 + deeper), fit(note, size.x - (346 if not up else 16)), LIME)
 	button(Rect2(size.x - 130, y, 120, 18) if not up else Rect2(size.x - 130, y - 6, 120, 24), "Done  [F]", close)
 
 func _list(r: Rect2) -> void:
@@ -95,9 +105,11 @@ func _list(r: Rect2) -> void:
 		var state := GS.cash(b.price)
 		var col := GOLD if GS.money >= b.price else DIM
 		if id == GS.bike:
-			state = "riding"
+			state = "riding" if id != GS.trial else "test ride"
 			col = LIME
-		elif GS.owned.has(id):
+		elif barn and not GS.has_bike(id):
+			state = ""
+		elif GS.has_bike(id):
 			state = "yours"
 			col = Color("8fc7ee")
 		text_right(Vector2(q.end.x - 6, top + 1), state, col)
@@ -109,9 +121,10 @@ func _list(r: Rect2) -> void:
 ## Everything about the chosen bike: how it looks, what it is good at, its parts.
 func _card(r: Rect2) -> void:
 	var b: Dictionary = GS.BIKES[pick]
-	var mine := GS.owned.has(pick)
+	var mine := GS.has_bike(pick)
 	box(r)
-	var roomy := not tall()
+	var more: bool = b.parts.size() > 4 # five parts need the room of a bigger picture
+	var roomy := not tall() and not more
 	draw_texture_rect(_stage.get_texture(), Rect2(r.position + Vector2(4, 28), Vector2(150, 72) * (1.5 if roomy else 1.0)), false)
 	var long_name := width(b.name, 32)
 	var at := r.position + Vector2(floorf((r.size.x - long_name - 10 - width(b.desc)) * 0.5), 0)
@@ -123,6 +136,16 @@ func _card(r: Rect2) -> void:
 	var act := Rect2(r.end.x - 74, r.position.y + 52, 68, 20) if not tall() else Rect2(r.position.x + 6, r.position.y + 118, r.size.x - 12, 21)
 	if roomy:
 		act = Rect2(x, r.position.y + 120, r.end.x - 8 - x, 21)
+	if barn:
+		var room: bool = GS.used() <= int(GS.stat("slots", pick))
+		if pick == GS.bike:
+			text_mid(act.get_center() - Vector2(0, 7), "Riding", LIME)
+		else:
+			button(act, ("Ride" if mine else "Test ride") if room else "Too small", _try, room, Color("5fb4e8"))
+		var say := _wrap("Take any bike out for free. Keep it until you change bikes in a garage, or until tomorrow.", r.size.x - 24)
+		for i in say.size():
+			text_mid(Vector2(r.get_center().x, r.position.y + (166 if roomy else 139 if not tall() else 158) + i * 15), say[i], DIM)
+		return
 	if not mine:
 		button(act, "Buy " + GS.cash(b.price), _buy_bike, GS.money >= b.price, GOLD)
 	elif pick == GS.bike:
@@ -134,7 +157,7 @@ func _card(r: Rect2) -> void:
 		button(act, "Ride" if fits else "Too small", _ride, fits, Color("5fb4e8"))
 	for i in b.parts.size():
 		var p: Dictionary = b.parts[i]
-		item(Rect2(r.position.x + 6, r.position.y + (146 if not tall() else 142) + i * 30, r.size.x - 12, 28), _icons[p.icon], p.name, p.desc, GS.owned[pick].lv[i] if mine else 0, p.cost.size(), GS.part_cost(pick, i), _buy_part.bind(i), mine)
+		item(Rect2(r.position.x + 6, r.position.y + (146 if roomy else 119 if not tall() else 142) + i * 30, r.size.x - 12, 28), _icons[p.icon], p.name, p.desc, GS.owned[pick].lv[i] if mine else 0, p.cost.size(), GS.part_cost(pick, i), _buy_part.bind(i), mine)
 
 func _repair() -> void:
 	if GS.repair():

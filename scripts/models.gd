@@ -1650,10 +1650,10 @@ static func hero_walker(worn: Dictionary) -> ArrayMesh:
 
 const HAIR := Color("201c1c")
 const HAIR_SIZE := Vector3(0.26, 0.1, 0.3) ## low enough to stay under a pointed hat
-const SHORT_SLEEVES := ["flag", "trada", "apron"]
+const SHORT_SLEEVES := ["flag", "trada", "apron", "overalls"]
 const CLOTHS := {"flag": Color("d4291f"), "denim": Color("4a6a94"), "poncho": Color("4fa6dc"),
-	"sun": Color("d98fb4"), "armour": Color("26282f"), "suit": Color("2b3654"), "aodai": Color("b8243c"), "vest": CLUB, "waders": Color("d9d2c0"), "trada": Color("8a9a3c"), "apron": Color("eeebe2")}
-const WATCHES := {"plastic": Color("e8518a"), "leather": Color("8a5230"), "rubber": Color("2c2e36"), "elastic": Color("35c96f"), "sport": Color("f08a3c"), "gold": Color("ffd35c"), "sos": CLUB}
+	"sun": Color("d98fb4"), "armour": Color("26282f"), "suit": Color("2b3654"), "aodai": Color("b8243c"), "vest": CLUB, "waders": Color("d9d2c0"), "trada": Color("8a9a3c"), "apron": Color("eeebe2"), "overalls": Color("e8dfc8")}
+const WATCHES := {"plastic": Color("e8518a"), "leather": Color("8a5230"), "rubber": Color("2c2e36"), "elastic": Color("35c96f"), "sport": Color("f08a3c"), "gold": Color("ffd35c"), "stop": Color("c9ccd2"), "mechanic": Color("33557f"), "thermos": Color("b5462f"), "sos": CLUB}
 
 static func _cloth(id: String) -> Color:
 	return CLOTHS.get(id, Color("17a04a"))
@@ -1689,6 +1689,15 @@ static func _clothes(k: MeshKit, id: String) -> void:
 			for s in [-1.0, 1.0]:
 				k.box(Vector3(0.06 * s, -0.2, 0.156), Vector3(0.05, 0.16, 0.02), Color("a8322a"), MeshKit.PLAIN, Basis(Vector3.BACK, 0.35 * s))
 				k.box(Vector3(0.1 * s, 0.28, 0), Vector3(0.05, 0.05, 0.3), Color("a8322a"))
+		"overalls": # blue, with braces crossed on the back and a spanner in the pocket
+			var blue := Color("33557f")
+			k.box(Vector3(0, -0.16, 0), Vector3(0.45, 0.32, 0.31), blue)
+			k.box(Vector3(0, 0.08, -0.145), Vector3(0.28, 0.2, 0.02), blue)
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0, 0.15, 0.145), Vector3(0.05, 0.4, 0.025), blue, MeshKit.PLAIN, Basis(Vector3.BACK, 0.6 * s))
+				k.box(Vector3(0.12 * s, 0.31, 0), Vector3(0.05, 0.03, 0.3), blue)
+			k.box(Vector3(0.12, -0.16, 0.16), Vector3(0.12, 0.13, 0.02), Color("26405f"))
+			k.box(Vector3(0.12, -0.07, 0.165), Vector3(0.03, 0.14, 0.02), Color("c9ccd2"))
 		"sun": # with a hood, down the back
 			k.box(Vector3(0, 0.29, 0.1), Vector3(0.34, 0.14, 0.18), Color("e8adc8"))
 			for y in [-0.12, 0.08]:
@@ -1772,6 +1781,23 @@ static func _hat(k: MeshKit, id: String) -> void:
 		"visor":
 			k.box(Vector3(0, 0.01, 0), shell, Color("f0b429"))
 			k.box(Vector3(0, -0.1, -0.21), Vector3(0.32, 0.22, 0.03), Color("a9dcec"))
+		"retro": # an open one in cream, goggles pushed up
+			k.box(Vector3(0, 0.02, 0.01), shell, Color("ead9ae"))
+			k.box(Vector3(0, 0.02, 0.01), Vector3(0.07, 0.21, 0.38), Color("a8432f"))
+			k.box(Vector3(0, 0.0, 0.01), Vector3(0.36, 0.045, 0.385), Color("6b3f22"))
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0.075 * s, 0.01, -0.2), Vector3(0.12, 0.09, 0.05), Color("8fd8ee"))
+		"racing": # low and pointed, with a fin behind and a dark visor
+			k.box(Vector3(0, -0.05, -0.01), Vector3(0.36, 0.36, 0.42), Color("22252d"))
+			k.box(Vector3(0, -0.05, -0.22), Vector3(0.31, 0.12, 0.03), Color("e08a2e"))
+			k.box(Vector3(0, 0.12, 0.0), Vector3(0.12, 0.03, 0.41), Color("f4d21f"))
+			k.box(Vector3(0, 0.13, 0.22), Vector3(0.28, 0.05, 0.12), Color("f4d21f"))
+			for i in 4:
+				k.box(Vector3(-0.12 + 0.08 * i, -0.02 - 0.08 * (i % 2), 0.205), Vector3(0.08, 0.08, 0.02), Color("f4f0e4"))
+		"porter": # a flat cap with a pad to rest a crate on
+			k.box(Vector3(0, 0.0, 0.0), Vector3(0.32, 0.14, 0.36), Color("8a6a44"))
+			k.cyl(Vector3(0, 0.08, 0.01), 0.23, 0.07, Color("c23a2e"), 10, 0.2)
+			k.box(Vector3(0, -0.04, -0.21), Vector3(0.26, 0.035, 0.13), Color("6b5032"))
 		"cat":
 			k.box(Vector3(0, 0.01, 0), shell, Color("f08fb0"))
 			for s in [-1.0, 1.0]:
@@ -2010,6 +2036,24 @@ static func cargo(level: int, fill: float, bulky := [], odd := []) -> ArrayMesh:
 				for i in 3:
 					k.box(Vector3(-0.2 + i * 0.2, top + 0.14 + 0.07 * (i % 2), 1.015), Vector3(0.14, 0.07, 0.02), Color("ff8a2e"))
 				top += 0.45
+			"bowl": # a round one, on a ring of straw
+				k.cyl(Vector3(0, top + 0.04, 0.78), 0.26, 0.08, Color("c9a35a"), 12)
+				k.blob(Vector3(0, top + 0.3, 0.78), Vector3(0.33, 0.27, 0.3), Color("6cc3e6"), 12, 6)
+				k.cyl(Vector3(0, top + 0.54, 0.78), 0.2, 0.05, Color("e8f4f8"), 12)
+				k.box(Vector3(-0.08, top + 0.33, 1.07), Vector3(0.17, 0.09, 0.04), Color("ff8a2e"))
+				k.box(Vector3(0.05, top + 0.33, 1.07), Vector3(0.06, 0.14, 0.03), Color("ff8a2e"))
+				k.box(Vector3(0.14, top + 0.2, 1.03), Vector3(0.12, 0.07, 0.04), Color("ffb03a"))
+				top += 0.57
+			"vase": # blue on white, standing in straw
+				var white := Color("f4f6f8")
+				var blue := Color("2f5fb8")
+				k.cyl(Vector3(0, top + 0.05, 0.78), 0.3, 0.1, Color("c9a35a"), 12)
+				k.cyl(Vector3(0, top + 0.21, 0.78), 0.15, 0.22, white, 12, 0.27)
+				k.cyl(Vector3(0, top + 0.36, 0.78), 0.275, 0.08, blue, 12)
+				k.cyl(Vector3(0, top + 0.5, 0.78), 0.27, 0.2, white, 12, 0.12)
+				k.cyl(Vector3(0, top + 0.63, 0.78), 0.115, 0.06, blue, 12)
+				k.cyl(Vector3(0, top + 0.72, 0.78), 0.1, 0.12, white, 12, 0.17)
+				top += 0.78
 			"peach":
 				k.cyl(Vector3(0, top + 0.14, 0.78), 0.2, 0.28, Color("8a3f2a"), 8, 0.26)
 				_blossom(k, Vector3(0, top + 0.26, 0.78), 0.92)

@@ -36,7 +36,9 @@ func _draw() -> void:
 	var top := Planner.bar_height(self) + 3.0
 	if tall():
 		var w := size.x - 12
-		_bike_panel(Rect2(6, top, w, 162))
+		var fifth := 15.0 * (ceili(GS.BIKES[GS.bike].parts.size() / 2.0) - 2)
+		_bike_panel(Rect2(6, top, w, 162 + fifth))
+		top += fifth
 		var more := _taller()
 		_gear_panel(Rect2(6, top + 165, w, 20 + 4 * 36 + more))
 		_skills_panel(Rect2(6, top + 332 + more, w, minf(24 + GS.UPGRADES.size() * 26 + _longer(w), size.y - top - 335 - more)))
@@ -63,7 +65,9 @@ func _bike_panel(r: Rect2) -> void:
 	var b: Dictionary = GS.BIKES[GS.bike]
 	var up := tall()
 	text(r.position + Vector2(8, 3), b.name, GOLD)
-	if GS.owned.size() > 1:
+	if GS.trial != "":
+		text_right(Vector2(r.end.x - 8, r.position.y + 3), "test ride", LIME)
+	elif GS.owned.size() > 1:
 		text_right(Vector2(r.end.x - 8, r.position.y + 3), "one of %d" % GS.owned.size(), DIM)
 	var pic := Rect2(r.position + Vector2(4 if up else floorf((r.size.x - 125) * 0.5), 18 if up else 16), Vector2(150, 96) if up else Vector2(125, 80))
 	draw_texture_rect(_stage.get_texture(), pic, false)
@@ -85,7 +89,7 @@ func _bike_panel(r: Rect2) -> void:
 		_pips(Vector2(r.position.x + 8 + (i % 2) * (half + 8), y) if up else Vector2(r.position.x + 8, y), half if up else r.size.x - 16, p.name, GS.owned[GS.bike].lv[i], p.cost.size())
 		if not up or i % 2 == 1:
 			y += 15
-	if not up:
+	if not up and y + 16 < r.end.y:
 		text_mid(Vector2(r.get_center().x, y + 1), "Parts are fitted at a garage", DIM)
 
 func _pips(at: Vector2, wide: float, name: String, level: int, levels: int) -> void:

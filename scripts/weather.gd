@@ -17,13 +17,13 @@ const STEP := 5.0                  ## game minutes between table entries
 const FROM := 300.0
 const COUNT := 302                 ## up to six the next morning
 const WET_NIGHTS := 0.4            ## share of nights with rain or worse
-const FILL := 0.0125               ## how fast streets fill in the hardest rain, per minute
+const FILL := 0.0155               ## how fast streets fill in the hardest rain, per minute
 const DRAIN := 0.0035              ## how fast they empty once it eases
 const EASE := 12.0                 ## minutes one kind takes to turn into the next
 const BREW := 55.0                 ## minutes before rain in which the sky turns dark, more or less,
 const LIFT := 40.0                 ## and how long it takes to clear once the rain eases
 const DARK := {"drizzle": 0.45, "rain": 0.8, "thunder": 1.0, "storm": 1.0, "typhoon": 1.0}
-const DEPTH := 0.42                ## metres of water in the lowest spot when fully flooded
+const DEPTH := 0.62                ## metres of water in the lowest spot when fully flooded; shaders/flood.gdshader has it too
 
 var brew := BREW                   ## how long it takes to turn dark today,
 var tone := 0.5                    ## and to what: 0 deep blue, 0.5 slate, 1 a greenish grey
@@ -258,4 +258,4 @@ static func depth(low: float, water_now: float) -> float:
 
 ## Share of normal speed left in water this deep.
 static func wade(d: float) -> float:
-	return lerpf(1.0, 0.35, minf(1.0, d / DEPTH))
+	return lerpf(1.0, 0.25, minf(1.0, d / DEPTH))

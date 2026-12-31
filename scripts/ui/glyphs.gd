@@ -8,6 +8,7 @@ const PAL := {"K": "23262e", "W": "f6f3ea", "w": "c3cad4", "g": "8a8f9c", "R": "
 const ART := {
 	# the three bars by the speed, in one colour
 	"fuel_bar": ["KKKKK....", "K...K.K..", "K...K..K.", "KKKKK..KK", "KKKKKK..K", "KKKKK.K.K", "KKKKK.K.K", "KKKKK..K.", "KKKKKK..."],
+	"volt_bar": ["....KKK..", "...KKK...", "..KKK....", ".KKKKKK..", "...KKK...", "..KKK....", ".KKK.....", ".KK......", "K........"], # an electric one runs on this
 	"bike_bar": [".....KKK...", ".......K...", "KKKKK..KK..", ".KKKKKKKK..", "..KKKKKK.K.", ".KK.KKK.KK.", "K..K...K..K", "K..K...K..K", ".KK.....KK."],
 	"stamina_bar": [".........", ".KK...KK.", "KKKK.KKKK", "K.KKKKKKK", "K.KKKKKKK", ".KKKKKKK.", "..KKKKK..", "...KKK...", "....K...."],
 	# the buttons for thumbs
@@ -15,6 +16,8 @@ const ART := {
 	"camera": [".WW..WW....", "WggWWggW...", "WggWWggW...", ".WW..WW...W", "WWWWWWWW.WW", "WRWWWWWWWWW", "WWWWWWWWWWW", "WWWWWWWW.WW", "wwwwwwww..w"],
 	"map": ["WWW.....WWW", "WGGWWWRRRGW", "WGGwGWRWRGW", "WGYwGWRRRGW", "WGYwGWGRGGW", "WGGYYYYRGGW", "WGGwGGGwGGW", "WWWwGGGwWWW", "...WWWWW..."],
 	"bell": ["....Y....", "...YYY...", "..YYYYY..", "..YYYYY..", "..YYYYY..", "..YYYYY..", ".YYYYYYY.", "YYYYYYYYY", "....y...."],
+	"way": ["....W....", "...WWW...", "...WWW...", "..WWWWW..", "..WWWWW..", ".WWWWWWW.", ".WWW.WWW.", "WWW...WWW", "W.......W"],
+	"way_off": ["R...w....", "RR.www...", ".RRwww...", "..RRwww..", "..wRRww..", ".wwwRRww.", ".www.RRw.", "www...RRw", "w......RR"],
 	"bell_off": ["R...w....", "RR.www...", ".RRwwww..", "..RRwww..", "..wRRww..", "..wwRRw..", ".wwwwRRw.", "wwwwwwRRw", "....g..RR"],
 	"pause": [".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".www.www."],
 	# food and drink
@@ -94,6 +97,7 @@ const ART := {
 	"coin": ["..yyyyy..", ".yYYYYYy.", "yYYYYYYYy", "yYYyyyYYy", "yYYy.yYYy", "yYYyyyYYy", "yYYYYYYYy", ".yYYYYYy.", "..yyyyy.."],
 	"works": [".........", "OOWWOOWWO", "OWWOOWWOO", ".g.....g.", "OOWWOOWWO", "OWWOOWWOO", ".g.....g.", ".g.....g.", "ggg...ggg"], # roadworks
 	"sale": ["RRRRRRRRR", "RWWRRRWRR", "RWWRRWWRR", "RRRRWWRRR", "RRRWWRRRR", "RRWWRRRRR", "RRWRRRWWR", "RRRRRRWWR", "RRRRRRRRR"], # cheap today
+	"fragile": [".RRRRRRR.", ".RWWRWWR.", ".RWRRWWR.", ".RWWRWWR.", "..RWWWR..", "...RRR...", "....R....", "....R....", "..RRRRR.."],
 	"star": ["....Y....", "....Y....", "...YYY...", "YYYYYYYYY", ".YYYYYYY.", "..YYYYY..", "..YYYYY..", ".YY...YY.", ".Y.....Y."],
 	# weather, 13 wide
 	"sunny": ["......Y......", "..Y...Y...Y..", "...Y.....Y...", ".....YYY.....", "....YYYYY....", "...YYYYYYY...", "YY.YYYYYYY.YY", "...YYYYYYY...", "....YYYYY....", ".....YYY.....", "...Y.....Y...", "..Y...Y...Y..", "......Y......"],
@@ -121,6 +125,12 @@ const LARGE := {"wrench": 1, "patch": 1}   ## pixels these stick out on each sid
 static var _made := {}
 
 static func tex(id: String) -> ImageTexture:
+	if not _made.has(id) and Faces.is_face(id):
+		if _made.size() > 600: # nobody stays for ever
+			for k in _made.keys().filter(Faces.is_face):
+				_made.erase(k)
+				_shapes.erase(k)
+		_made[id] = ImageTexture.create_from_image(Faces.draw(id))
 	if not _made.has(id):
 		var rows: Array = ART[id]
 		var img := Image.create_empty(rows[0].length(), rows.size(), false, Image.FORMAT_RGBA8)
@@ -131,6 +141,10 @@ static func tex(id: String) -> ImageTexture:
 					img.set_pixel(x, y, Color(PAL[c]))
 		_made[id] = ImageTexture.create_from_image(img)
 	return _made[id]
+
+## Pixels it sticks out on each side of the 9 the others have.
+static func _past(id: String) -> int:
+	return 1 if Faces.is_face(id) and id.count("|") == 7 else LARGE.get(id, 0)
 
 static func trade(sign_text: String) -> String:
 	var t := sign_text.to_upper()
@@ -147,7 +161,7 @@ static func sky(kind: String, minute: float) -> String:
 ## The same with a thin outline and nothing behind it, to stand on its own over streets and maps.
 static func bare(ci: CanvasItem, id: String, p: Vector2, line := Color(0, 0, 0, 0.75)) -> void:
 	var t := tex(id)
-	p -= Vector2.ONE * float(LARGE.get(id, 0))
+	p -= Vector2.ONE * float(_past(id))
 	for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		ci.draw_texture_rect(shape(id), Rect2(p.floor() + d, t.get_size()), false, line)
 	ci.draw_texture_rect(t, Rect2(p.floor(), t.get_size()), false)
@@ -166,5 +180,5 @@ static func shape(id: String) -> ImageTexture:
 ## Draws one at a whole number of times its size.
 static func put(ci: CanvasItem, id: String, p: Vector2, times := 1) -> void:
 	var t := tex(id)
-	p -= Vector2.ONE * float(LARGE.get(id, 0) * times)
+	p -= Vector2.ONE * float(_past(id) * times)
 	ci.draw_texture_rect(t, Rect2(p.floor(), t.get_size() * times), false)

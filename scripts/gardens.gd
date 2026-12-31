@@ -490,9 +490,77 @@ static func chua(b: CityBuilder, half: Vector2, title: String) -> void:
 		var p := Vector2(lerpf(-half.x + 2.4, half.x - 2.4, (i + 0.5) / int(half.x / 2.6)), -half.y + 1.5)
 		_grown(b, "bamboo" if i % 2 else "longan", p, 0.7, 0.4)
 
-## Văn Miếu: five yards one behind the other, from the gate in the south to the sage's hall.
+## A wall that need not run square to the rest.
+static func _rampart(b: CityBuilder, a: Vector2, z: Vector2, tall := 2.4) -> void:
+	var m := (a + z) * 0.5
+	var along := (z - a).normalized()
+	var out := along.orthogonal()
+	b.landmark(m, tall * 0.5, Vector3(a.distance_to(z), tall, 0.45), out, Color("d9b968"))
+	b.landmark(m, tall + 0.08, Vector3(a.distance_to(z) + 0.3, 0.2, 0.85), out, ROOF)
+	b.solid.add(m, along, Vector2(a.distance_to(z) * 0.5, 0.25), tall)
+
+## The block Văn Miếu fills: its corners from the north-west round, seen from the middle of the temple.
+const BLOCK := [Vector2(-40.1, -47.9), Vector2(41.8, -40.1), Vector2(38.6, 40.7), Vector2(-38.6, 45.5)]
+
+## The gardens between the wall along the four streets and the temple itself.
+static func _precinct(b: CityBuilder) -> void:
+	var rng := b.rng
+	var lawn := Color("6f9a48")
+	var gravel := Color("b08468")
+	var x := -38.6
+	while x < 38.5: # the lawn, in strips, because the block is not square
+		var mid := x + 1.93
+		var top := lerpf(BLOCK[0].y, BLOCK[1].y, (mid - BLOCK[0].x) / (BLOCK[1].x - BLOCK[0].x))
+		var foot := lerpf(BLOCK[3].y, BLOCK[2].y, (mid - BLOCK[3].x) / (BLOCK[2].x - BLOCK[3].x))
+		b._flat(Vector2(mid, (top + foot) * 0.5), Vector2(1.93, (foot - top) * 0.5), 0.02, lawn)
+		x += 3.86
+	for i in 20:
+		var y := -40.0 + i * 4.1 + 2.05
+		var f := (y + 44.0) / 87.0
+		var w := lerpf(-40.1, -38.6, f)
+		var e := lerpf(41.8, 38.6, f)
+		b._flat(Vector2((w - 38.6) * 0.5, y), Vector2((-38.6 - w) * 0.5, 2.05), 0.02, lawn)
+		b._flat(Vector2((e + 38.6) * 0.5, y), Vector2((e - 38.6) * 0.5, 2.05), 0.02, lawn)
+	for i in 3:
+		_rampart(b, BLOCK[[3, 0, 1][i]], BLOCK[[0, 1, 2][i]])
+	# in front: four pillars, and the steles where riders had to dismount
+	var way := func(at: float) -> Vector2: return Vector2(at, lerpf(BLOCK[3].y, BLOCK[2].y, (at - BLOCK[3].x) / (BLOCK[2].x - BLOCK[3].x)))
+	_rampart(b, BLOCK[3], way.call(-8.6))
+	_rampart(b, way.call(8.6), BLOCK[2])
+	for s: float in [-1.0, 1.0]:
+		for q: Array in [[3.0, 7.4], [8.0, 5.8]]:
+			var p: Vector2 = way.call(q[0] * s)
+			_box(b, p, q[1] * 0.5, Vector3(1.1, q[1], 1.1), LIME)
+			_box(b, p, q[1] * 0.45, Vector3(0.7, q[1] * 0.6, 1.16), Color("c9ae72"))
+			_box(b, p, q[1] + 0.1, Vector3(1.5, 0.3, 1.5), Color("cdb27a"))
+			Landmarks._round(b, "cone", p, q[1] + 0.8, Vector3(1.1, 1.2, 1.1), Color("b9a06a"))
+			_wall(b, p, Vector2(0.6, 0.6), 4.0)
+		var stele := Vector2(13.0 * s, 39.6)
+		_box(b, stele, 0.25, Vector3(2.4, 0.5, 1.8), Color("a9a294"))
+		_box(b, stele, 1.4, Vector3(1.0, 1.9, 0.3), Color("8b887d"))
+		swept(b, stele, 2.6, Vector3(2.8, 0.8, 2.2))
+		_wall(b, stele, Vector2(1.2, 0.9), 2.4)
+		_bed(b, Vector2(20.0 * s, 38.4), Vector2(7.0, 1.6))
+		# a walk down either side and across the back, under old trees
+		b._flat(Vector2(33.6 * s, -1.0), Vector2(1.3, 38.6), 0.05, gravel)
+		b._flat(Vector2(21.0 * s, 37.0), Vector2(13.9, 0.8), 0.05, gravel)
+		for i in 9:
+			var z := -34.0 + i * 8.2
+			_grown(b, "sau" if i % 2 else "banyan", Vector2(36.6 * s, z), rng.randf_range(0.62, 0.8), 0.4)
+			if i < 8:
+				b.bench(Vector2(31.6 * s, z + 4.1), Vector2.RIGHT * s)
+				_hedge(b, Vector2(30.6 * s, z + 1.4), Vector2(30.6 * s, z + 2.6))
+		for i in 5:
+			b.plant(Vector2((5.0 + i * 6.4) * s, -37.6 + rng.randf_range(-0.6, 0.6)), rng.randf_range(0.8, 1.1))
+	b._flat(Vector2(0, -38.9), Vector2(34.9, 0.8), 0.05, gravel)
+	b._flat(Vector2(0, 39.0), Vector2(2.4, 4.4), 0.05, gravel)
+	for i in 6: # the corner that is deepest
+		_grown(b, "bamboo" if i % 2 else "longan", Vector2(-36.0 + i * 5.6, -42.4 + i * 0.35), 0.75, 0.4)
+
+## Văn Miếu: five yards one behind the other, from the gate in the south to the sage's hall, in its own gardens.
 static func literature(b: CityBuilder) -> void:
 	var rng := b.rng
+	_precinct(b)
 	b._flat(Vector2.ZERO, Vector2(29.5, 35.0), 0.02, Color("6f9a48"))
 	for s: float in [-1.0, 1.0]:
 		fence(b, Vector2(29.3 * s, -35), Vector2(29.3 * s, 35), 2.4)

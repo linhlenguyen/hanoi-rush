@@ -8,7 +8,7 @@ global uniform vec2 wind;       // direction times strength
 global uniform float rice_wave; // how far the waves have rolled, in radians: main.gd adds to it, faster in more wind
 global uniform vec3 rider;
 global uniform float wetness;
-uniform float strength = 0.14;   // how far a gust bends the tips, in metres
+uniform float strength = 0.22;   // how far a gust bends the tips of ripe rice, in metres; young rice is stiffer
 uniform float lean = 0.13;      // rows tip a little to either side, so that none is ever seen edge on
 uniform float push_radius = 1.7;
 uniform float push_strength = 0.6;
@@ -33,7 +33,7 @@ void vertex() {
 	gust = sin(along * 0.35 - rice_wave + 1.4 * sin(across * 0.09 + rice_wave * 0.2)) * 0.5 + 0.5;
 	float cross_wave = sin(across * 0.7 - rice_wave * 0.7) * 0.1;
 	float flutter = sin(TIME * 1.3 + seed + w.x * 2.0) * 0.04;
-	vec2 bend = (WAY * 0.7 * (1.0 - min(length(wind), 1.0)) + wind * 1.8) * (gust * gust + cross_wave + flutter) * strength;
+	vec2 bend = (WAY * 0.7 * (1.0 - min(length(wind), 1.0)) + wind * 1.8) * (gust * gust + cross_wave + flutter) * strength * min(length(MODEL_MATRIX[1].xyz) / 1.4, 1.1);
 	vec2 away = w.xz - rider.xz;
 	float far = length(away);
 	float push = (1.0 - smoothstep(0.2, push_radius, far)) * (1.0 - smoothstep(0.0, 1.5, abs(w.y - rider.y)));

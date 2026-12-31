@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d2l1mhv8ysf6t"
-path="res://.godot/imported/bike_dien.png-be8ba7cce6d99bed6607351c3c058425.ctex"
+uid="uid://c6i6ksj72rt5l"
+path="res://.godot/imported/ride_trau150.png-00f355408460410f81eb35b70ab77ffa.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/bike_dien.png"
-dest_files=["res://.godot/imported/bike_dien.png-be8ba7cce6d99bed6607351c3c058425.ctex"]
+source_file="res://assets/icons/ride_trau150.png"
+dest_files=["res://.godot/imported/ride_trau150.png-00f355408460410f81eb35b70ab77ffa.ctex"]
 
 [params]
 

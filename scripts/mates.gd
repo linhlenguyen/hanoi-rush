@@ -21,6 +21,9 @@ const GIVE_UP := 40.0              ## seconds they try to catch you
 const GIVING := {"fuel": ["Xăng đây, đổ thêm nhé!", "Còn dư ít xăng, cầm lấy!"], "bike": ["Xe kêu kìa, để tôi siết lại!", "Xong rồi đấy, đi tiếp đi!"], "food": ["Ăn gì chưa? Cầm lấy này!", "Mua thừa một suất, cho bạn này!"]}
 const TREATS := {"full": ["banh_mi", "alley_food"], "awake": ["tra_da", "cafe"]}   ## of GS.MENU, by what they do
 const RACE_FROM := 1380.0          ## 23:00
+const RACE_GAP := [35.0, 70.0]     ## seconds between one group and the next
+const MATCH_FROM := 1260.0         ## football nights: from 21:00 already,
+const MATCH_GAP := [12.0, 25.0]    ## and far more of them
 const PACK := [3, 8]               ## racers in a group: fewest and most
 const RACE_HIT := 1.15             ## how close one has to come to knock you off
 
@@ -325,13 +328,16 @@ func _leave() -> void:
 
 # ---------------------------------------------------------------- racers
 ## Every minute or so late at night a group of them tears past, lights or no lights. Keep out of their way.
+## On football nights they start earlier and come much more often.
 func _race_by(dt: float) -> void:
 	if racers.is_empty():
-		if GS.minute < RACE_FROM:
+		var match_night := "football" in GS.events
+		var gap: Array = MATCH_GAP if match_night else RACE_GAP
+		if GS.minute < (MATCH_FROM if match_night else RACE_FROM):
 			return
-		_race -= dt
+		_race = minf(_race, gap[1]) - dt
 		if _race <= 0.0:
-			_race = rng.randf_range(35.0, 70.0)
+			_race = rng.randf_range(gap[0], gap[1])
 			start_race()
 		return
 	for i in range(racers.size() - 1, -1, -1):

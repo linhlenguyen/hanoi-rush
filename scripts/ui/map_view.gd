@@ -226,7 +226,7 @@ func base(ui: PixelUI) -> void:
 func calls(ui: PixelUI, game: Node) -> void:
 	for w in game.fares.on_offer():
 		if shows(w.spot.stop):
-			_pin(ui, w.spot.stop, "face")
+			_pin(ui, w.spot.stop, w.face)
 			if w.trip != "":
 				Glyphs.put(ui, Fares.TRIPS[w.trip].icon, to_map(w.spot.stop).floor() + Vector2(3, -11))
 

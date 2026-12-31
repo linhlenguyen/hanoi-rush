@@ -80,12 +80,10 @@ func _counter(y: float) -> void:
 		text_mid(Vector2(size.x * 0.5, y), l, TEXT)
 		y += 15
 
-const SHELF := {"hat": "Hats", "clothes": "Clothes"}
+const SHELF := {"hat": "Hats", "clothes": "Clothes", "watch": "Watches", "phone": "Phones"}
 
-## A shop's things, a screenful at a time: [title, ids]. A long row of clothes takes two.
+## A shop's things, a screenful at a time: [title, ids]. A long row takes two.
 func shelves(high: float) -> Array:
-	if place.kind == "tech":
-		return [["", Gear.stock(place.data)]]
 	var out := []
 	for slot in place.data.sells:
 		var all := Gear.stock(place.data, slot)

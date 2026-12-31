@@ -34,6 +34,9 @@ static func estate(p: Vector2) -> String:
 	for e in CityData.ESTATES:
 		if p.distance_to(Vector2(e[2], e[3])) < p.distance_to(Vector2(best[1], best[2])):
 			best = [e[1], e[2], e[3]]
+	for e in CityData.NAM_DONG:
+		if p.distance_to(Vector2(e[1], e[2])) < p.distance_to(Vector2(best[1], best[2])):
+			best = ["NAM ĐỒNG", e[1], e[2]]
 	return best[0]
 
 static func raise(b: CityBuilder, it: Dictionary) -> void:

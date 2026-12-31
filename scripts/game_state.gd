@@ -1,7 +1,8 @@
 extends Node
 ## Autoload "GS": money, clock, parcels, route plan, upgrades and saving.
 
-signal walked_out(who: String, what: String, why: String) ## a passenger has left you
+signal walked_out(face: String, what: String, why: String) ## a passenger has left you
+signal broke(what: String, why: String) ## a fragile parcel did not survive a fall
 signal toast(text: String, color: Color)
 signal cargo_changed
 var alerts := true                 ## the phone tells you about jobs: rides close by and special parcels
@@ -30,15 +31,18 @@ const KINDS := {
 	"parcel":      {"slots": [1, 2], "kg": [1, 4], "fee": 15, "k": 2.6, "slack": [130, 260], "frag": 0.0, "lvl": 0, "tag": "PARCEL", "col": "c9a06b", "names": ["Shoebox", "Phone case", "Vitamins", "Board game", "Coffee beans", "Rice cooker"]},
 	"document":    {"slots": [1, 1], "kg": [0, 1], "fee": 22, "k": 1.5, "slack": [45, 80], "frag": 0.0, "lvl": 0, "tag": "EXPRESS", "col": "f2f0e6", "names": ["Contract", "Visa papers", "Land deed", "Exam scripts"]},
 	"food":        {"slots": [1, 2], "kg": [1, 3], "fee": 20, "k": 1.4, "slack": [38, 62], "frag": 0.3, "lvl": 0, "tag": "HOT", "col": "ff9152", "names": ["Phở bò x2", "Bún chả", "Bánh cuốn", "Xôi gà", "Chả cá"]},
+	"field":       {"slots": [1, 3], "kg": [3, 12], "fee": 48, "k": 2.4, "slack": [90, 160], "frag": 0.0, "lvl": 0, "tag": "FIELD", "col": "b9cf52", "names": ["Harvest lunch", "Rice seedlings", "Water pump", "Fertiliser", "Sickles and hats", "Duck feed"]},
 	"fabric":      {"slots": [2, 3], "kg": [2, 5], "fee": 24, "k": 2.4, "slack": [110, 210], "frag": 0.0, "lvl": 0, "tag": "PARCEL", "col": "d98ac0", "names": ["Áo dài silk", "Denim roll", "Curtains", "School uniforms"]},
 	"flower":      {"slots": [2, 2], "kg": [1, 2], "fee": 32, "k": 1.7, "slack": [55, 100], "frag": 0.6, "lvl": 1, "tag": "FRAGILE", "col": "ff8fb8", "names": ["Nhật Tân peach", "Lotus bunch", "Wedding roses"]},
 	"bulky":       {"slots": [4, 12], "kg": [12, 175], "fee": 48, "k": 2.6, "slack": [130, 240], "frag": 0.0, "lvl": 1, "tag": "HEAVY", "col": "9db4c0", "names": []},
-	"ceramic":     {"slots": [2, 3], "kg": [4, 9], "fee": 42, "k": 2.4, "slack": [100, 190], "frag": 1.0, "lvl": 1, "tag": "FRAGILE", "col": "7fb7e8", "names": ["Bát Tràng vase", "Tea set", "Altar bowls"]},
+	"ceramic":     {"slots": [2, 3], "kg": [4, 9], "fee": 42, "k": 2.4, "slack": [100, 190], "frag": 1.0, "lvl": 1, "tag": "FRAGILE", "col": "7fb7e8", "names": ["Bát Tràng plates", "Tea set", "Altar bowls"]},
 	"electronics": {"slots": [2, 4], "kg": [2, 8], "fee": 62, "k": 2.0, "slack": [80, 150], "frag": 0.8, "lvl": 2, "tag": "FRAGILE", "col": "8f8cf0", "names": ["Laptop", "Game console", "Camera kit", "Monitor"]},
 	"gift":        {"slots": [1, 2], "kg": [1, 2], "fee": 85, "k": 1.45, "slack": [42, 75], "frag": 0.5, "lvl": 3, "tag": "VIP", "col": "ffd24a", "names": ["Gold ring", "Aged whisky", "Jade pendant"]},
-	# the odd ones: special jobs, a festival order, and a passenger. rule: what they cannot stand
+	# the odd ones: special jobs, a festival order, and a passenger. rule: what they cannot stand,
+	# breaks: one fall and the delivery has failed
 	"cake":        {"slots": [4, 4], "kg": [5, 8], "fee": 105, "k": 2.4, "slack": [170, 260], "frag": 1.2, "lvl": 0, "tag": "SPECIAL", "col": "ffc4dc", "names": ["Wedding cake"], "special": true, "rule": "gentle bends"},
-	"fish":        {"slots": [3, 3], "kg": [9, 14], "fee": 85, "k": 2.2, "slack": [150, 230], "frag": 0.7, "lvl": 0, "tag": "SPECIAL", "col": "6fd0e8", "names": ["Live carp", "Goldfish tank"], "special": true, "rule": "brake softly"},
+	"fish":        {"slots": [3, 3], "kg": [9, 14], "fee": 85, "k": 2.2, "slack": [150, 230], "frag": 0.7, "lvl": 0, "tag": "FRAGILE", "col": "6fd0e8", "names": ["Live carp", "Fish bowl"], "special": true, "rule": "brake softly", "breaks": true},
+	"vase":        {"slots": [3, 3], "kg": [7, 11], "fee": 95, "k": 2.4, "slack": [160, 240], "frag": 1.0, "lvl": 0, "tag": "FRAGILE", "col": "9fc4f2", "names": ["Ceramic vase"], "special": true, "rule": "don't fall", "breaks": true},
 	"peach":       {"slots": [5, 5], "kg": [10, 15], "fee": 100, "k": 2.6, "slack": [170, 260], "frag": 0.6, "lvl": 0, "tag": "SPECIAL", "col": "ff8fb8", "names": ["Peach tree"], "special": true, "rule": "under 36 km/h", "wide": 0.72},
 	"fridge":      {"slots": [10, 10], "kg": [48, 60], "fee": 170, "k": 2.8, "slack": [180, 280], "frag": 0.3, "lvl": 1, "tag": "SPECIAL", "col": "e4ebee", "names": ["Family fridge"], "special": true, "rule": "slow in bends", "wide": 0.86},
 	"mooncake":    {"slots": [1, 2], "kg": [1, 3], "fee": 44, "k": 1.9, "slack": [80, 150], "frag": 0.4, "lvl": 0, "tag": "MOONCAKE", "col": "e8b04a", "names": ["Mooncake box", "Mooncake gift set"], "special": true},
@@ -70,13 +74,15 @@ const HEAVY := {
 	"Truck engine":    {"slots": 10, "kg": [152, 170], "half": 0.6, "extra": 190, "frag": 0.0},
 }
 const HAULAGE := 0.16              ## how often any depot gets one of these in place of its usual goods
-const JOBS := ["cake", "fish", "peach", "fridge"]   ## turn up at a depot now and then, one at a time
+const FIELD_TRIPS := 0.35          ## how often the depot nearest the rice fields sends something out to them by day,
+const HARVEST := 1050.0            ## which ends at 17:30
+const JOBS := ["cake", "fish", "vase", "peach", "fridge"]   ## turn up at a depot now and then, one at a time
 
 const LEVELS := [[0, "Rookie"], [15, "Regular"], [45, "Pro"], [90, "Street Ace"], [160, "Hanoi Legend"]]
 
 ## What you can train, at a gym or a sports club (Gear.GYMS), whatever you ride. Costs in thousand dong, one per level.
 const UPGRADES := {
-	"stamina":  {"name": "Stamina", "desc": "Ride 20% further a day", "cost": [200, 500, 1000]},
+	"stamina":  {"name": "Stamina", "desc": "More stamina: +8%, +10%, +12%", "cost": [250, 500, 800]},
 	"strength": {"name": "Strength", "desc": "Heavy loads slow you less", "cost": [110, 280, 600]},
 	"reflex":   {"name": "Street reflexes", "desc": "Harder to fall, get up quicker", "cost": [120, 300, 650]},
 	"hands":    {"name": "Quick hands", "desc": "Faster parcel handover", "cost": [90, 220, 480]},
@@ -85,6 +91,8 @@ const UPGRADES := {
 	"control":  {"name": "Bike control", "desc": "Easier to turn with a heavy load", "cost": [100, 260, 560]},
 	"rest":     {"name": "Yoga", "desc": "Steadier when tired and riding a damaged bike", "cost": [90, 230, 500]},
 }
+
+const FITTER := [0.0, 0.08, 0.18, 0.3]   ## how much further you ride on each level of stamina
 
 ## The bikes. speed: m/s, pull: acceleration, grip: tyres and brakes, slots: cargo,
 ## carry: kg that would weigh it right down, range: metres on a tank, fill: price of one,
@@ -97,14 +105,16 @@ const BIKES := {
 			{"name": "Rebuilt engine", "icon": "engine", "desc": "Faster, better acceleration", "cost": [120, 300], "gives": {"speed": 1.2, "pull": 0.8}},
 			{"name": "Bigger rack", "icon": "box", "desc": "+3 cargo slots", "cost": [120, 280], "gives": {"slots": 3}},
 			{"name": "New tyres", "icon": "tires", "desc": "Grip and brakes, less slippery when wet", "cost": [100], "gives": {"grip": 1.0}},
-			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [90, 220], "gives": {"nimble": 0.1}}]},
+			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [90, 220], "gives": {"nimble": 0.1}},
+			{"name": "Clean carburettor", "icon": "tank", "desc": "10% less fuel", "cost": [90], "gives": {"range": 467.0}}]},
 	"song110": {"name": "Sóng 110", "desc": "Does a bit of everything", "price": 900,
 		"speed": 17.0, "pull": 6.4, "grip": 1.0, "slots": 9, "carry": 145.0, "range": 6500.0, "fill": 50.0, "soft": 0.9, "tough": 0.85, "nimble": 1.02,
 		"parts": [
 			{"name": "Bigger cylinder", "icon": "engine", "desc": "Faster, better acceleration", "cost": [350, 700], "gives": {"speed": 1.3, "pull": 0.8}},
 			{"name": "Delivery box", "icon": "box", "desc": "+4 cargo slots", "cost": [350, 750], "gives": {"slots": 4}},
 			{"name": "Grippy tyres", "icon": "tires", "desc": "Grip and brakes, less slippery when wet", "cost": [300], "gives": {"grip": 1.0}},
-			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [250, 500], "gives": {"nimble": 0.1}}]},
+			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [250, 500], "gives": {"nimble": 0.1}},
+			{"name": "Clean carburettor", "icon": "tank", "desc": "10% less fuel", "cost": [240], "gives": {"range": 722.0}}]},
 	"lua125": {"name": "Lụa 125", "desc": "Smooth scooter, kind to vases", "price": 1500,
 		"speed": 17.5, "pull": 6.8, "grip": 2.0, "slots": 8, "carry": 140.0, "range": 5600.0, "fill": 55.0, "soft": 0.5, "tough": 1.0, "nimble": 1.18,
 		"parts": [
@@ -177,6 +187,8 @@ var rating := 4.5
 var delivered_total := 0
 var up := {}
 var bike := FIRST_BIKE             ## the one being ridden
+var trial := ""                    ## the same when it is only a test ride, see test_ride
+var _left := ""                    ## and the bike of your own you got off for it
 var owned := {}                    ## bike -> {lv: level of each part, fuel, condition}; the last two only while parked
 var refund := 0                    ## paid back for upgrades that no longer exist
 var fuel := 1.0
@@ -238,6 +250,7 @@ func reset() -> void:
 	condition = 1.0
 	refund = 0
 	bike = FIRST_BIKE
+	trial = ""
 	owned = {FIRST_BIKE: _new_bike(FIRST_BIKE)}
 	up.clear()
 	for k in UPGRADES:
@@ -250,6 +263,7 @@ var _depot_times := {}             ## depot -> travel times on an average day
 
 func attach(g: RoadGraph, c: CityBuilder) -> void:
 	_reach_cache.clear()
+	_by_district.clear()
 	_depot_times.clear()
 	graph = g
 	graph.weather = weather
@@ -283,7 +297,7 @@ func handling(id := bike) -> float:
 
 ## How much of a load's weight you feel in a bend: nearly all of it on a clumsy bike, less than half on a nimble one.
 func unwieldy(id := bike) -> float:
-	return lerpf(1.2, 0.45, clampf((handling(id) - 0.8) / 0.75, 0.0, 1.0))
+	return lerpf(1.2, 0.45, clampf((handling(id) - 0.8) / 0.75, 0.0, 1.0)) * (1.0 - boon("carry"))
 
 ## How lazily a bike answers the bars: 0 on one that handles really well, 1 on the clumsiest.
 func stiff(id := bike) -> float:
@@ -368,11 +382,11 @@ func girth() -> float:
 	return w
 
 func top_speed() -> float:
-	return stat("speed") * (1.0 - 0.45 * load_drag()) * lerpf(0.55, 1.0, condition) * (1.0 + 0.1 * taste("awake") if has_perk("awake") else 1.0) * (0.7 if energy <= 0.0 else 1.0)
+	return stat("speed") * (1.0 + boon("swift")) * (1.0 - 0.45 * load_drag()) * lerpf(0.55, 1.0, condition) * (1.0 + 0.1 * taste("awake") if has_perk("awake") else 1.0) * (0.7 if energy <= 0.0 else 1.0)
 
 ## How the planner scales road speeds for this bike.
 func pace(at := minute) -> float:
-	return clampf(0.86 + (0.06 * taste("awake") if at < perks.awake else 0.0) + (stat("speed") - 14.0) * 0.041 - 0.3 * load_drag() - 0.06 * burden(), 0.6, 1.3)
+	return clampf(0.86 + (0.06 * taste("awake") if at < perks.awake else 0.0) + (stat("speed") - 14.0) * 0.041 + 0.6 * boon("swift") - 0.3 * load_drag() - 0.06 * burden(), 0.6, 1.3)
 
 ## How well what you had works, "full" or "awake", with what you wear.
 func taste(perk: String) -> float:
@@ -408,7 +422,13 @@ const BOTTLE_DEAR := 1.7           ## and how much more it costs than at the pum
 
 ## `at`: where the stall stands, for the one with an offer in the paper.
 func price_of(kind: String, at := Vector2.INF) -> int:
-	return ceili(stat("fill") * BOTTLE * BOTTLE_DEAR) if MENU[kind].gives == "gas" else news.meal(int(MENU[kind].price), at)
+	if MENU[kind].gives == "gas":
+		return ceili(stat("fill") * BOTTLE * BOTTLE_DEAR)
+	return _less(news.meal(int(MENU[kind].price), at), "repair" if MENU[kind].gives == "fix" else "meals")
+
+## A bill with what your gear takes off it.
+func _less(price: int, what: String) -> int:
+	return ceili(price * (1.0 - boon(what)) - 0.001)
 
 func no_sale(kind: String, at := Vector2.INF) -> String:
 	var m: Dictionary = MENU[kind]
@@ -455,7 +475,7 @@ func finish_meal(kind: String) -> void:
 
 ## Share of a day's stamina it takes to ride this far with what is on the bike. Coffee and tea make it less.
 func effort(metres: float, awake := has_perk("awake")) -> float:
-	return metres / (STAMINA_RANGE * CityData.home(bed).rest * (1.0 + 0.2 * up.stamina + boon("stamina"))) * (1.0 + 0.5 * load_drag()) * (1.0 - AWAKE_SAVES * taste("awake") if awake else 1.0)
+	return metres / (STAMINA_RANGE * CityData.home(bed).rest * (1.0 + FITTER[up.stamina] + boon("stamina"))) * (1.0 + 0.5 * load_drag()) * (1.0 - AWAKE_SAVES * taste("awake") if awake else 1.0)
 
 const LAST_BAR := 0.1               ## the last tenth of fuel and stamina
 const LAST_BAR_USE := 0.6         ## goes this much slower than the rest
@@ -577,16 +597,16 @@ func handover_time(p := {}) -> float:
 	var lift := 0.0
 	if p.get("kind", "fare") != "fare":
 		lift = 0.07 * maxf(0.0, p.kg - 10.0) + 0.35 * maxf(0.0, p.slots - 3.0)
-	return (2.0 + lift) * (1.0 - 0.25 * up.hands)
+	return (2.0 + lift) * (1.0 - 0.25 * up.hands) * (1.0 - boon("quick"))
 
 func fuel_price() -> int:
 	return news.price(int(ceil((1.0 - fuel) * stat("fill"))), "fuel", here)
 
 func repair_price() -> int:
-	return news.price(int(ceil((1.0 - condition) * 110.0)), "repair", here)
+	return _less(news.price(int(ceil((1.0 - condition) * 110.0)), "repair", here), "repair")
 
 func burn(metres: float) -> void:
-	fuel = drain(fuel, metres / stat("range"))
+	fuel = drain(fuel, metres / stat("range") * (1.0 - boon("thrift")))
 
 static func clock_text(m: float) -> String:
 	return "%02d:%02d" % [int(m / 60.0) % 24, int(m) % 60]
@@ -635,6 +655,8 @@ func start_day(late := false) -> void:
 	_restock_at = minute + 8.0
 	_job_at = minute + 25.0
 	running = true
+	company.open_day()
+	company.clock_in()
 	cargo_changed.emit()
 	route_changed.emit()
 	if refund > 0:
@@ -655,7 +677,7 @@ func advance(minutes: float) -> void:
 		_restock_at = minute + 8.0
 		_restock()
 	if minute >= _job_at:
-		_job_at = minute + 190.0
+		_job_at = minute + 190.0 * (1.0 - boon("jobs"))
 		special_job()
 	company.work(minute)
 	while minute >= DAWN:
@@ -679,7 +701,7 @@ func end_day() -> void:
 
 ## Still out at 06:00: the calendar turns, and you are as tired as before.
 func _new_date() -> void:
-	day_log.company += company.settle(day + 1)
+	day_log.company += company.settle(day + 1, true)
 	day += 1
 	dawns += 1
 	minute -= DAY
@@ -701,6 +723,7 @@ func _new_date() -> void:
 	graph.roll_day(rng)
 	news.roll(day, events)
 	graph.set_events(events, news.gather)
+	company.open_day()
 	_dig(rider)
 	dawn.emit()
 
@@ -744,7 +767,22 @@ func _restock_one(w: Dictionary) -> void:
 		pool = ["mooncake"]
 	elif night and rng.randf() < 0.45 or minute > Calendar.KICK_OFF and "football" in events and rng.randf() < 0.4: # hungry people
 		pool = ["food"]
+	if w.id == field_depot() and minute < HARVEST and rng.randf() < FIELD_TRIPS and offers[w.id].filter(func(p): return p.kind == "field").size() < 2 and _plots(w.id).size():
+		pool = ["field"]
 	offers[w.id].append(make_parcel(pool[rng.randi() % pool.size()], w))
+
+## The warehouse furthest east, which works for the farmers.
+func field_depot() -> String:
+	var best: Dictionary = CityData.WAREHOUSES[0]
+	for w in CityData.WAREHOUSES:
+		if w.at[0] > best.at[0]:
+			best = w
+	return best.id
+
+## Where they wait: on the banks between the rice, not too far from there.
+func _plots(wid: String) -> Array:
+	var from: Vector2 = poi(wid).stop
+	return city.field_spots().filter(func(a): return a.stop.distance_to(from) < 420.0 and not graph.edges[a.edge].barred())
 
 ## An odd, well-paid thing to move turns up at one of the depots.
 func special_job(kind := "") -> Dictionary:
@@ -778,7 +816,7 @@ func depot_open(wid: String, at := minute) -> bool:
 	return late.any(func(w): return w.id == wid)
 
 func has_job(wid: String) -> bool:
-	return depot_open(wid) and offers.get(wid, []).any(func(p): return p.kind in JOBS)
+	return depot_open(wid) and offers.get(wid, []).any(func(p): return p.kind in JOBS or p.kind == "field")
 
 ## Whoever is on the back seat, or {}.
 func passenger() -> Dictionary:
@@ -787,12 +825,12 @@ func passenger() -> Dictionary:
 			return p
 	return {}
 
-func take_passenger(who: String, temper: String, look: int, to: Dictionary, fee: int, direct: float, rush: float, trip := "", legs := []) -> void:
+func take_passenger(who: String, temper: String, look: int, to: Dictionary, fee: int, direct: float, rush: float, trip := "", legs := [], face := "face") -> void:
 	_next_id += 1
 	var spare := direct * (rush - 1.0) + 9.0
 	var p := {"id": _next_id, "kind": "fare", "name": who, "slots": 0, "kg": rng.randf_range(KINDS.fare.kg[0], KINDS.fare.kg[1]), # they lean with you, so they count for less than they weigh
 		"fee": fee, "due": minute + direct + spare, "spare": spare, "direct": direct, "frag": KINDS.fare.frag, "cond": 1.0, "from": "", "edge": to.edge, "s": to.s, "stop": to.stop,
-		"door": to.door, "out": to.out, "label": to.label, "district": to.district, "temper": temper, "look": look, "fun": 0.0, "trip": trip, "legs": legs.duplicate(), "twist": ""}
+		"door": to.door, "out": to.out, "label": to.label, "district": to.district, "temper": temper, "look": look, "face": face, "fun": 0.0, "trip": trip, "legs": legs.duplicate(), "twist": ""}
 	cargo.append(p)
 	route.push_front({"pkg": p.id}) # nobody likes a detour, but you may still move them down
 	cargo_changed.emit()
@@ -821,7 +859,7 @@ func lose_passenger(p: Dictionary) -> void:
 	day_log.failed += 1
 	rating = lerpf(rating, 1.0, 0.06)
 	cargo_changed.emit()
-	walked_out.emit(p.name, "%s got off" % p.name, "Rough ride: no pay")
+	walked_out.emit(p.get("face", "face"), "%s got off" % p.name, "Rough ride: no pay")
 
 var pickups := {}                  ## stops at people you have agreed to fetch, see Fares.accept
 
@@ -836,6 +874,12 @@ func poi(id: String) -> Dictionary:
 ## How far from a depot customers live, in metres. New couriers get short trips.
 func reach() -> float:
 	return 430.0 + 150.0 * level()
+
+var _by_district := {}
+func in_district(which: int) -> Array:
+	if not _by_district.has(which):
+		_by_district[which] = city.addresses.filter(func(a): return a.district == which)
+	return _by_district[which] if _by_district[which].size() else city.addresses
 
 func _in_reach(id: String, from: Vector2) -> Array:
 	var key := [id, level()]
@@ -874,6 +918,8 @@ func can_haul(big: Dictionary) -> bool:
 func _asked(big: Dictionary) -> float:
 	return 0.2 + big.kg[1] / (strength() * HAULS)
 
+const OFF_PACE := 4.5              ## m/s along the banks between the fields
+
 func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 	var k: Dictionary = KINDS[kind]
 	var from := poi(w.id)
@@ -888,6 +934,9 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 		if addr.district == fav or rng.randf() < 0.35:
 			break
 	addr = _special(from.stop, addr)
+	if kind == "field":
+		var out := _plots(w.id)
+		addr = out[rng.randi() % out.size()]
 	while graph.edges[addr.edge].barred(): # nobody can be reached on a walking street or behind roadworks
 		addr = pool[rng.randi() % pool.size()]
 	if not _depot_times.has(w.id): # an average day without hotspots, so it never changes
@@ -897,6 +946,7 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 		graph.weather = weather
 		graph.ordinary = false
 	var secs := graph.time_to(_depot_times[w.id], addr)
+	secs += addr.get("off", 0.0) / OFF_PACE
 	var direct := secs * MIN_PER_SEC
 	var metres := secs * 7.5
 	var slots := rng.randi_range(k.slots[0], k.slots[1])
@@ -917,14 +967,17 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 		slots = big.slots
 		kg = big.kg
 	var fee: float = k.fee + metres * 0.036 * (1.0 + k.fee / 60.0) + (slots - k.slots[0]) * 6
-	fee = (fee + big.get("extra", 0)) * rng.randf_range(0.9, 1.15) * fee_factor() * (Company.OWN_BONUS if company.depots.has(w.id) else 1.0)
+	fee = (fee + big.get("extra", 0)) * rng.randf_range(0.9, 1.15) * fee_factor()
 	var due: float = minute + direct * k.k + rng.randf_range(k.slack[0], k.slack[1])
 	due += 20.0 * weather.water(minute + 30.0) # customers know the streets are under water
 	_next_id += 1
-	return {"id": _next_id, "kind": kind, "name": name if name != "" else k.names[rng.randi() % k.names.size()], "slots": slots,
+	var p := {"id": _next_id, "kind": kind, "name": name if name != "" else k.names[rng.randi() % k.names.size()], "slots": slots,
 		"kg": rng.randf_range(kg[0], kg[1]), "fee": int(round(fee)), "due": due, "direct": direct,
 		"frag": big.get("frag", k.frag), "cond": 1.0, "from": w.id, "edge": addr.edge, "s": addr.s, "stop": addr.stop,
 		"door": addr.door, "out": addr.out, "label": addr.label, "district": addr.district}
+	if addr.has("off"):
+		p.off = addr.off
+	return p
 
 # ------------------------------------------------------------- cargo + route
 ## One kind of work at a time: no parcels with a passenger, or with one waiting for you.
@@ -1020,9 +1073,10 @@ func simulate(from: Dictionary, stops: Array) -> Array:
 		var to := stop_loc(s)
 		var x := graph.explore(at, m, pace(m), live_traffic())
 		var path := graph.path_to(x, to)
-		m += (path.time + 1.5) * MIN_PER_SEC
+		m += (path.time + 1.5 + to.get("off", 0.0) / OFF_PACE) * MIN_PER_SEC
 		out.append({"path": path, "eta": m, "dist": path.dist})
 		m += (handover_time(to) if s.has("pkg") else 1.0) * MIN_PER_SEC
+		m += to.get("off", 0.0) / OFF_PACE * MIN_PER_SEC # and back to the road
 		at = {"edge": to.edge, "s": to.s}
 	return out
 
@@ -1132,6 +1186,7 @@ func deliver(p: Dictionary) -> Dictionary:
 	day_log.best_streak = maxi(day_log.best_streak, streak)
 	cargo.erase(p)
 	_drop_stop({"pkg": p.id})
+	company.did(Company.sort_of(p), 1)
 	cargo_changed.emit()
 	var gain := int(round(fee)) + int(round(tip))
 	if p.kind == "fare":
@@ -1160,12 +1215,12 @@ func scorch() -> void:
 	toast.emit("Struck by lightning!", BAD)
 
 func hurt(force: float) -> void:
-	condition = maxf(0.0, condition - force * KNOCK_BIKE * stat("tough"))
+	condition = maxf(0.0, condition - force * KNOCK_BIKE * stat("tough") * (1.0 - boon("tough")))
 	for p in cargo:
 		if p.frag > 0.0:
 			p.cond = maxf(0.0, p.cond - force * 0.028 * p.frag * stat("soft"))
 
-const DROWN := 0.026               ## share of the bike a second in the deepest water costs once the engine is full of it
+const DROWN := 0.045               ## share of the bike a second in the deepest water costs once the engine is full of it
 
 ## Riding on with water in the engine. `deep` is 0 where it hardly reaches it, 1 in the deepest flood.
 func drown(deep: float, dt: float) -> void:
@@ -1189,6 +1244,24 @@ func fall(force: float) -> void:
 	condition = maxf(0.0, condition - (FALL_BIKE[0] + force * FALL_BIKE[1]) * stat("tough") * eased)
 	for p in cargo:
 		p.cond = maxf(0.0, p.cond - force * FALL_CARGO * maxf(p.frag, FALL_STURDY) * stat("soft") * eased)
+	_smash(cargo.filter(breaks))
+
+## Whether one fall is the end of it, whatever you wear and ride.
+static func breaks(p: Dictionary) -> bool:
+	return KINDS.get(p.get("kind", ""), {}).get("breaks", false)
+
+## These deliveries have failed: off the bike and off the route, without pay.
+func _smash(lost: Array) -> void:
+	if lost.is_empty():
+		return
+	for p in lost:
+		cargo.erase(p)
+		_drop_stop({"pkg": p.id})
+		day_log.failed += 1
+		rating = lerpf(rating, 1.0, 0.06)
+	streak = 0
+	cargo_changed.emit()
+	broke.emit("%d fragile parcels lost" % lost.size() if lost.size() > 1 else "%s %s" % [lost[0].name, "lost" if lost[0].name == "Live carp" else "smashed"], "Delivery failed: no pay")
 
 ## Takes as much of an amount as you have, first in your pocket and then in the bank, never more:
 ## money does not go below zero. Returns what was paid.
@@ -1251,7 +1324,7 @@ func part_cost(id: String, i: int) -> int:
 
 func buy_part(id: String, i: int) -> bool:
 	var c := part_cost(id, i)
-	if not owned.has(id) or c < 0 or money < c:
+	if not has_bike(id) or c < 0 or money < c:
 		return false
 	money -= c
 	owned[id].lv[i] += 1
@@ -1259,18 +1332,59 @@ func buy_part(id: String, i: int) -> bool:
 	return true
 
 func buy_bike(id: String) -> bool:
-	if owned.has(id) or money < BIKES[id].price:
+	if has_bike(id) or money < BIKES[id].price:
 		return false
 	money -= BIKES[id].price
-	owned[id] = _new_bike(id)
+	if id == trial: # you keep the one you are on
+		trial = ""
+	else:
+		owned[id] = _new_bike(id)
 	return true
+
+## Whether a bike is yours, not just lent to you.
+func has_bike(id: String) -> bool:
+	return owned.has(id) and id != trial
+
+## The barn in the village: gets you on any bike, without owning it, until you change in a garage or the day is over.
+func test_ride(id: String) -> bool:
+	if has_bike(id):
+		return ride_bike(id)
+	if id == bike or used() > int(BIKES[id].slots):
+		return false
+	if trial == "":
+		_left = bike
+		owned[bike].fuel = fuel
+		owned[bike].condition = condition
+	else:
+		owned.erase(trial)
+	owned[id] = _new_bike(id)
+	trial = id
+	bike = id
+	fuel = 1.0
+	condition = 1.0
+	cargo_changed.emit()
+	return true
+
+## Back on your own, as you left it.
+func end_trial() -> void:
+	if trial == "":
+		return
+	owned.erase(trial)
+	trial = ""
+	bike = _left
+	fuel = owned[bike].fuel
+	condition = owned[bike].condition
+	cargo_changed.emit()
 
 ## Gets on another of your bikes. The one you leave keeps its fuel and its dents.
 func ride_bike(id: String) -> bool:
-	if id == bike or not owned.has(id) or used() > int(stat("slots", id)):
+	if id == bike or not has_bike(id) or used() > int(stat("slots", id)):
 		return false
 	owned[bike].fuel = fuel
 	owned[bike].condition = condition
+	if trial != "":
+		owned.erase(trial)
+		trial = ""
 	bike = id
 	fuel = owned[id].fuel
 	condition = owned[id].condition
@@ -1288,7 +1402,9 @@ func close_day() -> Dictionary:
 		rating = lerpf(rating, 1.0, 0.09)
 	cargo.clear()
 	route.clear()
+	end_trial()
 	day_log.day = day
+	company.clock_out()
 	if dawns > 0 and minute < 720.0: # in bed by noon after a night out: up again the same day, which is paid for
 		wake = snappedf(minute + SLEEP, 5.0)
 	else:
@@ -1308,8 +1424,11 @@ func save_game() -> void:
 		return
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
+		var lent := trial != "" # a career that is read again starts on your own bike
+		var mine := owned.duplicate()
+		mine.erase(trial)
 		f.store_string(JSON.stringify({"v": 2, "played": Time.get_unix_time_from_system(), "money": money, "day": day, "rating": rating, "total": delivered_total,
-			"up": up, "gear": gear.keys(), "worn": worn, "bike": bike, "owned": owned, "fuel": fuel, "condition": condition, "won": won,
+			"up": up, "gear": gear.keys(), "worn": worn, "bike": _left if lent else bike, "owned": mine, "fuel": owned[_left].fuel if lent else fuel, "condition": owned[_left].condition if lent else condition, "won": won,
 			"wake": wake, "bed": bed, "homes": homes.keys(), "groggy": groggy, "company": company.pack(), "bank": bank.pack()}))
 
 func use_slot(i: int) -> void:

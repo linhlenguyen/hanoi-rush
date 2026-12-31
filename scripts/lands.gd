@@ -137,7 +137,7 @@ static func lay(b: CityBuilder, city: CityBuilder, at: int) -> void:
 		if land[0] in CROPS:
 			_cover(k, p, Color("7f9f4c"), 0.02)
 			if level(p) and FarBank.area(p) > 60.0:
-				for r in Geometry2D.offset_polygon(p, -0.42): # a bund all round
+				for r in Geometry2D.offset_polygon(p, -FarBank.BUND): # a bank all round
 					FarBank._paddy(b, k, wet, r, land[0])
 			else:
 				FarBank._grass(b, p)
@@ -148,7 +148,7 @@ static func lay(b: CityBuilder, city: CityBuilder, at: int) -> void:
 			FarBank._simplify(b, p, fields) # large plain fields only; the rest is grass and trees
 			for f in fields:
 				for part in FarBank._cut(b.rng, f):
-					for r in Geometry2D.offset_polygon(part, -0.42):
+					for r in Geometry2D.offset_polygon(part, -FarBank.BUND):
 						var plain := FarBank._plain(r)
 						if FarBank._is_field(plain) and level(plain):
 							b.fields.append(plain)

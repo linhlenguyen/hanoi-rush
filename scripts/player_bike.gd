@@ -10,6 +10,7 @@ const RADIUS := 0.5
 const NEAR_ROAD := 34.0           ## metres from a street that can always be ridden, see also CityData.open_land
 const WALK_SPEED := 3.2            ## m/s pushing the bike with an empty tank
 var solid: CollisionGrid
+var city: CityBuilder
 var traffic: Traffic
 var graph: RoadGraph
 var train: Train
@@ -148,7 +149,7 @@ func refresh_look() -> void:
 	var guest := GS.passenger()
 	_pillion.mesh = null if guest.is_empty() else Models.get_mesh("pillion_%d" % guest.look)
 	_cargo.position.z = 0.0 if guest.is_empty() else 0.24 # shoved back to make room
-	_cargo.mesh = Models.cargo(Models.rack_size(GS.capacity()), float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return [p.get("name", ""), GS.HEAVY[p.name].half if GS.HEAVY.has(p.get("name", "")) else 0.32 + 0.1 * p.slots]), GS.cargo.map(func(p): return p.kind).filter(func(k): return k in GS.JOBS))
+	_cargo.mesh = Models.cargo(Models.rack_size(GS.capacity()), float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return [p.get("name", ""), GS.HEAVY[p.name].half if GS.HEAVY.has(p.get("name", "")) else 0.32 + 0.1 * p.slots]), GS.cargo.filter(func(p): return p.kind in GS.JOBS).map(func(p): return "bowl" if p.name == "Fish bowl" else p.kind))
 	wide = GS.girth() if GS.girth() > RADIUS else 0.0
 
 func forward() -> Vector2:
@@ -203,6 +204,10 @@ func honk() -> void:
 static func slick(wet: float, tires: float) -> float:
 	return wet * clampf(1.0 - 0.24 * tires, 0.1, 1.0)
 
+## The share of its top speed a bike keeps among rice so tall.
+static func thick(crop: float) -> float:
+	return clampf(remap(crop, 0.45, 1.55, 0.68, 0.48), 0.48, 0.68)
+
 func step(dt: float) -> void:
 	grace = maxf(0.0, grace - dt)
 	if frozen or down > 0.0:
@@ -216,15 +221,18 @@ func step(dt: float) -> void:
 			grace = 1.6
 	var wet := GS.weather.wet(GS.minute) * (1.0 - GS.boon("dry"))
 	water = Weather.depth(Weather.bowl(pos), GS.weather.water(GS.minute)) if deck < 0 else 0.0
+	var on_road: bool = loc.is_empty() or loc.dist < graph.edges[loc.edge].half + 0.3
+	var rice := city.rice_at(pos) if city and deck < 0 and not on_road else Vector2.ZERO
+	var crop := rice.x
+	water = maxf(water, CityBuilder.mire(rice.y)) # a field is under water, all but its banks
 	wet = maxf(wet, minf(1.0, water * 8.0))
 	var tires := GS.stat("grip")
 	wet = slick(wet, tires)
 	var top := GS.top_speed()
 	if GS.fuel <= 0.0:
 		top = WALK_SPEED
-	var on_road: bool = loc.is_empty() or loc.dist < graph.edges[loc.edge].half + 0.3
 	if not on_road:
-		top *= 0.7
+		top *= 0.7 if crop <= 0.0 else thick(crop) # and the water slows it again
 	top *= Weather.wade(water)
 	if not pushing: # a typhoon holds you back, or carries you along
 		top *= clampf(1.0 + 0.3 * GS.weather.gale(GS.minute) * blown.dot(forward()), 0.55, 1.12)
@@ -232,7 +240,7 @@ func step(dt: float) -> void:
 	var v := vel.dot(f)
 	_heavy = GS.top_heavy()
 	var burden := GS.burden()
-	var pull: float = GS.stat("pull") * (1.0 - 0.6 * GS.load_drag()) * (1.0 - LABOURS * burden)
+	var pull: float = GS.stat("pull") * (1.0 - 0.6 * GS.load_drag()) * (1.0 - LABOURS * burden) * (1.0 if crop <= 0.0 else 0.7)
 	if in_throttle > 0.0 and v < top and _cough <= 0.0:
 		vel += f * pull * in_throttle * dt * (1.0 - 0.3 * wet) * (1.0 if v < top * 0.6 else lerpf(1.0, 0.25, (v / top - 0.6) / 0.4))
 	if v > top:
@@ -475,7 +483,7 @@ static func hard_hit(rel: Vector2, toward: Vector2) -> bool:
 	return rel.dot(toward) >= HARD_HIT and rel.normalized().dot(toward) >= SQUARE_ON
 
 const SHALLOW := 0.1               ## metres of water an engine does not mind
-const GULP := 8.0                  ## seconds at speed through the deepest flood until it is full
+const GULP := 5.5                  ## seconds at speed through the deepest flood until it is full
 const DRY_OUT := 14.0              ## and seconds on dry ground until it is empty again
 const RUSH := 6.0                  ## m/s at which the bow wave comes in fastest; slowly takes a third of that
 
@@ -492,7 +500,7 @@ func _wade(dt: float, v: float) -> void:
 	soaked = minf(1.0, soaked + dt / GULP * lerpf(0.35, 1.0, deep) * lerpf(0.33, 1.0, clampf(absf(v) / RUSH, 0.0, 1.0)) * GS.sealed())
 	if soaked >= 1.0:
 		if before < 1.0:
-			GS.toast.emit("Water in the engine! Turn back", GS.BAD)
+			GS.toast.emit("Water in the engine! Turn back" if city == null or city.rice_at(pos).x <= 0.0 else "Water in the engine!", GS.BAD)
 		GS.drown(deep, dt)
 		if _cough <= 0.0 and v > 1.0 and randf() < dt * 0.5: # it splutters
 			_cough = randf_range(0.15, 0.4)

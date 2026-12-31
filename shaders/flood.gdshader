@@ -9,7 +9,7 @@ varying vec3 w;
 varying float deep;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
 void vertex() {
-	deep = 0.42 * (UV.x - 1.0 + flood);
+	deep = 0.62 * (UV.x - 1.0 + flood);
 	VERTEX.y = deep + 0.03;
 	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }

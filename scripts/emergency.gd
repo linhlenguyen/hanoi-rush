@@ -97,6 +97,10 @@ func plan(what := "") -> bool:
 		shy[c.node] = true
 	for n in graph.rings:
 		shy[n] = true
+	for e in graph.edges: # where riders come down a flyover or a bridge, straight into its side
+		if e.deck:
+			shy[e.a] = true
+			shy[e.b] = true
 	var hub := -1
 	for n in graph.nodes.size():
 		if not shy.has(n) and Array(graph.node_edges[n]).any(func(i): return _fits(graph.edges[i])) and (hub < 0 or graph.nodes[n].distance_to(me) < graph.nodes[hub].distance_to(me)):
@@ -309,7 +313,7 @@ func _run(dt: float) -> void:
 		u.rev = 0.8 + 0.7 * u.tries
 		u.shun = u.lat
 	if u.rev <= 0.0 and u.pos.distance_to(was) > 0.004:
-		u.dir = u.dir.slerp((u.pos - was).normalized(), minf(1.0, dt * 9.0)).normalized()
+		_swing(u.dir.slerp((u.pos - was).normalized(), minf(1.0, dt * 9.0)).normalized(), half)
 	_place(dt)
 	_push(half, u.jam > 0.5 or u.rev > 0.0)
 	_people(half)
@@ -342,6 +346,20 @@ func _fits_at(p: Vector2, half: Vector2) -> bool:
 		if deep > 0.1 and deep > _touch(unit.pos, half, a, a.pos, a.dir) + 0.0005:
 			return false
 	return true
+
+## Turns it that way, unless its tail or nose would swing into somebody.
+func _swing(to: Vector2, half: Vector2) -> void:
+	var was := unit.dir
+	var near := []
+	for a in game.traffic.agents:
+		if a.pos.distance_squared_to(unit.pos) < 70.0 and absf(a.lift - unit.lift) <= Traffic.LEVEL:
+			near.append([a, _touch(unit.pos, half, a, a.pos, a.dir)])
+	unit.dir = to
+	for n in near:
+		var deep := _touch(unit.pos, half, n[0], n[0].pos, n[0].dir)
+		if deep > 0.1 and deep > n[1] + 0.0005:
+			unit.dir = was
+			return
 
 ## How deep a vehicle standing at `at_`, facing `d`, would overlap with it at p.
 func _touch(p: Vector2, half: Vector2, a: Traffic.Agent, at_: Vector2, d: Vector2) -> float:
@@ -445,8 +463,9 @@ func _push(half: Vector2, boxed: bool) -> void:
 		if a.turning:
 			if Traffic.LIGHT[a.kind] and not a.next.deck and not a.edge.deck:
 				a.loose = true
-				if game.traffic._tarmac(a, a.pos + out * 0.06):
-					a.pos += out * 0.06
+				var hop := 0.12 if boxed else 0.06
+				if game.traffic._tarmac(a, a.pos + out * hop):
+					a.pos += out * hop
 			else:
 				a.back = 0.0
 				if touches and a.arc.is_empty() and game.traffic._tarmac(a, a.pos + out * 0.05): # its whole turn shifts over

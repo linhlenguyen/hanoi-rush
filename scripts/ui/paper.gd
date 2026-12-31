@@ -89,14 +89,14 @@ static func draw(ui: Menus) -> void:
 	y += 6
 	if up:
 		y = _story(ui, Rect2(x, y, wide, 92))
-		y = _strange(ui, Rect2(x, y, wide, 0))
+		y = _fact(ui, Rect2(x, y, wide, 0))
 		y = _crowds(ui, Rect2(x, y + 2, wide, 0), r.end.y - y - 262.0)
 		y = _weather(ui, Rect2(x, y + 3, wide, 0))
 		_offers(ui, Rect2(x, y + 3, wide, 0))
 	else:
 		var left := floorf(wide * 0.57)
 		_story(ui, Rect2(x, y, left - 8, 100))
-		_strange(ui, Rect2(x, y + 68, left - 8, 0))
+		_fact(ui, Rect2(x, y + 68, left - 8, 0))
 		_weather(ui, Rect2(x, y + 124, left - 8, 0))
 		ui.draw_rect(Rect2(x + left, y, 0.67, 184), FADED)
 		_crowds(ui, Rect2(x + left + 9, y, wide - left - 9, 0), 166.0)
@@ -136,10 +136,10 @@ static func _story(ui: Menus, r: Rect2) -> float:
 		at.y += 14
 	return maxf(at.y - 9, pic.end.y) + 6
 
-## Something odd from somewhere in the world, true all the same.
-static func _strange(ui: Menus, r: Rect2) -> float:
-	var y := _head(ui, r, "Strange but true")
-	for l in in_lines(Oddities.of(GS.day), r.size.x):
+## A fun fact about Hanoi or Vietnam.
+static func _fact(ui: Menus, r: Rect2) -> float:
+	var y := _head(ui, r, "Did you know?")
+	for l in in_lines(Facts.of(GS.day), r.size.x):
 		say(ui, Vector2(r.position.x, y + 10), l, "body", INK)
 		y += 13 if ui.tall() else 12
 	return y + 3

@@ -34,7 +34,6 @@ const HOME := 0.4                  ## how often someone on one of these is on th
 const TRIP_FAR := 1600.0           ## and how far apart the ends may be, metres as the crow flies
 const SIGHTS_SEEN := 3             ## stops on a tour
 const PHOTOS := 4.0                ## minutes at each
-const NAMES := ["Lan", "Hương", "Minh", "Tùng", "Bà Tâm", "Ông Lộc", "Quỳnh", "Đức", "Ngọc", "Hải", "Cô Thu", "Chú Bình", "Mai", "Khánh", "Yến", "Phúc"]
 const LINES := {
 	"board": ["Đi thôi!", "Đợi mãi!", "Đi nhé!", "Chào nhé!", "May quá, có xe rồi!", "Ngồi chắc rồi, đi thôi!"],
 	"fast": ["Đi chậm thôi!", "Sợ quá, từ từ thôi!", "Ối, nhanh thế!", "Không vội đâu mà!", "Tim mình rớt lại đằng sau rồi!"],
@@ -59,6 +58,7 @@ class Waiting:
 	var name: String
 	var temper: String
 	var look: int
+	var face := ""                ## see Faces
 	var spot: Dictionary          ## an address: where they stand and you stop
 	var to: Dictionary
 	var trip := ""                ## one of TRIPS, or "" for an ordinary ride
@@ -149,7 +149,7 @@ func step(dt: float) -> void:
 			var w := people[i]
 			if GS.minute > w.until or w != booked and w.spot.stop.distance_to(player.pos) > 420.0:
 				if w == booked:
-					GS.walked_out.emit(w.name, "%s gave up waiting" % w.name, "You took too long")
+					GS.walked_out.emit(w.face, "%s gave up waiting" % w.name, "You took too long")
 					_unbook()
 				if w == request:
 					request = null
@@ -233,7 +233,7 @@ func book(w: Waiting) -> void:
 	var x := graph.explore({"edge": player.loc.edge, "s": player.loc.s}, GS.minute, GS.pace(), GS.live_traffic())
 	w.until = maxf(w.until, GS.minute + graph.time_to(x, w.spot) * GS.MIN_PER_SEC * 2.0 + 20.0)
 	var stop := _stop_of(w)
-	GS.pickups[stop.poi] = {"id": stop.poi, "kind": "fare", "name": "Pick up " + w.name, "edge": w.spot.edge, "s": w.spot.s, "stop": w.spot.stop}
+	GS.pickups[stop.poi] = {"id": stop.poi, "kind": "fare", "name": "Pick up " + w.name, "face": w.face, "edge": w.spot.edge, "s": w.spot.s, "stop": w.spot.stop}
 	GS.route.push_front(stop)
 	GS.route_changed.emit()
 	Sfx.play("click")
@@ -370,9 +370,12 @@ func photo(p: Dictionary) -> void:
 
 func add(from: Dictionary, to: Dictionary, temper: String, trip := "", legs := []) -> Waiting:
 	var w := Waiting.new()
-	w.name = NAMES[rng.randi() % NAMES.size()]
+	var seed_ := rng.randi()
 	w.temper = temper
-	w.look = rng.randi() % 4
+	w.look = rng.randi() % Models.SHIRTS.size()
+	var who_ := Faces.cast(trip, temper, Models.SHIRTS[w.look], seed_)
+	w.name = who_.name
+	w.face = who_.face
 	w.spot = from
 	w.to = to
 	w.trip = trip
@@ -421,7 +424,7 @@ func board(w: Waiting) -> bool:
 	elif w == request:
 		request = null
 	_next_call = _gap()
-	GS.take_passenger(w.name, w.temper, w.look, w.to, w.fee, w.direct, TEMPERS[w.temper].rush, w.trip, w.legs)
+	GS.take_passenger(w.name, w.temper, w.look, w.to, w.fee, w.direct, TEMPERS[w.temper].rush, w.trip, w.legs, w.face)
 	if w.twist != "":
 		var p := GS.passenger()
 		p.twist = w.twist

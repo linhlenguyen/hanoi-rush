@@ -30,6 +30,7 @@ var env := Environment.new()
 var sky := ShaderMaterial.new()
 var _drift := Vector2.ZERO      ## how far the clouds have blown
 var _churn := 0.0
+const DRIFT_WRAP := 2560.0       ## the clouds in sky.gdshader repeat after 256 squares, and this times each of its scales is a whole number of those
 var view := SubViewportContainer.new()
 var world := SubViewport.new()
 var hud := Hud.new()
@@ -139,6 +140,7 @@ func _ready() -> void:
 	forecourt.setup(city, graph, traffic)
 	player = PlayerBike.new()
 	player.solid = city.solid
+	player.city = city
 	player.traffic = traffic
 	player.graph = graph
 	player.train = train
@@ -345,8 +347,8 @@ func _daylight(minute: float) -> void:
 	var clear := 1.0 - grey
 	var gold := smoothstep(13.3, 16.6, h) * (1.0 - night) * float(h < 24.0) # the afternoon turns yellow, then orange
 	var noon := smoothstep(8.5, 11.5, h) * (1.0 - smoothstep(13.0, 15.5, h))
-	var top := Color("5fa3cf").lerp(Color("3f8fd6"), noon).lerp(Color("8f9fb0"), gold * 0.45).lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(_deep(), gloom * 0.95).lerp(Color("10162e"), night)
-	var low := Color("d3e0e4").lerp(Color("b9d6ea"), noon).lerp(Color("f0d493"), gold * 0.8).lerp(Color("ffb068"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(_deep().lightened(0.24), gloom * 0.9).lerp(Color("3d3350"), night)
+	var top := Color("3a8ee0").lerp(Color("1f74dc"), noon).lerp(Color("7f9cc4"), gold * 0.45).lerp(Color("d98d5a"), warm * 0.35).lerp(Color("7b858c"), grey).lerp(_deep(), gloom * 0.95).lerp(Color("10162e"), night)
+	var low := Color("bcdcf4").lerp(Color("9fcdf4"), noon).lerp(Color("f0d493"), gold * 0.8).lerp(Color("ffb068"), warm * 0.8).lerp(Color("a3aaac"), grey).lerp(_deep().lightened(0.24), gloom * 0.9).lerp(Color("3d3350"), night)
 	if _flash > 0.0:
 		top = top.lerp(Color("8c9fd8"), 0.45 * _flash)
 		low = low.lerp(Color("b4c0e6"), 0.45 * _flash)
@@ -365,7 +367,7 @@ func _daylight(minute: float) -> void:
 	RenderingServer.global_shader_parameter_set("sky_low", Vector3(low.r, low.g, low.b))
 	env.fog_density = (0.0042 + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0) + (0.0 if _iso_on else 0.03 * _blind * minf(1.0, 12.0 / maxf(1.0, cam.position.distance_to(player.position)))) # zoomed out you still see yourself
 	Cel.fog(env.fog_density)
-	env.fog_sky_affect = 0.35 * (1.0 - 0.8 * GS.weather.gloom(minute)) + 0.75 * _blind
+	env.fog_sky_affect = lerpf(0.12, 0.35, minf(1.0, grey * 2.0 + haze)) * (1.0 - 0.8 * gloom) + 0.2 * _blind # the haze hides the streets, not the sky
 	_mist_tint = low
 	RenderingServer.global_shader_parameter_set("night", clampf(night + dusk * 0.25 + grey * 0.12 + gloom * 0.1, 0.0, 1.0))
 	RenderingServer.global_shader_parameter_set("wetness", GS.weather.wet(minute))
@@ -381,15 +383,20 @@ func _deep() -> Color:
 	var t: float = GS.weather.tone * 2.0
 	return Color("1c2f52").lerp(Color("2b3447"), t) if t < 1.0 else Color("2b3447").lerp(Color("313d3b"), t - 1.0)
 
-## The sky itself. Clouds blow with the wind; before heavy rain there are none, it only grows dark.
+## The sky itself. Clouds blow with the wind; before heavy rain there are none, it only grows dark,
+## and the storm brings its own.
 func _clouds(top: Color, low: Color, grey: float, gloom: float, night: float, warm: float) -> void:
 	var dt := minf(get_process_delta_time(), 0.1)
 	var brew := GS.weather.brewing(GS.minute)
 	_drift -= GS.weather.from * dt * (0.008 + 0.03 * minf(1.0, GS.weather.wind(GS.minute)) + 0.022 * brew)
-	_churn += dt * (0.01 + 0.03 * gloom)
+	_churn = fposmod(_churn + dt * (0.01 + 0.03 * gloom), DRIFT_WRAP)
+	_drift = _drift.posmod(DRIFT_WRAP) # unseen
 	var lit := Color("dfe5e8").lerp(Color("ffd2a0"), warm * 0.6).lerp(Color("aeb6bb"), minf(1.0, grey * 0.8)).lerp(Color("62789a"), gloom * 0.95).lerp(Color("2a2f4a"), night)
 	var belly := Color("b4bdc4").lerp(Color("7f898f"), grey).lerp(Color("1c2a42"), gloom).lerp(Color("12172a"), night)
-	for q in [["top", top], ["low", low], ["under", low.darkened(0.3)], ["lit", lit], ["belly", belly], ["cover", clampf(maxf(grey * 0.75, 0.25 * grey + 0.8 * gloom), 0.0, 1.0) * (1.0 - smoothstep(0.2, 0.7, gloom) * float(GS.weather.heavy(GS.minute)))], ["dark", gloom * float(GS.weather.heavy(GS.minute))], ["deep", _deep().lerp(Color("0a0e1c"), night).lerp(Color("8c9fd8"), 0.4 * _flash)], ["front", -GS.weather.from * 0.4 * brew], ["drift", _drift], ["churn", _churn]]:
+	var deep := _deep().lerp(Color("0a0e1c"), night).lerp(Color("8c9fd8"), 0.4 * _flash)
+	var storm := smoothstep(0.35, 0.85, GS.weather.rain(GS.minute)) * float(GS.weather.heavy(GS.minute))
+	var rim := _deep().lerp(Color("8fa0b5"), 0.55).lerp(Color("2c3450"), night).lerp(Color("c4d0f4"), 0.6 * _flash)
+	for q in [["storm", storm], ["rim", rim], ["top", top], ["low", low], ["under", low.darkened(0.3)], ["lit", lit], ["belly", belly], ["cover", clampf(maxf(grey * 0.75, 0.25 * grey + 0.8 * gloom), 0.0, 1.0) * (1.0 - smoothstep(0.2, 0.7, gloom) * float(GS.weather.heavy(GS.minute)))], ["dark", gloom * float(GS.weather.heavy(GS.minute))], ["deep", deep], ["front", -GS.weather.from * 0.4 * brew], ["drift", _drift], ["churn", _churn]]:
 		sky.set_shader_parameter(q[0], q[1])
 
 ## Rain, lightning and word of what the sky is about to do.
@@ -755,7 +762,7 @@ func _test_ride() -> void:
 	menus.testing = true
 	GS.saving = false
 	GS.reset()
-	GS.money = 1000
+	GS.money = 101000
 	begin_day()
 	var at := graph.locate(start_at)
 	var e := graph.edges[at.edge]
@@ -867,10 +874,10 @@ func open_planner(wid := "") -> void:
 	_show_only(planner)
 	planner.open(wid)
 
-func open_shop() -> void:
+func open_shop(barn := false) -> void:
 	state = SCREEN
 	_show_only(shop)
-	shop.open(true)
+	shop.open(true, barn)
 
 func _planner_closed() -> void:
 	_ride()
@@ -1055,6 +1062,11 @@ func tap(p: Vector2) -> void:
 		GS.toast.emit("Job alerts on" if GS.alerts else "Job alerts off", GS.GOOD if GS.alerts else GS.INFO)
 		Sfx.play("click")
 		_save_settings()
+	elif hud.way_tab().grow_individual(3 + near, 3 + near, 1, 1).has_point(p):
+		_ribbon.visible = not _ribbon.visible
+		GS.toast.emit("Navigation on" if _ribbon.visible else "Navigation off", GS.GOOD if _ribbon.visible else GS.INFO)
+		Sfx.play("click")
+		_save_settings()
 	elif fares.request != null and hud.raised() and hud.take_button.grow_individual(near, near, 2, near).has_point(p):
 		fares.accept()
 	elif fares.request != null and hud.raised() and hud.skip_button.grow_individual(2, near, near, near).has_point(p):
@@ -1087,6 +1099,19 @@ func _input(e: InputEvent) -> void:
 	# Tab must not wander off into GUI focus handling
 	if e.is_action_pressed("plan"):
 		_unhandled_input(e)
+
+## A farmhouse across the river that is on no map and keeps every bike there is: 1 Ngõ Vườn Ổi.
+const BARN := {"house": Vector2(677.3, 405.0), "yard": Vector2(671.0, 403.4)}
+
+func at_barn() -> bool:
+	return player.pos.distance_to(BARN.yard) < 5.5 and _barn_stands()
+
+var _barn_there := -1
+
+func _barn_stands() -> bool:
+	if _barn_there < 0: # an edited map may have something else there
+		_barn_there = int(city._houses.any(func(h): return h[4] > 0.0 and h[0].distance_to(BARN.house) < 4.0))
+	return _barn_there == 1
 
 func near_poi() -> Dictionary:
 	for p in city.pois:
@@ -1161,6 +1186,9 @@ func use() -> void:
 		return
 	var p := near_poi()
 	if errand.use(p):
+		return
+	if p.is_empty() and at_barn():
+		open_shop(true)
 		return
 	if p.is_empty():
 		var w := fares.near()
@@ -1342,10 +1370,13 @@ func _handover(dt: float) -> void:
 					hud.prompt = "[F] %s: %s" % [q.name, GS.news.at_place(q.id).title]
 			"fuel":
 				hud.prompt = ("[F] Swap battery  %s" if GS.electric() else "[F] Fill up  %s") % GS.cash(GS.fuel_price()) if GS.fuel < 0.98 else ("Battery is full" if GS.electric() else "Tank is full")
+	elif speed < 3.0 and at_barn():
+		hud.prompt_icon = "house"
+		hud.prompt = "[F] Go in"
 	elif speed < 3.0:
 		var ride := fares.near()
 		if hud.prompt == "" and ride != null:
-			hud.prompt_icon = "face"
+			hud.prompt_icon = ride.face
 			hud.prompt = fares.offer(ride)
 		var s := city.stall_near(player.pos, player.loc.edge)
 		if not s.is_empty() and hud.prompt == "":
@@ -1647,6 +1678,7 @@ func _load_settings() -> void:
 			still = iso and bool(f.get_value("view", "by_hand", false))
 		hud.folded = bool(f.get_value("view", "phone_down", false))
 		GS.alerts = bool(f.get_value("view", "job_alerts", true))
+		_ribbon.visible = bool(f.get_value("view", "road_arrows", true))
 		hud._mini.zoom = clampf(float(f.get_value("view", "zoom_phone", Hud.Minimap.ZOOM)), Hud.Minimap.FAR, Hud.Minimap.NEAR)
 		Sfx.radio.tune_to(int(f.get_value("radio", "station", 0)))
 		Sfx.radio.set_level(int(f.get_value("radio", "level", 1)))
@@ -1670,6 +1702,7 @@ func _save_settings() -> void:
 		f.set_value("view", "sideways", Touch.sideways)
 		f.set_value("view", "phone_down", hud.folded)
 		f.set_value("view", "job_alerts", GS.alerts)
+		f.set_value("view", "road_arrows", _ribbon.visible)
 		f.set_value("view", "zoom_chase", zoom[0])
 		f.set_value("view", "zoom_iso", zoom[1])
 		f.set_value("view", "zoom_phone", hud._mini.zoom)
@@ -1852,7 +1885,7 @@ func _measure_beds() -> void:
 var _plate: Label3D
 func _show_company() -> void:
 	var c := GS.company
-	var out := c.at_work() if GS.minute > Company.OPEN and GS.minute < Company.CLOSE else 0
+	var out := c.at_work()
 	traffic.livery = c.color
 	traffic.liveried = minf(0.5, 0.06 * out)
 	if _plate == null:
@@ -1879,6 +1912,9 @@ func _navigate() -> void:
 	var to := GS.stop_loc(GS.route[0])
 	var x := graph.explore(player_loc(), GS.minute, GS.pace(), GS.live_traffic())
 	var path := graph.path_to(x, to)
+	if to.has("off") and player.loc.dist > graph.edges[player.loc.edge].half + 3.0 and player.pos.distance_to(to.stop) < to.off + 20.0: # over the banks already
+		path.points = PackedVector2Array([to.stop])
+		path.edges = [player.loc.edge]
 	path_points = path.points
 	path_edges = Array(path.edges)
 	if player.loc.dist > graph.edges[player.loc.edge].half + 3.0: # out in a field: the way to the road first
@@ -1931,6 +1967,10 @@ func _hint(path: Dictionary) -> void:
 		turn_hint = {"angle": PI, "dist": "Turn around", "text": dest}
 	else:
 		turn_hint = {"angle": 10.0, "dist": "%d m" % (roundi(path.dist / 5.0) * 5), "text": dest}
+
+## Whether the way is drawn on the road, see the button on the phone.
+func arrows_on() -> bool:
+	return _ribbon.visible
 
 const RIBBON := 0.2             ## half width of the route arrows on the road, metres
 

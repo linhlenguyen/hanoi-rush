@@ -536,6 +536,7 @@ func _first() -> void:
 func _second() -> void:
 	await _frames(30)
 	_expect(game.state == game.RIDE and game.menus.testing and not GS.saving, "a test ride starts, without saving")
+	_expect(GS.money == 101000, "with plenty to spend: %s" % GS.cash(GS.money))
 	_expect(game.graph.edges.any(func(e): return e.name == "Phan"), "the new street is in the city")
 	_expect(game.player.pos.distance_to(Vector2(-577, -222)) < 25.0, "it starts where the map was centred (%s)" % game.player.pos.round())
 	_expect(game.city.addresses.any(func(a): return a.label.begins_with("Nhà mới")), "the new flats take parcels")

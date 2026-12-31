@@ -22,6 +22,21 @@ func _ready() -> void:
 	city.build(g)
 	print("city built in %d ms" % (Time.get_ticks_msec() - t_build))
 	GS.attach(g, city)
+	if "--faces" in OS.get_cmdline_user_args():
+		_faces()
+		print("%d checks, %d failed" % [checks, fails])
+		get_tree().quit(1 if fails else 0)
+		return
+	if "--lines" in OS.get_cmdline_user_args():
+		_road_lines(g)
+		print("%d checks, %d failed" % [checks, fails])
+		get_tree().quit(1 if fails else 0)
+		return
+	if "--company" in OS.get_cmdline_user_args(): # only that, in a hurry
+		_company()
+		print("%d checks, %d failed" % [checks, fails])
+		get_tree().quit(1 if fails else 0)
+		return
 	ok(g.reachable_count() == g.nodes.size(), "road network is one piece: %d of %d" % [g.reachable_count(), g.nodes.size()])
 	var zebras := 0
 	for n in g.signals:
@@ -32,6 +47,8 @@ func _ready() -> void:
 			ok(Array(g.node_edges[n]).all(func(ei): return g.stop_back(n, g.edges[ei]) == g.free_of(n, g.edges[ei])), "no zebra at a small junction")
 	print("junctions with lights %d, with zebra crossings %d; %d lines from passengers" % [g.signals.size(), zebras, Chatter.count()])
 	ok(zebras > 3 and zebras < g.signals.size() * 0.6, "zebra crossings only at the big ones")
+	_road_lines(g)
+	_faces()
 	_new_places(g, city)
 	_west_side(g, city)
 	ok(Chatter.count() > 280, "passengers have plenty to say")
@@ -55,6 +72,10 @@ func _ready() -> void:
 	for n in newer:
 		var many := city.addresses.filter(func(a): return "TT " in a.label and a.door.distance_to(Vector2(n.at[0], n.at[1])) < 16.0).size()
 		ok(many >= 1, "parcels go to %s (%d doors)" % [TapThe.estate(Vector2(n.at[0], n.at[1])), many])
+	for n in CityData.nam_dong(): # the estate round the park in Nam Đồng
+		var c := Vector2(n.at[0], n.at[1])
+		ok(CityData.BUILDINGS.any(func(b): return b.kind == n.kind and c.distance_to(Vector2(b.at[0], b.at[1])) < 0.5), "%s stands in Nam Đồng" % n.kind)
+		ok(TapThe.estate(c) == "NAM ĐỒNG" and city.addresses.any(func(a): return "TT Nam Đồng" in a.label and a.door.distance_to(c) < 16.0), "and parcels go to %s" % c)
 	for b in flats:
 		var doors := city.addresses.filter(func(a): return "TT " in a.label and a.door.distance_to(Vector2(b.at[0], b.at[1])) < 16.0)
 		ok(doors.size() == 3, "parcels go to %s (%d doors)" % [TapThe.estate(Vector2(b.at[0], b.at[1])), doors.size()])
@@ -96,13 +117,14 @@ func _ready() -> void:
 	_works(g, city)
 	_sites(g, city)
 	var told := {}
-	for d in range(1, Oddities.STORIES.size() + 1):
-		told[Oddities.of(d)] = true
-	ok(told.size() == Oddities.STORIES.size(), "each strange story once before any comes back")
+	for d in range(1, Facts.ALL.size() + 1):
+		told[Facts.of(d)] = true
+	ok(told.size() == Facts.ALL.size(), "each fun fact once before any comes back")
 	for d in 40:
-		ok(range(d + 1, d + Oddities.STORIES.size()).all(func(o): return Oddities.of(o) != Oddities.of(d)), "none comes back soon after day %d" % d)
-	for l in Oddities.STORIES:
+		ok(range(d + 1, d + Facts.ALL.size()).all(func(o): return Facts.of(o) != Facts.of(d)), "none comes back soon after day %d" % d)
+	for l in Facts.ALL:
 		ok(l.length() <= 128, "short enough for the paper: " + l)
+		ok(Paper.in_lines(l, 318.0).size() <= 3, "three lines at most, laid wide: " + l)
 	for k in Weather.KINDS:
 		ok(Chatter.TALK.has(k), "something to say about " + k)
 	for k in ["brewing", "cleared", "convoy"]:
@@ -272,7 +294,7 @@ func _ready() -> void:
 	var older := CityData.built_in() # and one from before the newer housing
 	older.version = 7
 	_unblock(older)
-	older.buildings = older.buildings.filter(func(b): return not b in CityData.estates())
+	older.buildings = older.buildings.filter(func(b): return not b in CityData.estates() and not b in CityData.nam_dong())
 	for b in older.buildings:
 		if b.kind == "tap_the_long":
 			b.kind = "tap_the"
@@ -505,6 +527,8 @@ func _ready() -> void:
 	ok(flooded.time > dry.time * 1.1, "the planner allows for floods: %d s, was %d s" % [flooded.time, dry.time])
 	print("across Thái Hà: %d s dry, %d s flooded, %s" % [dry.time, flooded.time, "same way" if flooded.edges == dry.edges else "goes round"])
 	ok(Weather.depth(Weather.bowl(Vector2(-425, 320)), 1.0) > 0.4 and Weather.depth(Weather.bowl(Vector2(245, 90)), 1.0) == 0.0, "deep in Thái Hà, dry on the dyke")
+	var sheet := FileAccess.get_file_as_string("res://shaders/flood.gdshader")
+	ok("deep = %s *" % Weather.DEPTH in sheet, "the water you see is as deep as the water you ride through")
 	GS.weather.force("sunny")
 	# falls: a bad one costs far more than a knock, and repairs work when broke
 	var was := [GS.condition, GS.money, GS.cargo]
@@ -734,8 +758,8 @@ func _gear() -> void:
 		var p := GS.poi(s.id)
 		print("%s: %s, %s" % [s.name, p.stop.round(), GS.graph.edges[p.edge].name])
 		ok(not p.is_empty() and p.stop.distance_to(Vector2(s.at[0], s.at[1])) < 130.0, "%s has a place (%s)" % [s.name, p.get("stop")])
-	GS.money = 59
-	ok(not GS.buy_gear("non_la") and GS.money == 59 and GS.gear.is_empty(), "no hat without the money")
+	GS.money = 159
+	ok(not GS.buy_gear("non_la") and GS.money == 159 and GS.gear.is_empty(), "no hat without the money")
 	GS.money = 1000
 	var far := GS.effort(1000.0)
 	var knock := GS.balance()
@@ -753,6 +777,7 @@ func _gear() -> void:
 	GS.wear("non_la")
 	ok(GS.worn.hat == "", "and comes off")
 	GS.gear = {}
+	_styles()
 	GS.up.strength = 3
 	GS.cargo = [GS.make_parcel("parcel", CityData.WAREHOUSES[0])]
 	GS.cargo[0].kg = 60.0
@@ -861,6 +886,54 @@ func _gear() -> void:
 	GS.perks = state[2]
 	GS.money = 10
 
+## Every perk that gear can have does what its line says, on its own.
+func _styles() -> void:
+	var was := [GS.worn.duplicate(), GS.condition, GS.fuel, GS.cargo, GS.up.duplicate(), GS.minute, GS.bites.duplicate(), GS.perks.duplicate()]
+	GS.cargo = [GS.make_parcel("parcel", CityData.WAREHOUSES[0])]
+	GS.cargo[0].kg = 60.0
+	GS.condition = 0.5
+	var read := func() -> Dictionary:
+		GS.fuel = 1.0
+		GS.burn(400.0)
+		var used := 1.0 - GS.fuel
+		GS.hurt(2.0)
+		var knocked := 0.5 - GS.condition
+		GS.condition = 0.5
+		GS.bites.awake = ["cafe"]
+		return {"fuel": used, "knock": knocked, "top": GS.top_speed(), "far": 1.0 / GS.effort(1000.0, false), "fix": GS.repair_price(), "patch": GS.price_of("sua_xe"),
+			"pho": GS.price_of("pho"), "bend": GS.unwieldy(), "hand": GS.handover_time(GS.cargo[0]), "coffee": GS.taste("awake"), "felt": GS.felt_kg()}
+	for s in GS.worn:
+		GS.worn[s] = ""
+	var bare: Dictionary = read.call()
+	for w in [["retro", {"fuel": 0.9}], ["racing", {"fuel": 1.05, "top": 1.05}], ["porter", {"bend": 0.75}], ["stop", {"hand": 0.75}], ["mechanic", {"fix": 0.8, "patch": 0.8}],
+			["thermos", {"coffee": 1.2}], ["health", {"far": 1.06}], ["eco", {"fuel": 0.85}], ["depot", {}], ["foodie", {"pho": 0.8}], ["overalls", {"knock": 0.7}],
+			["belt", {"bend": 0.88, "felt": 0.85, "far": 1.016}], ["non_la", {"far": 1.08}], ["sport", {"far": 1.08}], ["sun", {"far": 1.1}]]:
+		GS.worn[Gear.ITEMS[w[0]].slot] = w[0]
+		var now: Dictionary = read.call()
+		for k in bare:
+			var by: float = now[k] / float(bare[k])
+			if w[1].has(k) or k in ["fuel", "knock", "far", "fix", "patch", "pho", "hand", "coffee"]:
+				ok(absf(by - w[1].get(k, 1.0)) < 0.012, "%s: %s x%.3f" % [w[0], k, by])
+		GS.worn[Gear.ITEMS[w[0]].slot] = ""
+	var far: float = bare.far
+	for i in 3: # and training the same
+		GS.up.stamina = i + 1
+		ok(absf(read.call().far / far - [1.08, 1.18, 1.3][i]) < 0.005, "stamina training %d" % (i + 1))
+	var fields := ["", "depot"].map(func(id):
+		GS.worn.phone = id
+		GS._job_at = GS.minute
+		GS.advance(0.01)
+		return GS._job_at - GS.minute)
+	ok(absf(fields[1] / fields[0] - 0.6) < 0.01, "special jobs come in sooner with the depot's phone: %s" % [fields])
+	GS.worn = was[0]
+	GS.condition = was[1]
+	GS.fuel = was[2]
+	GS.cargo = was[3]
+	GS.up = was[4]
+	GS.minute = was[5]
+	GS.bites = was[6]
+	GS.perks = was[7]
+
 ## Six bikes, each with its own strengths and parts, none better than the rest at everything.
 func _bikes() -> void:
 	var was := [GS.bike, GS.owned.duplicate(true), GS.money, GS.fuel, GS.condition, GS.cargo]
@@ -872,7 +945,7 @@ func _bikes() -> void:
 	GS.money = 40000
 	for id in GS.BIKES:
 		var b: Dictionary = GS.BIKES[id]
-		ok(b.parts.size() == 4, id + " has four parts of its own")
+		ok(b.parts.size() in [4, 5], id + " has parts of its own")
 		ok(id == "co50" or not GS.buy_part(id, 0), "no parts for a bike you do not own")
 		ok(id == "co50" or GS.buy_bike(id), "buy " + id)
 		ok(not GS.buy_bike(id), "but only once")
@@ -914,6 +987,38 @@ func _bikes() -> void:
 	GS.ride_bike("trau150")
 	GS.cargo = [{"slots": 20, "kg": 10}]
 	ok(not GS.ride_bike("gio155"), "you cannot change to a bike the load does not fit on")
+	# lent, not bought: the barn in the village
+	GS.cargo = []
+	GS.owned = {"co50": GS._new_bike("co50")}
+	GS.bike = "co50"
+	GS.trial = ""
+	GS.condition = 0.6
+	GS.fuel = 0.4
+	GS.money = 50
+	for id in GS.BIKES:
+		ok(id == "co50" or GS.test_ride(id) and GS.bike == id and GS.condition == 1.0, "any bike can be tried: " + id)
+	ok(GS.owned.size() == 2 and not GS.has_bike(GS.bike) and GS.money == 50, "one at a time, for nothing")
+	ok(not GS.buy_part(GS.bike, 0), "no parts for a bike that is lent")
+	ok(GS.ride_bike("co50") and GS.trial == "" and GS.owned.size() == 1 and is_equal_approx(GS.condition, 0.6) and is_equal_approx(GS.fuel, 0.4), "changing in a garage ends it, and yours is as you left it")
+	GS.test_ride("gio155")
+	GS.end_trial()
+	ok(GS.bike == "co50" and GS.owned.size() == 1, "and so does the night")
+	GS.test_ride("gio155")
+	GS.money = 40000
+	ok(GS.buy_bike("gio155") and GS.trial == "" and GS.bike == "gio155" and GS.owned.size() == 2, "you can buy the one you are trying")
+	GS.ride_bike("co50")
+	GS.test_ride("song110")
+	var path := GS.save_path
+	var may := GS.saving
+	GS.save_path = own + "trial_save.json"
+	GS.saving = true
+	GS.save_game()
+	var kept: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GS.save_path))
+	ok(kept.bike == "co50" and not kept.owned.has("song110") and is_equal_approx(kept.condition, 0.6), "a lent bike is never saved as yours")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(GS.save_path))
+	GS.save_path = path
+	GS.saving = may
+	GS.end_trial()
 	GS.bike = was[0]
 	GS.owned = was[1]
 	GS.money = was[2]
@@ -997,7 +1102,13 @@ func _civic(g: RoadGraph, city: CityBuilder) -> void:
 		ok(g.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) > e.half + 0.8), "and off the road")
 	ok(city._houses.all(func(h): return absf((h[0] - yard[0]).dot(yard[1])) > yard[2].x or absf((h[0] - yard[0]).dot(yard[1].orthogonal())) > yard[2].y), "no house stands in it")
 	var pits := g.decks.filter(func(d): return d.under)
-	ok(pits.size() == 5, "%d tunnels" % pits.size())
+	ok(pits.size() == 1 and pits[0].name == "Hầm chui Kim Liên", "one tunnel, on Đại Cồ Việt")
+	var temple: Dictionary = CityData.BUILDINGS.filter(func(b): return b.kind == "temple_of_literature")[0]
+	var ring := PackedVector2Array(Gardens.BLOCK.map(func(c): return c + Vector2(temple.at[0], temple.at[1])))
+	var inside := city._houses.filter(func(h): return h[4] > 0.0 and Geometry2D.is_point_in_polygon(h[0], ring))
+	ok(inside.is_empty(), "no house in Văn Miếu's block: %s" % [inside.map(func(h): return [h[0], h[2], h[3], h[4]])])
+	for c in ring:
+		ok(g.streets.all(func(e): return Geometry2D.get_closest_point_to_segment(c, e.pa, e.pb).distance_to(c) > e.half + RoadGraph.WALK[e.type]), "its wall leaves the pavement free")
 	for e in pits:
 		var in_way := 0
 		for n in 100: # the street above its roof is open, the ramps are fenced off
@@ -1094,102 +1205,234 @@ func _homes() -> void:
 	GS.start_day()
 	ok(GS.energy == 1.0, "and a night in bed puts it right")
 
-## Registering, setting up, a working day, the bills, going broke and saving.
+## A morning at the desk: contracts, and everybody on work that suits them, pays and is there.
+func _run_well(c: Company) -> void:
+	var asks := c.asks.duplicate()
+	asks.sort_custom(func(a, b): return a.bonus > b.bonus)
+	for q in asks:
+		if q.need / Company.JOBS[q.job].n <= c.riders().size() * 2 and c.riders().any(func(r): return Company.marks(r, q.job) >= 2):
+			c.sign_up(q)
+	var room := {}
+	for j in Company.JOBS:
+		room[j] = c.orders[j] / 7.0
+	for r in c.riders():
+		var best := ""
+		var most := -INF
+		for j in Company.JOBS:
+			var worth: float = Company.suit(r, j) * c.price(j) * clampf(room[j], 0.3, 1.0)
+			if c.contracts.any(func(q): return q.job == j):
+				worth *= 1.15
+			if worth > most:
+				most = worth
+				best = j
+		room[best] -= 1.0
+		c.order(r, best, c.hot.keys()[0] if best != "long" else -1)
+
+## Registering, hiring, a working day, the bills, going broke and saving.
 func _company() -> void:
 	GS.reset()
 	GS.start_day()
 	var c := GS.company
 	ok(not c.register("X", Color.RED) and not c.registered, "no money, no company")
 	GS.money = 20000
-	ok(not c.take_office("of_giangvo") and not c.add_bike("song110", false), "nothing before you register")
+	ok(not c.take_office("of_giangvo"), "nothing before you register")
 	ok(c.register("Rồng Vàng", Color.RED) and GS.money == 20000 - Company.FEE, "registered")
-	ok(not c.hire(c.applicants[0]) and not c.add_depot("ga"), "an office comes first")
+	ok(c.applicants.size() == 6 and c.applicants[0].grade == 0, "six ask for work, somebody cheap among them")
+	ok(not c.hire(c.applicants[0]), "an office comes first")
 	for o in Company.OFFICES:
 		ok(not GS.poi(o.id).is_empty() and Vector2(o.at[0], o.at[1]).distance_to(GS.poi(o.id).stop) < 60.0, "%s stands where it should" % o.name)
 	ok(c.take_office("of_giangvo") and c.desks() == 4, "rented an office")
-	ok(c.hire(c.applicants[0]) and c.idle(c.staff[0]) == "no warehouse", "a rider without a warehouse waits")
-	ok(c.add_depot("giangvo") and c.staff[0].depot == "giangvo" and c.idle(c.staff[0]) == "no bike", "and without a bike")
-	ok(c.add_bike("song110", true) and c.at_work() == 1, "now they can work")
-	while c.applicants.size() > 0:
+	var first: Dictionary = c.applicants[0]
+	var had := GS.money
+	ok(c.hire(first) and GS.money == had - Company.sign_on(first) and c.at_work() == 1, "hired, and ready to go without a warehouse or a bike of yours")
+	while c.applicants.size() > 0 and c.staff.size() < 4:
 		c.hire(c.applicants[0])
-	ok(c.staff.size() == 4 and c.riders().all(func(r): return r.depot != ""), "a full office")
-	c.applicants.append(c._person("rider", "Extra"))
-	ok(not c.hire(c.applicants[0]), "no desk, no job")
-	c.add_bike("dien", false)
-	c.add_bike("trau150", false)
-	ok(c.at_work() == 3 and c.bike_of(c.staff[0]) == "trau150", "the best bike goes to whoever came first")
+	c.applicants.append(c._person("rider"))
+	ok(c.staff.size() == 4 and not c.hire(c.applicants[-1]), "no desk, no job")
+	# who there is
+	var seen := {"bikes": {}, "traits": {}, "forte": {}, "grades": {}}
+	var wages := [[], [], [], []]
+	for i in 400:
+		var p := c._person("rider")
+		seen.bikes[p.bike] = true
+		seen.forte[Company.best_job(p)] = true
+		seen.grades[p.grade] = true
+		ok(p.state in [1, 2], "a bike in order")
+		wages[p.grade].append(p.wage)
+		for t in p.traits:
+			seen.traits[t] = true
+			ok(not p.traits.any(func(q): return Company.TRAITS[q]["not"] == t), "no traits against each other: %s" % [p.traits])
+		ok(p.skill.values().all(func(n): return n >= 1 and n <= 5) and Faces.is_face(p.face) and Faces.parts(p.face).size() > 0, "a face and skills")
+	ok(seen.bikes.size() == Company.RIDES.size() and seen.traits.size() == Company.TRAITS.size() and seen.forte.size() == Company.JOBS.size() and seen.grades.size() == 4, "all sorts: %d bikes, %d traits, good at %d jobs" % [seen.bikes.size(), seen.traits.size(), seen.forte.size()])
+	for g in 4:
+		print("%s: %d to %d a day" % [Company.GRADES[g].name, wages[g].min(), wages[g].max()])
+	for t in Company.TRAITS:
+		ok(Company.TRAITS[t].name.length() <= 16 and Company.TRAITS[t].does != "", "a trait says what it does: " + t)
+	# a day
 	var purse := GS.money
-	GS.advance(400.0)
+	GS.advance(200.0)
 	ok(c.today > 0 and GS.money == purse + c.today and c.riders().any(func(r): return not r.trip.is_empty()), "what they earn is yours at once: %d" % c.today)
+	for r in c.riders():
+		ok(c.doing(r, GS.minute) != "", "%s: %s" % [r.name, c.doing(r, GS.minute)])
+	var r0: Dictionary = c.riders()[0]
+	c.order(r0, "food", 2)
+	r0.trip = {}
+	r0.free = 0.0
+	var before: Dictionary = r0.done.duplicate()
+	for i in 200:
+		GS.advance(1.0)
+		if not r0.trip.is_empty():
+			ok(r0.trip.job == "food" or c.orders.food == 0, "they do as they are told")
+			ok(r0.trip.to.get("district", 2) == 2 or c.orders.food == 0, "and where")
+	ok(r0.done.get("food", 0) > before.get("food", 0) or r0.off, "and get it done")
+	var hours := c.hours
+	ok(absf(hours - 400.0) < 1.0, "they work while you do: %.0f" % hours)
 	GS.end_day()
 	GS.close_day()
-	ok(c.drops > 0 or c.last != 0, "the day is played to its end while you sleep")
+	ok(c.hours == 0.0 and c.riders().all(func(r): return r.trip.is_empty()), "and stop when you do")
 	ok(GS.day_log.company == c.last and GS.money == purse + c.last - GS.day_log.rent and c.today == 0, "less the bills: %d" % c.last)
-	var want := [c.name, c.hq, c.staff.size(), c.fleet.size(), c.depots.size(), c.last, c.staff[1].name, c.staff[1].wage]
+	ok(c.report.size() >= c.riders().size() + 1 and c.report.any(func(o): return o.kind == "rider" and o.n > 0), "yesterday's report: %s" % [c.report[0]])
+	# pay goes by the hour, for a short day
+	GS.start_day()
+	GS.advance(120.0)
+	ok(c._pay_of(r0) == roundi(r0.wage * 0.2), "two hours cost a fifth of a day")
+	ok(c.opened == GS.day and c.orders.size() == Company.JOBS.size() and c.hot.size() == 2, "there is work of every kind: %s" % [c.orders])
+	# out all night: the clock goes back, nobody loses a job
+	GS.advance(GS.DAWN - GS.minute + 5.0)
+	ok(c.worked == GS.minute and c.riders().all(func(r): return r.trip.is_empty() or r.trip.a <= GS.minute and r.trip.b > GS.minute), "out past dawn, and so are they")
+	# contracts
+	c.contracts = []
+	c.opened = 0
+	c.open_day()
+	ok(c.asks.size() == 3 and c.most_contracts() == 1, "and clients ask")
+	var ask: Dictionary = c.asks[0]
+	ask.need = 2
+	ok(c.sign_up(ask) and not c.sign_up(c.asks[0]) and c.contracts.size() == 1, "one contract at a time in a small office")
+	var cash := GS.money
+	c.did("light" if ask.job != "light" else "heavy", 5)
+	c.did(ask.job, 1)
+	ok(GS.money == cash and ask.done == 1, "it counts work of its own kind")
+	c.did(ask.job, 1)
+	c.did(ask.job, 1)
+	ok(GS.money == cash + ask.bonus and ask.paid, "the bonus comes once a day")
+	var days: int = ask.left
+	GS.advance(600.0)
+	GS.end_day()
+	GS.close_day()
+	ok(ask.left == days - 1 and ask.done == 0 and not ask.paid, "a day less, and a new count")
+	ok(Company.sort_of({"kind": "bulky"}) == "heavy" and Company.sort_of({"kind": "vase"}) == "fragile" and Company.sort_of({"kind": "fare", "trip": "airport"}) == "long" and Company.sort_of({"kind": "document"}) == "light", "your own work counts for what it is")
+	# getting better
+	var p0 := c._person("rider", "", 0)
+	p0.skill = {"speed": 1, "care": 1, "strength": 1, "charm": 1, "sense": 1, "stamina": 1}
+	p0.at = GS.poi(c.hq)
+	p0.traits = []
+	for i in Company.GROWS:
+		p0.trip = {"job": "light", "b": 500.0, "to": p0.at, "pay": 10, "who": ""}
+		c._back(p0)
+	ok(p0.skill.speed == 2 and p0.skill.sense == 2 and p0.skill.care == 1, "they get better at what they do")
+	# saved and back
+	var see := func() -> Array:
+		var q: Dictionary = GS.company.staff[1]
+		return [GS.company.contracts.size(), GS.company.asks.size(), q.skill, q.xp, q.traits, q.bike, q.face, q.work, q.area, q.name, q.wage, GS.company.report.size(), GS.company.name, GS.company.hq, GS.company.staff.size(), GS.company.last, GS.company.orders, GS.company.hot]
+	var want: Array = see.call()
 	GS.save_game()
 	GS.reset()
 	ok(not GS.company.registered and GS.load_game(), "saved")
-	c = GS.company
-	ok([c.name, c.hq, c.staff.size(), c.fleet.size(), c.depots.size(), c.last, c.staff[1].name, c.staff[1].wage] == want, "the company is all there again")
-	# the same day, played minute by minute or in one go
+	ok(see.call().slice(0, 16) == want.slice(0, 16), "the company is all there again: %s %s" % [see.call(), want])
+	# the same day, played minute by minute or in big steps
 	var sums := []
 	for how in 2:
 		GS.load_game()
 		GS.start_day()
 		GS.company.rng.seed = 5
-		for i in (780 if how == 0 else 1):
-			GS.advance(1.0 if how == 0 else 780.0)
-		sums.append(GS.company.drops)
-	ok(absi(sums[0] - sums[1]) <= sums[0] * 0.35, "riding or sleeping makes little odds: %s" % [sums])
-	# broke: things are lost, but no debt
+		for i in (600 if how == 0 else 10):
+			GS.advance(1.0 if how == 0 else 60.0)
+		sums.append(GS.company.jobs)
+	ok(absi(sums[0] - sums[1]) <= sums[0] * 0.35, "it makes little odds how: %s" % [sums])
+	# most of the day they are on a job
+	GS.load_game()
+	GS.start_day()
+	var busy := 0
+	var seen_ := 0
+	for i in 600:
+		GS.advance(1.0)
+		for r in GS.company.riders():
+			if GS.company.idle(r) == "":
+				seen_ += 1
+				busy += int(not r.trip.is_empty())
+	ok(busy > seen_ * 0.75, "on a job %d%% of the time" % (busy * 100 / maxi(1, seen_)))
+	print("on a job %d%% of the time" % (busy * 100 / maxi(1, seen_)))
+	# broke: nobody leaves, but they stay home, and there is no debt
 	c = GS.company
 	for r in c.riders():
-		r.off = true
 		r.trip = {}
 	c.today = 0
-	c.worked = Company.CLOSE
+	c.hours = Company.FULL_DAY
 	var team := c.staff.size()
-	var firm: Dictionary = c.pack().duplicate(true)
 	GS.money = 10
 	GS.bank.savings = 50000
 	c.settle(GS.day + 1)
 	ok(team > 0 and c.staff.size() == team and c.hq != "" and c.last < -10 and GS.money == 0 and GS.bank.savings == 50010 + c.last, "company bills reach into the savings too: %d" % c.last)
-	GS.company = Company.new()
-	c = GS.company
-	firm.merge({"till": 300, "spent": 120})
-	GS.money = 5
-	c.unpack(firm)
-	ok(GS.money == 185 and c.today == 180, "an old save's till is paid out to you")
 	c.today = 0
+	c.hours = Company.FULL_DAY
 	GS.bank.savings = 0
 	GS.money = 0
-	c.worked = Company.CLOSE
 	c.settle(GS.day + 1)
-	ok(GS.money == 0 and GS.bank.savings == 0 and c.staff.is_empty() and c.hq == "" and c.count("song110", true) == 1, "broke: only what you own is left")
-	# what a company earns, small and large
-	for plan in [["of_giangvo", ["giangvo"], 3], ["of_longbien", ["battrang", "longbien"], 6], ["of_haiba", ["giangvo", "langha", "badinh", "chohom"], 12]]:
-		GS.reset()
-		GS.start_day()
-		GS.money = 90000
-		c = GS.company
-		c.found("X", Color.RED)
-		c.take_office(plan[0])
-		for d in plan[1]:
-			c.add_depot(d)
-		var spare := 0
-		for i in plan[2]:
-			c.add_bike("song110", false)
-			c.hire(c._person("rider", "R%d" % i))
-		GS.end_day()
-		GS.close_day()
-		var sum := 0
-		for i in 10:
+	ok(GS.money == 0 and GS.bank.savings == 0 and c.staff.size() == team and c.hq == "" and c.at_work() == 0, "broke: the office is gone, the people stay")
+	c.hq = "of_giangvo"
+	ok(c.at_work() == 0, "but nobody works a day without the last one's pay")
+	c.hours = Company.FULL_DAY
+	c.hq_paid = true
+	c.settle(GS.day + 1)
+	ok(GS.money == 0 and c.at_work() == c.riders().size(), "and the day after they are back")
+	# a company from when it had warehouses and bikes of its own
+	GS.reset()
+	GS.start_day()
+	GS.money = 500
+	c = GS.company
+	c.unpack({"registered": true, "name": "Cũ", "color": "3a8fe0", "hq": "of_phoco", "hq_owned": ["of_phoco"], "hq_paid": true, "depots": {"ga": true}, "fleet": [{"model": "trau150", "own": true, "paid": true}, {"model": "song110", "own": false, "paid": true}],
+		"staff": [{"name": "Lan", "role": "rider", "pace": 1.15, "care": 0.9, "wage": 90.0, "depot": "ga", "bike": "trau150", "know": {"heavy": 200.0}, "days": 8.0, "paid": true}, {"name": "Hùng", "role": "rider", "pace": 0.9, "care": 0.5, "wage": 70.0, "depot": "ga", "bike": "", "know": {}, "days": 1.0},
+			{"name": "Oanh", "role": "dispatcher", "pace": 1.0, "care": 0.5, "wage": 160.0, "days": 3.0}],
+		"today": 40.0, "drops": 9.0, "last": 100.0, "earned": 900.0, "worked": 480.0, "news": [], "orders": {"ga": 5.0}, "opened": 1.0, "contracts": [{"who": "X", "depot": "ga"}], "asks": [], "takings": {}, "report": [{"kind": "depot", "id": "ga"}], "till": 300.0, "spent": 120.0})
+	ok(GS.money == 680 and GS.refund == 2200, "the till and the bikes you bought are paid back: %d" % GS.money)
+	ok(c.staff.size() == 3 and c.staff[0].name == "Lan" and c.staff[0].bike == "trau150" and c.staff[0].skill.strength >= 3 and Faces.parts(c.staff[0].face).f and c.at_work() == 2 and c.contracts.is_empty() and c.report.is_empty(), "everybody stays, on a bike of their own")
+	GS.refund = 0
+	GS.advance(360.0)
+	ok(c.jobs > 0, "and they go to work")
+	# what a company earns, small and large: left alone, and run with care
+	for plan in [["of_giangvo", 3, 0], ["of_giangvo", 4, 1], ["of_giangvo", 4, 2], ["of_giangvo", 4, 3], ["of_longbien", 7, 1], ["of_haiba", 12, 1], ["of_haiba", 16, 2]]:
+		var made := []
+		for cared in [false, true]:
+			GS.reset()
 			GS.start_day()
-			GS.end_day()
-			GS.close_day()
-			sum += c.last
-		print("company with %d riders at %s: %d a day, bills %d, commute %s" % [plan[2], plan[0], sum / 10, c.daily(), c.depots.keys().map(func(d): return roundi(c.commute(d)))])
-		ok(sum > 0 and c.staff.size() == plan[2], "it pays")
+			GS.money = 90000
+			c = GS.company
+			c.found("X", Color.RED)
+			c.take_office(plan[0])
+			for i in plan[1]:
+				c.rng.seed = 100 + i # the same people either way
+				c.hire(c._person("rider", "R%d" % i, plan[2]))
+			c.rng.seed = 11
+			var sum := 0
+			var bonus := 0
+			var done := 0
+			var least := INF
+			for i in 15:
+				GS.start_day()
+				if cared:
+					_run_well(c)
+				GS.advance(720.0)
+				bonus += c.bonus
+				done += c.jobs
+				GS.end_day()
+				GS.close_day()
+				if i > 0:
+					sum += c.last
+					least = minf(least, c.last)
+			made.append(sum / 14)
+			print("%d %ss, %s: %d a day (worst %d), bills %d, bonuses %d, %.1f jobs each" % [plan[1], Company.GRADES[plan[2]].name, "run well" if cared else "left alone", sum / 14, least, c.daily(), bonus / 15, done / 15.0 / plan[1]])
+			ok(sum > 0 and c.staff.size() == plan[1], "it pays")
+		ok(made[1] > made[0] * 1.15 and made[1] < made[0] * 2.0, "and more when you see to it: %s" % [made])
 	ok(GS.won, "twelve riders make you the biggest")
 	# a save from when a company was only a button
 	GS.reset()
@@ -1797,6 +2040,10 @@ func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
 	var via := south.filter(func(a): return g.path_to(market, a).edges.any(func(ei): return g.edges[ei].name == "Cầu Vĩnh Tuy"))
 	ok(via.size() > south.size() / 2, "%d of them over the new bridge" % via.size())
 	ok(city.fields.any(func(f): return f[0].y > 460.0), "rice in the south")
+	ok(FarBank.GROWN.size() == FarBank.RICE.size() and range(1, 6).all(func(i): return FarBank.GROWN[i] > FarBank.GROWN[i - 1]) and FarBank.SEEDLINGS < FarBank.GROWN[0], "the riper the rice, the taller")
+	var out := city.field_spots()
+	ok(out.size() > 40 and out.all(func(a): return city.rice_at(a.stop) == Vector2.ZERO and a.off < 90.0), "%d places to deliver to on the banks" % out.size())
+	ok(CityBuilder.mire(0.3) == 0.0 and CityBuilder.mire(5.0) > 0.4, "fields are dry at the edge and deep in the middle")
 	for e in g.decks:
 		if e.bridge:
 			ok(absf(e.lift(0.0) - Terrain.h(e.pa)) < 0.06 and e.lift(e.length) < 0.01, "%s meets the road at both ends" % e.name)
@@ -2051,6 +2298,26 @@ func _calendar() -> void:
 	for k in GS.JOBS:
 		var p := GS.special_job(k)
 		ok(p.kind == k and p.fee > 80 and p.due > GS.minute + p.direct and GS.has_job(p.from), "a %s to move for %d" % [k, p.fee])
+	# one fall is the end of anything fragile, and only of that
+	for k in ["vase", "fish", "ceramic", "cake"]:
+		GS.reset()
+		GS.start_day()
+		var odd := GS.make_parcel(k, CityData.WAREHOUSES[0])
+		var plain_one := GS.make_parcel("document", CityData.WAREHOUSES[0])
+		GS.cargo = [odd, plain_one]
+		GS.route = [{"pkg": odd.id}, {"pkg": plain_one.id}]
+		GS.streak = 3
+		var heard := []
+		var hear := func(what, _why): heard.append(what)
+		GS.broke.connect(hear)
+		var purse := GS.money
+		GS.hurt(4.0)
+		ok(GS.cargo.size() == 2, "a knock alone does not break the %s" % odd.name)
+		GS.fall(3.0)
+		GS.broke.disconnect(hear)
+		var gone: bool = k in ["vase", "fish"]
+		ok(GS.breaks(odd) == gone and GS.cargo.has(odd) != gone and GS.cargo.has(plain_one), "a fall with the %s" % odd.name)
+		ok(GS.route.size() == (1 if gone else 2) and GS.day_log.failed == int(gone) and heard.size() == int(gone) and (GS.streak == 0) == gone and GS.money == purse, "and what comes of it: %s" % [heard])
 	GS.reset()
 	GS.start_day()
 	var a: Dictionary = GS.city.addresses[40]
@@ -2131,7 +2398,7 @@ func _calendar() -> void:
 	GS.start_day(true)
 	ok(GS.day == 3 and GS.minute == 720.0, "or sleep in and start at noon")
 	GS.up.stamina = 2
-	ok(GS.effort(1000.0) < 1000.0 / GS.STAMINA_RANGE * 0.75, "the stamina upgrade makes a difference")
+	ok(GS.effort(1000.0) < 1000.0 / GS.STAMINA_RANGE * 0.86, "the stamina upgrade makes a difference")
 	GS.shift_over.disconnect(bell)
 	GS.reset()
 	GS.start_day()
@@ -2341,3 +2608,53 @@ func _new_places(g: RoadGraph, city: CityBuilder) -> void:
 		ok(seen.size() == CityData.DISTRICTS.size(), "parcels go to every district")
 		ok(been > places.size() * (0.9 if total else 0.75), "and to %d of %d landmarks" % [been, places.size()])
 	GS.delivered_total = were
+
+## Road lines run on past a side street, and stop only where big roads cross, at zebras and at roundabouts.
+func _road_lines(g: RoadGraph) -> void:
+	var seen := {}
+	for n in g.nodes.size():
+		var arms: Array = Array(g.node_edges[n]).map(func(i): return g.edges[i]).filter(func(e): return e.type > 0 and not e.deck)
+		var on := arms.filter(func(e): return g.through(n, e))
+		ok(on.size() in [0, 2], "a road goes on with another, or not at all")
+		if arms.size() > 3 or g.rings.has(n):
+			ok(on.is_empty(), "lines stop where big roads cross")
+		for e: RoadGraph.Edge in on:
+			var ends: Array = g.lines(e).map(func(q): return q.x if e.a == n else e.length - q.y)
+			ok(0.0 in ends or ends.is_empty(), "the lines of %s run through the junction" % e.name)
+		var kind := "%d arms, %s, %s%s%s" % [arms.size(), "on" if on.size() else "stop", "lights" if g.signals.has(n) else "free", ", zebra" if g.big.has(n) else "", ", avenue" if on.any(func(e): return e.type == CityData.AVENUE) else ""]
+		if arms.size() > 1:
+			seen[kind] = seen.get(kind, []) + [g.nodes[n].round()]
+	for e in g.streets:
+		for q: Vector2 in g.lines(e):
+			ok(q.x >= 0.0 and q.y <= e.length + 0.01 and q.y > q.x, "a line stays on its road")
+	if "--lines" in OS.get_cmdline_user_args():
+		for k in seen:
+			print("%s: %d, %s" % [k, seen[k].size(), seen[k].slice(0, 4)])
+
+## Every passenger has a face of their own that suits them, their name and their ride.
+func _faces() -> void:
+	for trip in Fares.TRIPS.keys() + [""]:
+		ok(trip == "" or Faces.CAST.has(trip), "somebody to go on every trip: " + trip)
+		for temper in Fares.TEMPERS:
+			var seen := {}
+			for i in 40:
+				var c := Faces.cast(trip, temper, Models.SHIRTS[i % 4], i * 7919 + 5)
+				var p := Faces.parts(c.face)
+				var name_: String = c.name
+				ok(p.old or not name_.begins_with("Bà ") and not name_.begins_with("Ông "), "only the old are called Bà or Ông: %s" % name_)
+				if name_.begins_with("Bà ") or name_.begins_with("Cô ") or name_.begins_with("Chị "):
+					ok(p.f and not p.young, "%s is a woman" % name_)
+				if name_.begins_with("Ông ") or name_.begins_with("Chú ") or name_.begins_with("Anh "):
+					ok(not p.f and not p.young, "%s is a man" % name_)
+				ok(not p.f or p.beard == "", "no beards on women")
+				if trip == "study":
+					ok(p.young, "students are young")
+				if trip in ["market", "village", "temple"]:
+					ok(p.hair == p.fuzz, "nobody dyes their hair for %s" % trip)
+				var small := Faces.draw(c.face)
+				var big := Faces.draw(Faces.big(c.face))
+				ok(small.get_size() == Vector2i(11, 11) and big.get_size() == Vector2i(Faces.WIDE, Faces.HIGH), "drawn at both sizes")
+				ok(Faces.draw(Faces.big(c.face)).get_data() == big.get_data(), "the same person looks the same again")
+				ok(Faces.draw(Faces.big(c.face, 1)).get_data() != Faces.draw(Faces.big(c.face, -1)).get_data() or p.mask and p.eyes == "shades", "you can tell when they are glad")
+				seen[big.get_data()] = true
+			ok(seen.size() == 40, "forty different people for %s, %s: %d" % [trip, temper, seen.size()])

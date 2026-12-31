@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://uxmubo2y1nj7"
-path="res://.godot/imported/bike_song110.png-512c72d42a71ecb4bf47dcc6c5269ac2.ctex"
+uid="uid://cn4xj6bnmw3sr"
+path="res://.godot/imported/gear_depot.png-f1b10a7cd4d8365a2c3e79cc17c01a29.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/bike_song110.png"
-dest_files=["res://.godot/imported/bike_song110.png-512c72d42a71ecb4bf47dcc6c5269ac2.ctex"]
+source_file="res://assets/icons/gear_depot.png"
+dest_files=["res://.godot/imported/gear_depot.png-f1b10a7cd4d8365a2c3e79cc17c01a29.ctex"]
 
 [params]
 

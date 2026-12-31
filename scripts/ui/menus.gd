@@ -266,7 +266,7 @@ const KEYS := [["W S", "throttle, brake"], ["A D", "steer"], ["Space", "slide"],
 	["C", "look back"], ["V", "next camera (3)"], ["Wheel", "zoom view or phone map"], ["G X", "take a ride, or not"], ["P", "phone up, down"], ["H", "horn"], ["R", "next radio station"], ["M", "sound on, off"], ["F11", "full screen"], ["Esc", "pause"]]
 
 const THUMBS := [["Joystick", "up to go, down to"], ["", "brake, sides to steer"], ["horn", "horn"], ["map", "route planner"], ["camera", "next camera (3)"],
-	["Drag", "turn the camera"], ["Pinch", "zoom view or map"], ["Green", "button: enter, buy"], ["Phone", "tap the tab to fold"], ["bell", "job alerts on, off"], ["pause", "pause, radio, sound"]]
+	["Drag", "turn the camera"], ["Pinch", "zoom view or map"], ["Green", "button: enter, buy"], ["Phone", "tap the tab to fold"], ["bell", "job alerts on, off"], ["way", "navigation on, off"], ["pause", "pause, radio, sound"]]
 
 func _controls(s: Rect2) -> void:
 	_head(s, "Controls")

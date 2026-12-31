@@ -447,17 +447,28 @@ func _row(r: Rect2, p: Dictionary, on_bike: bool) -> void:
 		var x := r.end.x - 10 - width(due)
 		text_right(Vector2(x, at.y), fee, GOLD if ok else DIM)
 		x -= width(fee) + 6
-		if p.slots > 1:
+		if p.slots > 0:
 			text_right(Vector2(x, at.y), "x%d" % p.slots, TEXT if ok else RED)
 			x -= width("x%d" % p.slots) + 5
+		if GS.breaks(p):
+			Glyphs.put(self, "fragile", at + Vector2(15, 4))
+			at.x += 12
 		text(at + Vector2(15, 0), fit(p.label, x - at.x - 15), TEXT if ok else DIM)
 		return
 	icon_pkg(r.position + Vector2(4, 4), Color(k.col))
-	text(r.position + Vector2(17, 1), fit(p.name, r.size.x - 26 - width(fee)), Color(k.col) if ok else DIM) # the colour tells its kind
+	var name_room := r.size.x - 26 - width(fee)
+	if GS.breaks(p): # a glass before its name, and the word where there is room
+		var x := r.position.x + 17
+		Glyphs.put(self, "fragile", Vector2(x, r.position.y + 5))
+		text(Vector2(x + 13, r.position.y + 1), fit(p.name, name_room - 13), Color(k.col) if ok else DIM)
+		if width(p.name) + 19 + width("Fragile") <= name_room:
+			text(Vector2(x + 19 + width(p.name), r.position.y + 1), "Fragile", RED)
+	else:
+		text(r.position + Vector2(17, 1), fit(p.name, name_room), Color(k.col) if ok else DIM) # the colour tells its kind
 	text_right(Vector2(r.end.x - 4, r.position.y + 1), fee, GOLD if ok else DIM)
 	draw_rect(Rect2(r.position + Vector2(4, 19), Vector2(9, 9)), CityData.DISTRICT_COLORS[p.district])
-	text(r.position + Vector2(17, 15), fit(p.label, r.size.x - 27 - width(due) - (width("x%d" % p.slots) + 5 if p.slots > 1 else 0.0)), DIM)
-	if p.slots > 1:
+	text(r.position + Vector2(17, 15), fit(p.label, r.size.x - 27 - width(due) - (width("x%d" % p.slots) + 5 if p.slots > 0 else 0.0)), DIM)
+	if p.slots > 0:
 		text_right(Vector2(r.end.x - 9 - width(due), r.position.y + 15), "x%d" % p.slots, TEXT if ok else RED)
 	text_right(Vector2(r.end.x - 4, r.position.y + 15), due, due_col)
 
@@ -624,7 +635,7 @@ func _job_card(q: Rect2, w: Fares.Waiting) -> void:
 	var at := q.position
 	hit(q, func(): pass)
 	box(q, PANEL2, RIDE_COL)
-	Glyphs.put(self, "face", at + Vector2(6, 7), 2)
+	Glyphs.put(self, Faces.big(w.face), at + Vector2(5, 7))
 	text(at + Vector2(29, 3), fit("%s (%s)" % [w.name, Fares.TEMPERS[w.temper].tag], q.size.x - 34), TEXT)
 	text(at + Vector2(29, 17), "taken" if mine else "until " + GS.clock_text(w.until), LIME if mine else DIM)
 	text_right(Vector2(q.end.x - (26 if mine else 6), at.y + 17), GS.cash(w.fee), GOLD)
@@ -737,7 +748,7 @@ func _draw_route(r: Rect2) -> void:
 					text_right(rr.position + Vector2(rr.size.x - 15, -1), GS.clock_text(eta), _due_col(p, eta))
 			else:
 				var p := GS.poi(s.poi)
-				place_badge(rr.position + Vector2(9, floorf(rh * 0.5) - 1), p.kind, MapView.poi_col(p))
+				place_badge(rr.position + Vector2(9, floorf(rh * 0.5) - 1), p.kind, MapView.poi_col(p), p.get("face", ""))
 				text(rr.position + Vector2(21, -1 if rh < 20 else 0), fit(p.name, rr.size.x - 54 if rh < 20 else rr.size.x - 36), TEXT)
 				if rh >= 20:
 					text(rr.position + Vector2(21, 12), GS.clock_text(eta), DIM)
