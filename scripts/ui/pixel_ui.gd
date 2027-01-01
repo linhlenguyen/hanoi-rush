@@ -398,7 +398,7 @@ func bike_bars(id: String, at: Vector2, long: float, step := 11.0) -> void:
 		var s: Array = BIKE_BARS[n]
 		var y := at.y + n * step
 		text(Vector2(at.x, y - 2), s[0], DIM)
-		var v := GS.strength(id) if s[1] == "carry" else GS.handling(id) if s[1] == "nimble" else GS.stat(s[1], id)
+		var v := GS.strength(id) if s[1] == "carry" else GS.handling(id) if s[1] == "nimble" else GS.stat(s[1], id) + (GS.boon("slots") if s[1] == "slots" else 0.0)
 		var q := Rect2(at.x + 88, y + 3, long, 5)
 		labels["bar " + s[0]] = q
 		if s[1] == "fill": # what a kilometre costs, the shorter the better
@@ -408,9 +408,66 @@ func bike_bars(id: String, at: Vector2, long: float, step := 11.0) -> void:
 			bar(q, (v - s[2]) / (s[3] - s[2]), LIME)
 			bar(Rect2(q.position, Vector2(floorf(long * clampf((g - s[2]) / (s[3] - s[2]), 0.0, 1.0)), 5)), 1.0, GREEN)
 
-func upgrade(r: Rect2, id: String, cb: Callable) -> void:
-	var u: Dictionary = GS.UPGRADES[id]
-	item(r, skill_icon(id), u.name, u.desc, GS.up[id], u.cost.size(), GS.upgrade_cost(id), cb)
+## The gyms' skill tree: an icon for each node and its levels below it. `pick` is told of a tap on one.
+func tree(r: Rect2, chosen: String, pick: Callable) -> void:
+	var at := GymTree.spots(r)
+	var high := r.size.y > r.size.x
+	for id in at: # the ways from one to the next, lit once they are open
+		for k in GymTree.NODES[id].from:
+			var a: Vector2 = at[k]
+			var b: Vector2 = at[id]
+			var on: bool = GS.up[k] >= mini(GymTree.OPENS, GymTree.peak(k))
+			var col: Color = GymTree.PATHS[GymTree.NODES[id].path].col if on else LINE
+			if k == "stamina": # out of the sides of the first one
+				a += Vector2(8.0 * signf(b.x - a.x), 0) if high else Vector2(0, 8.0 * signf(b.y - a.y))
+			var turn := ((a + b) * 0.5).floor()
+			var bends := [a, Vector2(a.x, turn.y), Vector2(b.x, turn.y), b] if high else [a, Vector2(turn.x, a.y), Vector2(turn.x, b.y), b]
+			for i in 3:
+				draw_rect(Rect2(bends[i], Vector2.ZERO).expand(bends[i + 1]).grow(1.0), col)
+	for p in GymTree.PATHS:
+		if p != "start": # its name, beside where it ends
+			var last: String = GymTree.NODES.keys().filter(func(id): return GymTree.NODES[id].path == p)[-1]
+			var q: Vector2 = at[last]
+			var says: String = GymTree.PATHS[p].name
+			var wide := width(says)
+			q = q + Vector2(20, -8) if high else Vector2(clampf(q.x - wide * 0.5, r.position.x, r.end.x - wide), q.y - 33)
+			text(q, says, GymTree.PATHS[p].col)
+	for id in at:
+		node(at[id], id, id == chosen, pick.bind(id))
+
+## The same where there is little room: a row for each path. Returns where it ends.
+func tree_rows(p: Vector2, wide: float, chosen: String, pick: Callable) -> float:
+	var beside := wide > 270.0 # its name goes before the row, or else above it
+	var gap := minf(40.0, floorf((wide - 96.0) / 5.0)) if beside else (wide - 28.0) / 5.0
+	var y := p.y
+	for path in GymTree.PATHS:
+		var ids: Array = GymTree.NODES.keys().filter(func(id): return GymTree.NODES[id].path == path)
+		var x := p.x + 14.0
+		if beside:
+			text(Vector2(p.x, y + 7), GymTree.PATHS[path].name, GymTree.PATHS[path].col)
+			x = p.x + wide - 14.0 - 5 * gap
+		elif path != "start":
+			text(Vector2(p.x, y - 1), GymTree.PATHS[path].name, GymTree.PATHS[path].col)
+			y += 13.0
+		for i in ids.size():
+			node(Vector2(floorf(x + i * gap), y + 16.0), ids[i], ids[i] == chosen, pick.bind(ids[i]))
+		y += 36.0
+	return y
+
+func node(c: Vector2, id: String, chosen: bool, cb: Callable) -> void:
+	var t := Rect2(c - Vector2(14, 16), Vector2(28, 28))
+	var n := GymTree.peak(id)
+	var col: Color = GymTree.PATHS[GymTree.NODES[id].path].col
+	var open_ := GymTree.is_open(id, GS.up)
+	var over := hit(Rect2(c - Vector2(17, 17), Vector2(34, 36)), cb)
+	labels["node " + id] = t
+	var edge := Color.WHITE if chosen or over else GOLD if n == 1 and open_ else col if open_ else LINE
+	rbox(t, col.darkened(0.65) if GS.up[id] > 0 else PANEL2 if open_ else INK, 5, edge, 2 if chosen else 1)
+	draw_texture(skill_icon(id), t.position + Vector2(2, 2), Color.WHITE if open_ else Color(0.45, 0.47, 0.52))
+	for i in n:
+		draw_rect(Rect2(c.x - n * 3 + i * 6, c.y + 14, 5, 4), LINE.lightened(0.15) if open_ else LINE)
+		if i < GS.up[id]:
+			draw_rect(Rect2(c.x - n * 3 + i * 6, c.y + 14, 5, 4).grow(-0.5), col)
 
 func fresh() -> void: ## call first in _draw
 	hot.clear()

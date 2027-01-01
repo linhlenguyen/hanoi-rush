@@ -454,7 +454,7 @@ func _chat(p: Dictionary, v: float, dt: float) -> void:
 	game.trouble.shout(player, line, Color("bfe8ff"))
 	_next_talk = Trouble.reading(line) + rng.randf_range(TALK_GAP[0], TALK_GAP[1])
 
-const WET := ["drizzle", "rain", "thunder", "storm", "typhoon"]
+const WET := ["drizzle", "rain", "thunder", "storm", "typhoon", "super"]
 var _sky_was := ""
 var _turned := ""                  ## what the weather has just turned to, until somebody has said so
 
@@ -488,7 +488,7 @@ func _about(p: Dictionary, v: float) -> Array:
 	var sky := _sky()
 	if sky != "":
 		out.append(sky)
-	if sky in ["thunder", "storm", "typhoon"]:
+	if sky in ["thunder", "storm", "typhoon", "super"]:
 		out.append("rain")
 	elif h > 11.0 and h < 15.0 and sky == "sunny":
 		out.append("heat")
@@ -580,7 +580,7 @@ func _seat(p: Dictionary, v: float, braking: bool, dt: float) -> void:
 				if p.fun > 0.5 and rng.randf() < dt * 0.08:
 					_speak("happy")
 	if p.cond < _cond: # you have learned to ride smoothly
-		p.cond = lerpf(p.cond, _cond, 0.2 * GS.up.calm)
+		p.cond = lerpf(p.cond, _cond, GS.boon("calm"))
 	p.cond = maxf(0.0, p.cond)
 	_cond = p.cond
 	if p.cond < QUITS and player.down <= 0.0:

@@ -284,8 +284,8 @@ func _dot_under(m: Vector2):
 			least = d
 			best = p
 	caller = null
-	for w in game.fares.on_offer():
-		var d := map.to_map(w.spot.stop).distance_to(m)
+	for w in game.fares.on_offer() if wid == "" else []:
+		var d := map.to_map(w.spot.stop).distance_to(m) * 0.6 # they are bigger than a dot
 		if d < least and map.shows(w.spot.stop):
 			least = d
 			best = null
@@ -298,7 +298,7 @@ func _dot_under(m: Vector2):
 			caller = null
 			stuck = true
 	for p in GS.city.pois: # a shop icon in front
-		if (best != null or caller != null or stuck) and MapView.listed(p) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) < least:
+		if (best != null or caller != null or stuck) and MapView.listed(p) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) * (0.6 if p.kind == "warehouse" else 1.0) < least:
 			best = null
 			caller = null
 			stuck = false
@@ -347,7 +347,7 @@ func _draw() -> void:
 		chosen = null
 	if caller != _let_go:
 		_let_go = null
-	who = caller if caller != null and caller != _let_go else chosen
+	who = null if wid != "" else caller if caller != null and caller != _let_go else chosen
 	if not stuck:
 		_stuck_off = false
 	needy = who == null and game.errand.on_offer() and (game.errand.booked or stuck and not _stuck_off)
@@ -472,6 +472,11 @@ func _row(r: Rect2, p: Dictionary, on_bike: bool) -> void:
 		text_right(Vector2(r.end.x - 9 - width(due), r.position.y + 15), "x%d" % p.slots, TEXT if ok else RED)
 	text_right(Vector2(r.end.x - 4, r.position.y + 15), due, due_col)
 
+## What a place takes up on the map.
+func _sign(p: Dictionary) -> Rect2:
+	var half := MapView.BIG if p.kind == "warehouse" else 7.0
+	return Rect2(map.to_map(p.stop) - Vector2(half, half), Vector2(half, half) * 2.0)
+
 func _draw_map(r: Rect2) -> void:
 	box(r, INK)
 	map.layout(r.grow(-3))
@@ -486,15 +491,17 @@ func _draw_map(r: Rect2) -> void:
 	elif needy and not game.errand.booked:
 		_draw_errand()
 	map.sellers(self)
-	map.calls(self, game)
+	map.shrines(self)
 	map.stuck(self, game)
-	for p in GS.city.pois:
-		if not map.shows(p.stop) or not MapView.listed(p):
-			continue
-		var c := map.to_map(p.stop)
-		var a := Rect2(c - Vector2(7, 7), Vector2(14, 14))
-		var over := hit(a, func(): GS.toggle_poi(p.id); replan())
-		map.poi(self, p, over)
+	for depots in [false, true]: # warehouses are bigger, and over the rest
+		for p in GS.city.pois:
+			if not map.shows(p.stop) or not MapView.listed(p) or (p.kind == "warehouse") != depots:
+				continue
+			var a := _sign(p)
+			var over := hit(a, func(): GS.toggle_poi(p.id); replan())
+			map.poi(self, p, over, false, true)
+	if wid == "": # at a warehouse it is all about parcels
+		map.calls(self, game)
 	map.news(self)
 	if wid != "": # where everything on offer here has to go, framed in yellow over all else
 		for p in GS.offers[wid]:
@@ -536,7 +543,7 @@ func _draw_map(r: Rect2) -> void:
 		hit(Rect2(map.to_map(spot.stop) - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _dot_click(spot)[2])
 	if caller != null:
 		var c := map.to_map(caller.spot.stop).floor()
-		hit(Rect2(c - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _fetch.bind(caller))
+		hit(Rect2(c - Vector2(11, 11), Vector2(22, 22)).grow(4 if Touch.on() else 0), _fetch.bind(caller))
 	if stuck:
 		var c := map.to_map(game.errand.job.spot.stop).floor()
 		hit(Rect2(c - Vector2(8, 8), Vector2(16, 16)).grow(5 if Touch.on() else 0), _help)
@@ -545,11 +552,17 @@ func _draw_map(r: Rect2) -> void:
 		draw_rect(Rect2(c - Vector2(11, 11), Vector2(23, 23)), Color.WHITE, false, 2.0)
 	elif who == null and not stuck:
 		for p in GS.city.pois:
-			if MapView.listed(p) and Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
+			if MapView.listed(p) and _sign(p).has_point(mouse):
 				var tip: String = ("Yours: " if p.kind == "home" and GS.mine(p.id) else {"home": "To rent: ", "gym": "Training: ", "gear": "Hats and clothes: ", "tech": "Watches and phones: ", "bank": "Bank: "}.get(p.kind, "")) + p.name + (", %s a night" % GS.cash(p.data.rent) if p.kind == "home" and not GS.mine(p.id) else "") + (", closed until 06:00" if p.kind == "warehouse" and not GS.depot_open(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
 				tip = fit(Touch.words(tip), r.size.x - 14)
 				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
 				text(r.position + Vector2(6, 3), tip, TEXT)
+		if GS.prayed_on != GS.day:
+			for p in GS.shrines:
+				if Rect2(map.to_map(p.stop) - Vector2(6, 6), Vector2(12, 12)).has_point(mouse):
+					var tip := fit("Pray for a free boost: " + p.name, r.size.x - 14)
+					draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
+					text(r.position + Vector2(6, 3), tip, TEXT)
 	_draw_notes(Rect2(r.position.x, r.end.y + 2, r.size.x, _notes.size() * 14.0 + 35.0))
 
 ## A yellow frame with a soft glow round a parcel's address, `half` the size of what is in it.
@@ -572,7 +585,7 @@ func _draw_trip(w: Fares.Waiting) -> void:
 		if map.shows(p):
 			var c := map.to_map(p).floor()
 			if i == 0:
-				draw_rect(Rect2(c - Vector2(9, 9), Vector2(19, 19)), GOLD, false, 2.0)
+				draw_rect(Rect2(c - Vector2(14, 14), Vector2(28, 28)), GOLD, false, 2.0)
 
 ## A flag wherever they get off, over every other icon.
 func _draw_flags(w: Fares.Waiting) -> void:
@@ -584,7 +597,8 @@ func _draw_flags(w: Fares.Waiting) -> void:
 			draw_rect(Rect2(c + Vector2(1, -12), Vector2(10, 8)), INK)
 			draw_rect(Rect2(c + Vector2(1, -11), Vector2(9, 6)), RIDE_COL)
 
-const RIDE_COL := Color("56c8ff")
+const RIDE_COL := Color("1f5fe0")    ## the way a passenger wants to go
+const RIDE_TEXT := Color("56c8ff")
 const HELP_COL := Color("ffb45a")
 
 ## Somebody stuck, the nearest place that has what they need, and the way between.
@@ -653,7 +667,7 @@ func _job_card(q: Rect2, w: Fares.Waiting) -> void:
 	var ways := [["From", w.spot.label, _trip[1]], ["To", _ends(w), _trip[2]]]
 	for i in 2:
 		var l: Dictionary = ways[i][2]
-		text(Vector2(at.x + 6, y), ways[i][0], GOLD if i == 0 else RIDE_COL)
+		text(Vector2(at.x + 6, y), ways[i][0], GOLD if i == 0 else RIDE_TEXT)
 		text_right(Vector2(q.end.x - 6, y), "%s, %d min" % ["%.1f km" % (l.dist / 1000.0) if l.dist >= 100.0 else "%d m" % (ceili(l.dist / 10.0) * 10), maxi(1, ceili(l.time * GS.MIN_PER_SEC))], DIM)
 		if i == 0:
 			text(Vector2(at.x + 6, y + 13), fit(ways[i][1], q.size.x - 12), TEXT)

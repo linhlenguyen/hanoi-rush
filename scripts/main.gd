@@ -20,6 +20,7 @@ var intrigue := Intrigue.new() ## passengers with a secret
 var errand := Errand.new()     ## someone stuck at the roadside
 var mates := Mates.new()       ## riders who help you if you wear their gear, and racers
 var roadworks := Roadworks.new()
+var havoc := Havoc.new()
 var convoy := Convoy.new()     ## special guests under escort, now and then
 var emergency := Emergency.new() ## ambulances, fire engines and police cars on call
 var festive := Festive.new()   ## what the streets wear on special days
@@ -160,6 +161,8 @@ func _ready() -> void:
 	festive.setup(self)
 	world.add_child(roadworks)
 	roadworks.setup(self)
+	world.add_child(havoc)
+	havoc.setup(self)
 	world.add_child(convoy)
 	convoy.setup(self)
 	world.add_child(emergency)
@@ -560,8 +563,8 @@ func _storm(dt: float) -> void:
 			Sfx.play("thunder", 1.0 if electric else -2.0, randf_range(0.85, 1.1))
 	var k := GS.weather.kind(GS.minute)
 	if k != _sky:
-		if _sky != "" and k in ["fog", "drizzle", "rain", "thunder", "storm", "typhoon"]:
-			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "thunder": "Thunderstorm! Stay off open fields, low streets flood", "storm": "Storm! Strong gusts, and low streets will flood", "typhoon": "Typhoon! The wind will shove you, worst on the bridges"}[k], GS.INFO)
+		if _sky != "" and k in ["fog", "drizzle", "rain", "thunder", "storm", "typhoon", "super"]:
+			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "thunder": "Thunderstorm! Stay off open fields, low streets flood", "storm": "Storm! Strong gusts, and low streets will flood", "typhoon": "Typhoon! The wind will shove you, worst on the bridges", "super": "Super typhoon! Watch out for falling trees and flying roofs"}[k], GS.BAD if k == "super" else GS.INFO)
 		_sky = k
 
 func _make_markers() -> void:
@@ -586,6 +589,13 @@ func _make_markers() -> void:
 		elif p.kind == "office":
 			n.set_meta("office", p.id)
 			n.hide()
+	for p in GS.shrines:
+		var n := _marker(Blessing.COL, 2.6, 4.0)
+		n.position = Vector3(p.stop.x, 0.07 + Terrain.h(p.stop), p.stop.y)
+		world.add_child(n)
+		_poi_rings.append(n)
+		_float_sign(n, "temple", Blessing.COL)
+		n.set_meta("shrine", true)
 	_ribbon.material_override = Models.marker_material(Color("35e07c"), 2)
 	_ribbon.mesh = ArrayMesh.new()
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -710,6 +720,7 @@ func _title() -> void:
 	festive.clear()
 	GS.works = []
 	roadworks.clear()
+	havoc.clear()
 	traffic.fans = 0.0
 	traffic.player_pos = player.pos
 	traffic.refill()
@@ -773,6 +784,22 @@ func _test_ride() -> void:
 	traffic.player_pos = player.pos
 	traffic.refill()
 
+## Puts the rider at the side of the road nearest to p, and returns which way they face.
+func _kerbside(p: Vector2) -> Vector2:
+	var best: RoadGraph.Edge = null
+	var least := INF
+	for e in graph.streets:
+		if e.rail or e.closed or e.shut or e.length < 14.0:
+			continue
+		var far := Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) - e.half * 0.5
+		if far < least:
+			least = far
+			best = e
+	var side := 1.0 if (p - best.pa).dot(best.right) >= 0.0 else -1.0
+	var s := clampf((p - best.pa).dot(best.dir), minf(5.0, best.length * 0.4), best.length - minf(5.0, best.length * 0.4))
+	player.place(best.at(s, side * maxf(0.4, best.half - 0.9)), best.dir * side)
+	return best.dir * side
+
 func begin_day(late := false) -> void:
 	_stop_eating()
 	GS.start_day(late)
@@ -789,7 +816,10 @@ func begin_day(late := false) -> void:
 		bed = city.pois[0]
 	var e := graph.edges[bed.edge]
 	var d: Vector2 = e.dir * bed.side
-	player.place(bed.stop, d)
+	if GS.rough.is_finite(): # you never got there
+		d = _kerbside(GS.rough)
+	else:
+		player.place(bed.stop, d)
 	_bed_wait = 0.0
 	_greet = 0.0
 	player.visible = true
@@ -808,6 +838,7 @@ func begin_day(late := false) -> void:
 	emergency.new_day()
 	intrigue.new_day()
 	festive.dress(GS.events)
+	havoc.clear()
 	roadworks.dress()
 	_fuel_warned = false
 	_ride()
@@ -827,6 +858,7 @@ func _new_date() -> void:
 	errand.new_date()
 	intrigue.new_date()
 	festive.dress(GS.events)
+	havoc.clear()
 	roadworks.dress()
 	train.reset()
 	_announce()
@@ -1119,6 +1151,25 @@ func near_poi() -> Dictionary:
 			return p
 	return {}
 
+## A temple to pray at, or {}.
+func near_shrine() -> Dictionary:
+	for p in GS.shrines:
+		if p.stop.distance_to(player.pos) < Blessing.REACH and player.deck < 0:
+			if GS.prayed_on == GS.day and not city.stall_near(player.pos, player.loc.edge).is_empty(): # done here: lunch
+				return {}
+			return p
+	return {}
+
+func _pray(p: Dictionary) -> void:
+	if GS.prayed_on == GS.day:
+		Sfx.play("deny")
+		return
+	Sfx.play("gong")
+	start_task("Praying at %s" % p.name, 2.2, Blessing.TAKES, func():
+		if GS.pray(p.name):
+			Sfx.play("ding", -4.0)
+		_measure_beds())
+
 const MEAL_SECONDS := 1.8            ## real time a meal takes; the clock runs fast meanwhile
 var _meal := ""
 var _meal_t := 0.0
@@ -1197,6 +1248,8 @@ func use() -> void:
 			Sfx.play("load")
 		elif w != null:
 			Sfx.play("deny")
+		elif not near_shrine().is_empty():
+			_pray(near_shrine())
 		else:
 			_order()
 		return
@@ -1276,6 +1329,7 @@ func _physics_process(dt: float) -> void:
 		mates.step(dt)
 		convoy.step(dt)
 		emergency.step(dt)
+		havoc.step(dt)
 		intrigue.step(dt)
 		traffic_us = lerpf(traffic_us, Time.get_ticks_usec() - t0, 0.01)
 		train.step(dt, GS.minute, player.pos)
@@ -1378,13 +1432,17 @@ func _handover(dt: float) -> void:
 		if hud.prompt == "" and ride != null:
 			hud.prompt_icon = ride.face
 			hud.prompt = fares.offer(ride)
+		var holy := near_shrine()
+		if hud.prompt == "" and not holy.is_empty():
+			hud.prompt_icon = Glyphs.PLACE.temple
+			hud.prompt = "[F] Pray at %s: free, a boost for today" % holy.name if GS.prayed_on != GS.day else "%s: you have prayed today" % holy.name
 		var s := city.stall_near(player.pos, player.loc.edge)
 		if not s.is_empty() and hud.prompt == "":
 			var m: Dictionary = GS.MENU[s[2]]
 			hud.prompt_icon = Glyphs.STALL[s[2]]
 			hud.prompt = GS.no_sale(s[2], s[0])
 			if hud.prompt == "":
-				hud.prompt = "[F] %s  %s%s: %s" % [m.name, GS.tag(GS.price_of(s[2], s[0])), ", %d min" % m.takes if m.gives == "fix" else "", GS.perk_text(m.gives)] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
+				hud.prompt = "[F] %s  %s%s: %s" % [m.name, GS.tag(GS.price_of(s[2], s[0])), ", %d min" % m.takes if m.gives == "fix" else "", (("one too many, you get dizzy" if m.gives == "awake" else "one too many, you get sluggish") if GS.one_too_many(s[2]) else GS.perk_text(m.gives))] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
 		if hud.prompt == "": # someone to talk to comes first: the barriers can be seen anyway
 			for c in train.crossings:
 				if c.closed and c.at.distance_to(player.pos) < 22.0:
@@ -1840,6 +1898,11 @@ func _ground(p: Vector2) -> float:
 			y = maxf(y, e.top(s))
 	return y
 
+## Something has come down in the way: look for another.
+func reroute() -> void:
+	if state == RIDE:
+		_navigate()
+
 func _path_clear() -> void:
 	path_points = PackedVector2Array()
 	path_edges = []
@@ -1860,6 +1923,8 @@ func _measure_beds() -> void:
 			n.visible = n.get_meta("office") == GS.company.hq
 		elif n.has_meta("depot"): # dark once it has closed
 			n.visible = GS.depot_open(n.get_meta("depot"))
+		elif n.has_meta("shrine"): # until you have prayed today
+			n.visible = GS.prayed_on != GS.day
 	_show_company()
 	var ways := graph.explore(player_loc(), GS.minute, GS.pace(), false)
 	var least := [INF, INF]

@@ -390,7 +390,7 @@ func _food() -> Dictionary:
 	var least := 520.0
 	for m in GS.city.seller_marks():
 		var d: float = m[0].distance_to(game.player.pos) + (300.0 - GS.MENU.get(m[1], {}).get("lasts", 0.0)) * 1.4 # a filling meal is worth a detour
-		if m[1] in ["pho", "alley_food", "banh_mi_stand", "banh_mi"] and d < least and not GS.city.shut.has(m[0]) and GS.no_sale(m[1]) == "":
+		if m[1] in ["pho", "alley_food", "banh_mi_stand", "banh_mi"] and d < least and not GS.city.shut.has(m[0]) and GS.no_sale(m[1]) == "" and not GS.one_too_many(m[1]):
 			var l := GS.graph.locate(m[0])
 			var e := GS.graph.edges[l.edge]
 			var side := signf((m[0] - e.at(l.s)).dot(e.right))

@@ -3,6 +3,7 @@ class_name YouScreen extends PixelUI
 
 var planner: Planner
 var _stage := BikeStage.new()
+var _skill := "stamina"         ## the part of the skill tree you are looking at
 var _leaf := {}                 ## slot -> the first of its things to show, for those with several pages
 
 func _ready() -> void:
@@ -41,7 +42,7 @@ func _draw() -> void:
 		top += fifth
 		var more := _taller()
 		_gear_panel(Rect2(6, top + 165, w, 20 + 4 * 36 + more))
-		_skills_panel(Rect2(6, top + 332 + more, w, minf(24 + GS.UPGRADES.size() * 26 + _longer(w), size.y - top - 335 - more)))
+		_skills_panel(Rect2(6, top + 332 + more, w, size.y - top - 335 - more))
 	else:
 		var h := size.y - top - 6
 		var more := floorf((size.x - 640.0) / 3.0)
@@ -53,12 +54,6 @@ func _draw() -> void:
 
 func _taller() -> float: ## for what you wear that needs a second line
 	return MORE * Gear.SLOTS.keys().filter(func(s): return two_lines(GS.worn[s])).size()
-
-func _longer(wide: float) -> float: ## and for training that does
-	var n := 0
-	for u in GS.UPGRADES.values():
-		n += _wrap(u.desc, wide - 40).size() - 1
-	return MORE * n
 
 func _bike_panel(r: Rect2) -> void:
 	box(r)
@@ -152,20 +147,17 @@ func _gear_panel(r: Rect2) -> void:
 func _skills_panel(r: Rect2) -> void:
 	box(r)
 	text(r.position + Vector2(8, 3), "Training", GOLD)
-	text_right(Vector2(r.end.x - 8, r.position.y + 3), "at gyms and clubs", DIM)
-	var y := r.position.y + 21
-	var step := minf(26.0 if tall() else 42.0, floorf((r.size.y - (20 if tall() else 74) - _longer(r.size.x)) / GS.UPGRADES.size()))
-	for id in GS.UPGRADES:
-		var u: Dictionary = GS.UPGRADES[id]
-		draw_texture(skill_icon(id), Vector2(r.position.x + 7, y))
-		_pips(Vector2(r.position.x + 36, y - 1), r.size.x - 44, u.name, GS.up[id], u.cost.size())
-		var say := _wrap(u.desc, r.size.x - 40)
-		for i in say.size():
-			text(Vector2(r.position.x + 36, y + 12 + i * MORE), say[i], DIM)
-		y += step + MORE * (say.size() - 1)
-	if not tall():
-		y += 4
+	text_right(Vector2(r.end.x - 8, r.position.y + 3), "%d/%d levels" % [GymTree.levels(GS.up), GymTree.most()], LIME)
+	var x := r.position.x + 8
+	var y := tree_rows(Vector2(x, r.position.y + 21), r.size.x - 16, _skill, func(id): _skill = id)
+	var n: Dictionary = GymTree.NODES[_skill]
+	text(Vector2(x, y), "%s %d/%d" % [n.name, GS.up[_skill], GymTree.peak(_skill)], GymTree.PATHS[n.path].col)
+	var say := _wrap(GymTree.says(_skill, maxi(1, GS.up[_skill])), r.size.x - 16)
+	for i in say.size():
+		text(Vector2(x, y + 13 + i * MORE), say[i], TEXT if GS.up[_skill] > 0 else DIM)
+	if not tall(): # beside the first of them
+		y = r.position.y + 19
 		for l in [["Level", GS.LEVELS[GS.level()][1]], ["Rating", "%.2f" % GS.rating], ["Deliveries", str(GS.delivered_total)]]:
-			text(Vector2(r.position.x + 8, y), l[0], DIM)
+			text(Vector2(x + 50, y), l[0], DIM)
 			text_right(Vector2(r.end.x - 8, y), l[1], TEXT)
-			y += 15
+			y += 13

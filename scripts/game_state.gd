@@ -80,19 +80,9 @@ const JOBS := ["cake", "fish", "vase", "peach", "fridge"]   ## turn up at a depo
 
 const LEVELS := [[0, "Rookie"], [15, "Regular"], [45, "Pro"], [90, "Street Ace"], [160, "Hanoi Legend"]]
 
-## What you can train, at a gym or a sports club (Gear.GYMS), whatever you ride. Costs in thousand dong, one per level.
-const UPGRADES := {
-	"stamina":  {"name": "Stamina", "desc": "More stamina: +8%, +10%, +12%", "cost": [250, 500, 800]},
-	"strength": {"name": "Strength", "desc": "Heavy loads slow you less", "cost": [110, 280, 600]},
-	"reflex":   {"name": "Street reflexes", "desc": "Harder to fall, get up quicker", "cost": [120, 300, 650]},
-	"hands":    {"name": "Quick hands", "desc": "Faster parcel handover", "cost": [90, 220, 480]},
-	"core":     {"name": "Balance", "desc": "Reduce fall damage", "cost": [100, 260, 560]},
-	"calm":     {"name": "Smooth riding", "desc": "Passengers stay calmer", "cost": [130, 320, 680]},
-	"control":  {"name": "Bike control", "desc": "Easier to turn with a heavy load", "cost": [100, 260, 560]},
-	"rest":     {"name": "Yoga", "desc": "Steadier when tired and riding a damaged bike", "cost": [90, 230, 500]},
-}
-
-const FITTER := [0.0, 0.08, 0.18, 0.3]   ## how much further you ride on each level of stamina
+## What each level cost before there was a tree (GymTree), to pay back in older saves.
+const TAUGHT := {"stamina": [250, 500, 800], "strength": [110, 280, 600], "reflex": [120, 300, 650], "hands": [90, 220, 480],
+	"core": [100, 260, 560], "calm": [130, 320, 680], "control": [100, 260, 560], "rest": [90, 230, 500]}
 
 ## The bikes. speed: m/s, pull: acceleration, grip: tyres and brakes, slots: cargo,
 ## carry: kg that would weigh it right down, range: metres on a tank, fill: price of one,
@@ -175,6 +165,8 @@ var day := 1
 var minute := MORNING
 var energy := 1.0                  ## stamina: 1 rested, 0 and you pass out
 var groggy := false                ## passed out last time: today starts short of stamina
+var luck := 0                      ## a number of its own for every career
+var rough := Vector2.INF           ## where you passed out: the day starts at that kerb instead of at your bed
 var bed := CityData.FIRST_HOME     ## where you slept last, see CityData.HOMES: the day starts there, and how good it is decides how far today takes you
 var gear := {}                     ## what you own of Gear.ITEMS: id -> true
 var worn := {"hat": "", "watch": "", "phone": "", "clothes": ""}   ## and which of it you use
@@ -203,7 +195,13 @@ var night: bool:                   ## out after dark
 var wake := MORNING                ## when the next day starts
 var events: Array = []             ## what is on today, see Calendar
 
+var blessing := ""                ## what praying today was good for, see Blessing
+var prayed_at := 0.0              ## when that was
+var prayed_on := 0                ## and on which day
+var shrines: Array = []           ## where you can pray
 var perks := {"full": 0.0, "awake": 0.0}  ## clock time each one wears off
+var settles := {"full": 0.0, "awake": 0.0} ## clock time what you ate and drank has gone down, see `sick`
+var sick_from := {"full": 0.0, "awake": 0.0}
 var bites := {}                    ## perk -> [what gave it, minutes it had left just after]
 var cargo: Array = []              ## parcels on the bike
 var offers := {}                   ## warehouse id -> parcels
@@ -238,6 +236,8 @@ func reset() -> void:
 	wake = MORNING
 	energy = 1.0
 	groggy = false
+	luck = randi() % 1000000
+	rough = Vector2.INF
 	bed = CityData.FIRST_HOME
 	near_bed = bed
 	near_own = bed
@@ -249,11 +249,13 @@ func reset() -> void:
 	fuel = 1.0
 	condition = 1.0
 	refund = 0
+	blessing = ""
+	prayed_on = 0
 	bike = FIRST_BIKE
 	trial = ""
 	owned = {FIRST_BIKE: _new_bike(FIRST_BIKE)}
 	up.clear()
-	for k in UPGRADES:
+	for k in GymTree.NODES:
 		up[k] = 0
 
 var _reach_cache := {}             ## [depot, level] -> addresses
@@ -268,6 +270,7 @@ func attach(g: RoadGraph, c: CityBuilder) -> void:
 	graph = g
 	graph.weather = weather
 	city = c
+	shrines = Blessing.spots(g, c)
 
 # ------------------------------------------------------------- derived stats
 func level() -> int:
@@ -293,7 +296,7 @@ func stat(what: String, id := bike) -> float:
 
 ## How easily a bike turns, most of all with a load: the garage's Handling. Practice helps on any bike.
 func handling(id := bike) -> float:
-	return stat("nimble", id) + 0.07 * up.get("control", 0)
+	return stat("nimble", id) + GymTree.boon("nimble", up)
 
 ## How much of a load's weight you feel in a bend: nearly all of it on a clumsy bike, less than half on a nimble one.
 func unwieldy(id := bike) -> float:
@@ -307,7 +310,7 @@ func electric() -> bool:
 	return BIKES[bike].has("electric")
 
 func capacity() -> int:
-	return int(stat("slots"))
+	return int(stat("slots")) + roundi(boon("slots"))
 
 func used() -> int:
 	var n := 0
@@ -323,7 +326,7 @@ func load_kg() -> float:
 
 ## What the load feels like once you have trained for it.
 func felt_kg() -> float:
-	return load_kg() * (1.0 - 0.1 * up.strength - boon("lift"))
+	return load_kg() * (1.0 - boon("lift"))
 
 func load_drag() -> float: ## 0 = empty, 0.5 = badly overloaded
 	return clampf(felt_kg() / stat("carry"), 0.0, 0.5)
@@ -414,7 +417,7 @@ func has_perk(id: String) -> bool:
 
 ## The hardest knock you can take without coming off.
 func balance() -> float:
-	return 7.2 + 1.7 * up.reflex + boon("balance") + (2.0 * taste("full") if has_perk("full") else 0.0)
+	return 7.2 + boon("balance") + (2.0 * taste("full") if has_perk("full") else 0.0)
 
 ## Why a stall will not serve you, or "" when it will.
 const BOTTLE := 0.3                ## share of the tank a street seller pours in
@@ -440,11 +443,31 @@ func no_sale(kind: String, at := Vector2.INF) -> String:
 			return "%s: no use, your bike is electric" % m.name
 		if fuel > 1.0 - BOTTLE:
 			return "%s: your tank is full enough" % m.name
-	elif perks[m.gives] - minute > meal_lasts(kind) * 0.6: # it would add little, so save the money
-		return "%s: still %s until %s" % [m.name, m.gives, clock_text(perks[m.gives])]
 	if money < price_of(kind, at):
 		return "%s costs %s" % [m.name, cash(price_of(kind, at))]
 	return ""
+
+## Too much of a good thing: more than this many portions still in you makes you dizzy (coffee, tea)
+## or sluggish (food), until they have gone down.
+const TOO_MUCH := 1.5
+const DIGEST := 240.0              ## game minutes a whole portion takes
+const FED_UP := 3.5                ## portions; it gets no worse than that
+const PORTION := {"cafe": 1.0, "alley_cafe": 1.0, "tra_da": 0.35, "pho": 1.0, "alley_food": 0.9, "banh_mi": 0.5, "banh_mi_stand": 0.5, "alley_banh_mi": 0.5}
+
+func portions(perk: String) -> float:
+	return maxf(0.0, settles[perk] - minute) / DIGEST
+
+## How bad it is, 0..1: "awake" is dizzy, "full" is sluggish.
+func sick(perk: String) -> float:
+	var n := portions(perk)
+	return clampf(0.35 + 0.65 * (n - TOO_MUCH), 0.0, 1.0) if n > TOO_MUCH + 0.001 else 0.0
+
+func sick_until(perk: String) -> float:
+	return settles[perk] - TOO_MUCH * DIGEST
+
+## Whether one more of these would be too much.
+func one_too_many(kind: String) -> bool:
+	return PORTION.has(kind) and portions(MENU[kind].gives) + PORTION[kind] > TOO_MUCH + 0.001
 
 func pay_meal(kind: String, at := Vector2.INF) -> void:
 	var price := price_of(kind, at)
@@ -471,25 +494,30 @@ func finish_meal(kind: String) -> void:
 	if minute + lasts > perks[m.gives]:
 		perks[m.gives] = minute + lasts
 		bites[m.gives] = [kind, lasts]
+	settles[m.gives] = minute + minf(FED_UP, portions(m.gives) + PORTION[kind]) * DIGEST
+	if sick(m.gives) > 0.0:
+		sick_from[m.gives] = minute
+		toast.emit(("Too much coffee: dizzy until %s" if m.gives == "awake" else "Too much food: sluggish until %s") % clock_text(sick_until(m.gives)), BAD)
+		return
 	toast.emit("%s: %s until %s" % [m.name, perk_text(m.gives), clock_text(perks[m.gives])], GOOD)
 
 ## Share of a day's stamina it takes to ride this far with what is on the bike. Coffee and tea make it less.
 func effort(metres: float, awake := has_perk("awake")) -> float:
-	return metres / (STAMINA_RANGE * CityData.home(bed).rest * (1.0 + FITTER[up.stamina] + boon("stamina"))) * (1.0 + 0.5 * load_drag()) * (1.0 - AWAKE_SAVES * taste("awake") if awake else 1.0)
+	return metres / (STAMINA_RANGE * (1.0 if rough.is_finite() else CityData.home(bed).rest) * (1.0 + boon("stamina"))) * (1.0 + 0.5 * load_drag()) * (1.0 - AWAKE_SAVES * taste("awake") if awake else 1.0)
 
 const LAST_BAR := 0.1               ## the last tenth of fuel and stamina
 const LAST_BAR_USE := 0.6         ## goes this much slower than the rest
 
 ## What is left of a tank, or of your strength, after using `by`.
-static func drain(level: float, by: float) -> float:
+static func drain(level: float, by: float, last := LAST_BAR_USE) -> float:
 	var above := maxf(0.0, level - LAST_BAR)
 	if by <= above:
 		return level - by
-	return maxf(0.0, level - above - (by - above) * LAST_BAR_USE)
+	return maxf(0.0, level - above - (by - above) * last)
 
 func tire(metres: float) -> void:
 	var was := energy
-	energy = drain(energy, effort(metres))
+	energy = drain(energy, effort(metres), LAST_BAR_USE * (1.0 - boon("wind")))
 	if was > 0.2 and energy <= 0.2:
 		toast.emit("Getting tired: find a place to sleep", BAD)
 	elif was > 0.07 and energy <= 0.07:
@@ -521,6 +549,7 @@ func sleep_at(id: String) -> bool:
 	money -= rent(id)
 	day_log.rent += rent(id)
 	bed = id
+	rough = Vector2.INF
 	end_day()
 	return true
 
@@ -536,7 +565,7 @@ func buy_home(id: String) -> bool:
 
 ## 0 fine, 1 dropping off: once stamina runs low. Coffee holds it back.
 func tired() -> float:
-	return (1.0 - smoothstep(0.0, 0.2, energy)) * (maxf(0.0, 1.0 - AWAKE_STEADY * taste("awake")) if has_perk("awake") else 1.0) * (1.0 - 0.2 * up.rest)
+	return (1.0 - smoothstep(0.0, 0.2, energy)) * (maxf(0.0, 1.0 - AWAKE_STEADY * taste("awake")) if has_perk("awake") else 1.0) * (1.0 - boon("steady"))
 
 ## What the hour, the weather and the calendar add to every fee.
 func fee_factor() -> float:
@@ -559,7 +588,19 @@ func boon(what: String) -> float:
 	for id: String in worn.values():
 		if id != "":
 			sum += Gear.ITEMS[id].gives.get(what, 0.0)
-	return sum
+	if blessing != "":
+		sum += Blessing.ALL[blessing].gives.get(what, 0.0)
+	return sum + GymTree.boon(what, up)
+
+## Once a day, for nothing.
+func pray(where: String) -> bool:
+	if prayed_on == day:
+		return false
+	prayed_on = day
+	prayed_at = minute
+	blessing = Blessing.draw(day, where, delivered_total + money)
+	toast.emit("%s: %s today" % [where, Blessing.ALL[blessing].text], GOOD)
+	return true
 
 func gear_price(id: String) -> int:
 	return news.price(Gear.ITEMS[id].price, "gear", here)
@@ -590,14 +631,14 @@ func unruly() -> float:
 
 ## The same with yoga: how much of that gets through to your hands.
 func shaky() -> float:
-	return unruly() * (1.0 - 0.2 * up.rest)
+	return unruly() * (1.0 - boon("steady"))
 
 ## Seconds to hand something over: anything heavy or big has to be untied and lifted down first.
 func handover_time(p := {}) -> float:
 	var lift := 0.0
 	if p.get("kind", "fare") != "fare":
 		lift = 0.07 * maxf(0.0, p.kg - 10.0) + 0.35 * maxf(0.0, p.slots - 3.0)
-	return (2.0 + lift) * (1.0 - 0.25 * up.hands) * (1.0 - boon("quick"))
+	return (2.0 + lift) * (1.0 - boon("quick"))
 
 func fuel_price() -> int:
 	return news.price(int(ceil((1.0 - fuel) * stat("fill"))), "fuel", here)
@@ -641,13 +682,17 @@ func start_day(late := false) -> void:
 	streak = 0
 	for k in perks:
 		perks[k] = 0.0
+		settles[k] = 0.0
 	bites.clear()
+	if prayed_on != day: # up again on the same date: it still holds
+		blessing = ""
+	prayed_at = minf(prayed_at, minute)
 	weather.roll(day)
 	graph.roll_day(rng)
 	news.roll(day, events)
 	graph.set_events(events, news.gather)
 	_dig()
-	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "company": 0, "bank": 0, "passed_out": false}
+	day_log = {"fees": 0, "tips": 0, "fuel": 0, "repair": 0, "food": 0, "fines": 0, "drops": 0, "late": 0, "metres": 0.0, "failed": 0, "best_streak": 0, "rent": 0, "company": 0, "bank": 0, "gym": 0, "passed_out": false}
 	for w in CityData.WAREHOUSES:
 		offers[w.id] = []
 		for i in _stock_size():
@@ -685,12 +730,13 @@ func advance(minutes: float) -> void:
 	if energy <= 0.0:
 		pass_out()
 
-## Too far from a bed: somebody carries you to the nearest place of your own, and tomorrow you feel it.
+## Too far from a bed: you drop off at the side of the road and wake up right there, and tomorrow you
+## feel it.
 func pass_out() -> void:
 	if running:
 		groggy = true
 		day_log.passed_out = true
-		bed = near_own if mine(near_own) else CityData.FIRST_HOME
+		rough = rider if rider.is_finite() else Vector2.INF
 		end_day()
 
 ## There is no closing time: the day is over when you go to bed, or pass out.
@@ -707,8 +753,11 @@ func _new_date() -> void:
 	minute -= DAY
 	_restock_at -= DAY
 	_job_at -= DAY
+	blessing = ""
 	for k in perks:
 		perks[k] -= DAY
+		settles[k] -= DAY
+		sick_from[k] -= DAY
 	for p in cargo:
 		p.due -= DAY
 	for w in offers:
@@ -729,21 +778,29 @@ func _new_date() -> void:
 
 ## Today's roadworks: not where a place to visit is, nor where somebody waits for a parcel.
 func _dig(me := Vector2.INF) -> void:
+	var home := poi(bed)
+	works = Roadworks.plan(graph, day, needed_roads(me != Vector2.INF), home.stop if not home.is_empty() else Vector2.ZERO, me, 330.0)
+
+## The ids of roads that have to stay open; `out` when you are on the road already.
+func needed_roads(out: bool) -> Dictionary:
 	var kept := {}
+	if rough.is_finite():
+		kept[graph.locate(rough).edge] = true
 	for p in city.pois:
 		kept[graph.locate(p.stop).edge] = true
+	for p in shrines:
+		kept[p.edge] = true
 	for o in news.offers:
 		kept[graph.locate(o.at).edge] = true
 	for s in route:
 		kept[graph.locate(stop_pos(s)).edge] = true
 	for p in cargo:
 		kept[p.edge] = true
-	if me != Vector2.INF: # still out from yesterday, with yesterday's parcels on the shelves
+	if out: # with parcels on the shelves that go somewhere
 		for w in offers:
 			for p in offers[w]:
 				kept[p.edge] = true
-	var home := poi(bed)
-	works = Roadworks.plan(graph, day, kept, home.stop if not home.is_empty() else Vector2.ZERO, me, 330.0)
+	return kept
 
 func _restock() -> void:
 	for w in CityData.WAREHOUSES:
@@ -1237,10 +1294,12 @@ const FALL_STURDY := 0.2           ## how fragile ordinary parcels count as in a
 ## Coming off the bike. Far worse than a knock: it wrecks the bike and every
 ## parcel takes some of it.
 func fall(force: float) -> void:
-	var eased: float = (1.0 - 0.15 * up.core) * (1.0 - FULL_PAD * taste("full") if has_perk("full") else 1.0)
+	var eased: float = (1.0 - GymTree.boon("pad", up)) * (1.0 - FULL_PAD * taste("full") if has_perk("full") else 1.0)
 	for id: String in worn.values(): # each takes its share of what is left
 		if id != "":
 			eased *= 1.0 - Gear.ITEMS[id].gives.get("pad", 0.0)
+	if blessing != "":
+		eased *= 1.0 - Blessing.ALL[blessing].gives.get("pad", 0.0)
 	condition = maxf(0.0, condition - (FALL_BIKE[0] + force * FALL_BIKE[1]) * stat("tough") * eased)
 	for p in cargo:
 		p.cond = maxf(0.0, p.cond - force * FALL_CARGO * maxf(p.frag, FALL_STURDY) * stat("soft") * eased)
@@ -1304,15 +1363,19 @@ func repair() -> bool:
 	day_log.repair += paid
 	return true
 
-func upgrade_cost(id: String) -> int:
-	var c: Array = UPGRADES[id].cost
-	return news.price(c[up[id]], "gym", here) if up[id] < c.size() else -1
+## What the next level of it costs here, or -1 when there is none.
+func lesson(id: String) -> int:
+	return news.price(GymTree.NODES[id].cost[up[id]], "gym", here) if up[id] < GymTree.peak(id) else -1
 
-func buy(id: String) -> bool:
-	var c := upgrade_cost(id)
-	if c < 0 or money < c:
+func can_train(id: String) -> bool:
+	return GymTree.is_open(id, up) and up[id] < GymTree.peak(id) and money >= lesson(id)
+
+func train(id: String) -> bool:
+	if not can_train(id):
 		return false
-	money -= c
+	var cost := lesson(id)
+	money -= cost
+	day_log.gym += cost
 	up[id] += 1
 	cargo_changed.emit()
 	return true
@@ -1428,8 +1491,8 @@ func save_game() -> void:
 		var mine := owned.duplicate()
 		mine.erase(trial)
 		f.store_string(JSON.stringify({"v": 2, "played": Time.get_unix_time_from_system(), "money": money, "day": day, "rating": rating, "total": delivered_total,
-			"up": up, "gear": gear.keys(), "worn": worn, "bike": _left if lent else bike, "owned": mine, "fuel": owned[_left].fuel if lent else fuel, "condition": owned[_left].condition if lent else condition, "won": won,
-			"wake": wake, "bed": bed, "homes": homes.keys(), "groggy": groggy, "company": company.pack(), "bank": bank.pack()}))
+			"up": up, "tree": 1, "gear": gear.keys(), "worn": worn, "bike": _left if lent else bike, "owned": mine, "fuel": owned[_left].fuel if lent else fuel, "condition": owned[_left].condition if lent else condition, "won": won,
+			"wake": wake, "luck": luck, "bed": bed, "rough": [rough.x, rough.y] if rough.is_finite() else [], "homes": homes.keys(), "groggy": groggy, "company": company.pack(), "bank": bank.pack()}))
 
 func use_slot(i: int) -> void:
 	slot = clampi(i, 0, slots.size() - 1)
@@ -1487,6 +1550,10 @@ func load_game() -> bool:
 		if CityData.HOMES.any(func(h): return h.id == id):
 			homes[id] = true
 	bed = CityData.home(d.get("bed", d.get("home", CityData.FIRST_HOME))).id # older saves had one home
+	luck = int(d.get("luck", luck))
+	var out = d.get("rough", [])
+	if out is Array and out.size() == 2:
+		rough = Vector2(float(out[0]), float(out[1]))
 	wake = clampf(float(d.get("wake", MORNING)), MORNING, 1260.0)
 	for id in d.get("gear", []):
 		if Gear.ITEMS.has(id):
@@ -1507,7 +1574,11 @@ func load_game() -> bool:
 			if int(d.up[k]) > 2: # its third level planned the stop order, which is gone
 				refund += 600
 		elif up.has(k):
-			up[k] = clampi(int(d.up[k]), 0, UPGRADES[k].cost.size())
+			if d.has("tree") or d.get("fades") is Dictionary: # for a while it was paid for with stamina alone
+				up[k] = clampi(int(d.up[k]), 0, GymTree.peak(k))
+			else: # from before the tree: all of it comes back, to spend on that
+				for i in clampi(int(d.up[k]), 0, 3):
+					refund += TAUGHT[k][i]
 		elif RETIRED.has(k): # paid back: these are bike parts or gear now, or gone
 			for i in mini(int(d.up[k]), RETIRED[k].size()):
 				refund += RETIRED[k][i]

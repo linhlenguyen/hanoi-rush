@@ -12,6 +12,7 @@ const KINDS := {
 	"thunder": {"name": "Thunderstorm", "rain": 0.9, "grey": 1.0, "fog": 0.2, "wind": 0.4},
 	"storm":   {"name": "Storm", "rain": 1.0, "grey": 1.0, "fog": 0.3, "wind": 0.65},
 	"typhoon": {"name": "Typhoon", "rain": 1.0, "grey": 1.0, "fog": 0.45, "wind": 1.8},
+	"super":   {"name": "Super typhoon", "rain": 1.0, "grey": 1.0, "fog": 0.5, "wind": 2.4}, # and trees and roofs come down, see Havoc
 }
 const STEP := 5.0                  ## game minutes between table entries
 const FROM := 300.0
@@ -22,7 +23,7 @@ const DRAIN := 0.0035              ## how fast they empty once it eases
 const EASE := 12.0                 ## minutes one kind takes to turn into the next
 const BREW := 55.0                 ## minutes before rain in which the sky turns dark, more or less,
 const LIFT := 40.0                 ## and how long it takes to clear once the rain eases
-const DARK := {"drizzle": 0.45, "rain": 0.8, "thunder": 1.0, "storm": 1.0, "typhoon": 1.0}
+const DARK := {"drizzle": 0.45, "rain": 0.8, "thunder": 1.0, "storm": 1.0, "typhoon": 1.0, "super": 1.0}
 const DEPTH := 0.62                ## metres of water in the lowest spot when fully flooded; shaders/flood.gdshader has it too
 
 var brew := BREW                   ## how long it takes to turn dark today,
@@ -35,6 +36,22 @@ var _wet := PackedFloat32Array()
 func _init() -> void:
 	force("sunny")
 
+const SUPER_FROM := 6               ## no super typhoon in the first days,
+const SUPER_ODDS := 14             ## and after that on one day in so many
+const SUPER_LASTS := [48, 108]     ## tens of minutes: it can go on for most of a day
+
+const SUPER_SEEN := 3               ## days ahead that the paper warns of one
+
+static func super_on(day: int) -> bool:
+	return day >= SUPER_FROM and hash("uprooted %d" % day) % SUPER_ODDS == 0
+
+## How many days until the next one, or 0 when none is in sight yet.
+static func super_in(day: int) -> int:
+	for n in range(1, SUPER_SEEN + 1):
+		if super_on(day + n):
+			return n
+	return 0
+
 func roll(day: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("sky%d" % day)
@@ -43,6 +60,10 @@ func roll(day: int) -> void:
 	var t := snappedf(rng.randf_range(540.0, 860.0), 5.0)
 	if day == 1: # an easy first day: one light shower
 		plan = [[0.0, "sunny"], [780.0, "cloudy"], [840.0, "drizzle"], [900.0, "cloudy"], [960.0, "sunny"]]
+	elif super_on(day):
+		t = snappedf(rng.randf_range(430.0, 640.0), 5.0)
+		var hard := rng.randi_range(SUPER_LASTS[0], SUPER_LASTS[1]) * 10.0
+		plan = [[0.0, "cloudy"], [t - 70.0, "rain"], [t, "super"], [t + hard, "storm"], [t + hard + 50.0, "rain"], [t + hard + 100.0, "cloudy"]]
 	elif r < 0.2:
 		plan = [[0.0, "sunny"], [t, "cloudy"], [t + 120.0, "sunny"]]
 	elif r < 0.32:
@@ -58,7 +79,7 @@ func roll(day: int) -> void:
 			t -= 90.0
 			hard = rng.randi_range(18, 30) * 10.0
 		plan = [[0.0, "sunny"], [t - 60.0, "cloudy"], [t, "typhoon" if big else "storm"], [t + hard, "rain"], [t + hard + 60.0, "drizzle"], [t + hard + 120.0, "cloudy"]]
-	if day > 1 and rng.randf() < WET_NIGHTS:
+	if day > 1 and not super_on(day) and rng.randf() < WET_NIGHTS:
 		_wet_night(rng)
 	brew = 40.0 + float(hash("brew%d" % day) % 36)
 	tone = float(hash("tone%d" % day) % 101) * 0.01
@@ -184,7 +205,7 @@ func gale(minute: float) -> float:
 ## When a typhoon blows today, as [from, to], or [].
 func typhoon() -> Array:
 	for i in plan.size():
-		if plan[i][1] == "typhoon":
+		if plan[i][1] in ["typhoon", "super"]:
 			return [plan[i][0], plan[i + 1][0] if i + 1 < plan.size() else 1800.0]
 	return []
 
@@ -209,7 +230,7 @@ func next(minute: float) -> Array:
 ## The rest of the day in blocks of four hours, as [from, to, picture]: the worst
 ## each block brings, so that a shower is never left out.
 const BLOCK := 240.0
-const WORSE := ["sunny", "cloudy", "fog", "drizzle", "rain", "thunder", "storm", "typhoon"]
+const WORSE := ["sunny", "cloudy", "fog", "drizzle", "rain", "thunder", "storm", "typhoon", "super"]
 func blocks(minute: float, until: float) -> Array:
 	var out: Array = []
 	var a := floorf(minute / 60.0) * 60.0

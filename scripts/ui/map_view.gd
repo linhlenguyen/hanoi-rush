@@ -17,7 +17,7 @@ static func poi_col(p: Dictionary) -> Color:
 	return OWN_HOME if p.kind == "home" and GS.mine(p.id) else POI_COL[p.kind]
 
 const DECK := Color("f2ead2")        ## flyovers
-const WATER := Color("3f8fe0")
+const WATER := Color("8fd4ff")       ## flooded streets
 const WORLD := CityData.WORLD
 const FRAME := Vector2(1484, 1650)   ## metres the map shows at zoom 1
 
@@ -226,9 +226,12 @@ func base(ui: PixelUI) -> void:
 func calls(ui: PixelUI, game: Node) -> void:
 	for w in game.fares.on_offer():
 		if shows(w.spot.stop):
-			_pin(ui, w.spot.stop, w.face)
+			var c := to_map(w.spot.stop).floor()
+			for d in [Vector2(-3, 0), Vector2(3, 0), Vector2(0, -3), Vector2(0, 3), Vector2(-2, -2), Vector2(2, -2), Vector2(-2, 2), Vector2(2, 2)]: # a white rim, to stand out
+				ui.draw_texture_rect(Glyphs.shape(w.face), Rect2(c - Vector2(9, 9) + d, Vector2(18, 18)), false, Color.WHITE)
+			Glyphs.put(ui, w.face, c - Vector2(9, 9), 2)
 			if w.trip != "":
-				Glyphs.put(ui, Fares.TRIPS[w.trip].icon, to_map(w.spot.stop).floor() + Vector2(3, -11))
+				Glyphs.put(ui, Fares.TRIPS[w.trip].icon, c + Vector2(7, -15))
 
 ## Somebody stuck at the roadside: what they need, and a warning triangle.
 func stuck(ui: PixelUI, game: Node) -> void:
@@ -257,7 +260,7 @@ func _dug(ui: PixelUI, w: Dictionary) -> void:
 	var c := to_map(w.at).floor()
 	ui.draw_rect(Rect2(c - Vector2(6, 6), Vector2(13, 13)), Color("ff4a3c") if w.whole else Color("ffb02a"))
 	ui.draw_rect(Rect2(c - Vector2(5, 5), Vector2(11, 11)), PixelUI.INK)
-	Glyphs.put(ui, "works", c - Vector2(4, 4))
+	Glyphs.put(ui, "fallen" if w.has("fallen") else "works", c - Vector2(4, 4))
 
 func _pin(ui: PixelUI, p: Vector2, icon: String) -> void:
 	Glyphs.bare(ui, icon, to_map(p).floor() - Vector2(4, 4))
@@ -266,9 +269,20 @@ func path(ui: PixelUI, pts: PackedVector2Array, col: Color, w := 2.0) -> void:
 	for i in pts.size() - 1:
 		seg(ui, pts[i], pts[i + 1], col, w)
 
-func poi(ui: PixelUI, p: Dictionary, bright := false, start := false) -> void:
+const BIG := 12.0                    ## half of a warehouse on the planner's map
+
+func poi(ui: PixelUI, p: Dictionary, bright := false, start := false, big := false) -> void:
 	var c := to_map(p.stop).floor()
 	var col := poi_col(p)
+	if big and p.kind == "warehouse":
+		var r := Rect2(c - Vector2.ONE * BIG, Vector2.ONE * BIG * 2.0)
+		ui.draw_rect(r.grow(1), Color.WHITE if bright else PixelUI.INK)
+		ui.draw_rect(r, col)
+		ui.draw_rect(r.grow(-2), Color("f6f0de") if col != PixelUI.CLOSED else Color("8b8f9b"))
+		Glyphs.put(ui, Glyphs.PLACE[p.kind], c - Vector2(9, 9), 2)
+		if GS.has_job(p.id):
+			Glyphs.put(ui, "star", c + Vector2(7, -16))
+		return
 	if bright:
 		ui.draw_rect(Rect2(c - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
 	ui.place_badge(c, p.kind, col)
@@ -280,6 +294,13 @@ func poi(ui: PixelUI, p: Dictionary, bright := false, start := false) -> void:
 		ui.text(Vector2(x, y), "START", OWN_HOME)
 	if p.kind == "warehouse" and GS.has_job(p.id):
 		Glyphs.put(ui, "star", c + Vector2(3, -11))
+
+## Where you can pray, until you have done so today.
+func shrines(ui: PixelUI) -> void:
+	if GS.prayed_on != GS.day:
+		for p in GS.shrines:
+			if shows(p.stop):
+				Glyphs.put(ui, "pagoda", to_map(p.stop) - Vector2(4, 4))
 
 ## Pavement mechanics and petrol sellers, once the map is close enough to tell them apart.
 func sellers(ui: PixelUI) -> void:

@@ -14,16 +14,30 @@ const XICH_LO := 8
 const MODEL := ["bike", "bike_load", "car", "taxi", "truck", "bus", "bicycle", "bicycle_load", "xich_lo"]
 ## What each kind can look like: [model, share, own colours if any]. All fit in the space of a plain one.
 const BODIES := {
-	BIKE: [["bike", 0.17], ["solo", 0.2], ["cub", 0.13, ["3f8f86", "2c5b9b", "7a1f2a", "2f7d4b", "8d9299"]], ["vespa", 0.12, ["e8dcc6", "8fd3c4", "f0a8b8", "c8322d", "f2d64b", "7fb4e0"]], ["e_moto", 0.09, ["f3f5f4", "2f7de0", "c8322d", "26282f"]],
+	BIKE: [["bike", 0.12], ["solo", 0.13], ["tough", 0.07, ["23262e", "7a1f2a", "26456f"]], ["outlaw", 0.05, ["23262e", "c2521c", "4b2f6b"]], ["cub", 0.13, ["3f8f86", "2c5b9b", "7a1f2a", "2f7d4b", "8d9299"]], ["vespa", 0.12, ["e8dcc6", "8fd3c4", "f0a8b8", "c8322d", "f2d64b", "7fb4e0"]], ["e_moto", 0.09, ["f3f5f4", "2f7de0", "c8322d", "26282f"]],
 		["win", 0.09, ["23262e", "7a1f2a", "2f5d46"]], ["sport", 0.09, ["1f56c4", "d8322b", "26282f", "ff8a2b"]], ["family", 0.07], ["girls", 0.04, ["f3f5f4", "f0a8b8", "8fd3c4"]]],
 	BIKE_LOAD: [["bike_load", 0.28], ["courier", 0.3, ["f07a2c", "e8c33a", "2f7de0", "d8322b"]], ["water", 0.13], ["gas", 0.1], ["crates", 0.1], ["kumquat", 0.09]],
 	CAR: [["car", 0.2], ["hatch", 0.17], ["suv", 0.19], ["mpv", 0.12], ["pickup", 0.1], ["minivan", 0.1, ["e9e9e6", "c9ccd0", "2c5b9b"]], ["mini_ev", 0.08, ["f2d64b", "8fd3c4", "f0a8b8", "e9e9e6", "7fb4e0"]], ["jeep", 0.04, ["5b6b3a", "6f7a4a"]]],
 	TAXI: [["taxi", 0.45], ["taxi_hatch", 0.3], ["taxi_mpv", 0.25]],
 }
+## The ones with a temper, in tank tops and tattoos: nobody else comes after you (see Trouble). On bikes, and on foot.
+const TOUGHS := ["tough", "outlaw"]
+const TOUGH_WALKERS := 0.1         ## share of the people on foot
+const WALKERS := ["person", "hat", "vendor", "thug", "thug_helmet"]
 const HALF_LEN := [0.95, 1.0, 2.05, 2.05, 2.7, 4.5, 0.9, 1.0, 1.3]
 const ALLEY_LANE := 1.6   ## half the width left between the tables in an alley
 const HALF_WID := [0.36, 0.5, 0.85, 0.85, 0.98, 1.15, 0.3, 0.45, 0.54]
 const VMAX := [11.5, 9.0, 11.5, 12.0, 9.5, 9.0, 5.2, 4.2, 3.9]
+## Turn indicators: how far out, how high, and how far to the front and the back they sit on each model.
+const CORNERS := {
+	"car": [0.82, 0.8, 1.96, 1.96], "hatch": [0.8, 0.76, 1.76, 1.76], "suv": [0.8, 0.94, 1.96, 1.96], "mpv": [0.8, 0.82, 1.99, 1.99], "pickup": [0.8, 0.86, 2.01, 2.01],
+	"minivan": [0.8, 0.86, 1.91, 1.91], "mini_ev": [0.8, 0.82, 1.56, 1.56], "jeep": [0.8, 0.86, 1.76, 1.76], "taxi": [0.82, 0.8, 1.96, 1.96], "taxi_hatch": [0.8, 0.76, 1.76, 1.76],
+	"taxi_mpv": [0.8, 0.82, 1.99, 1.99], "truck": [0.93, 0.98, 2.56, 2.86], "bus": [1.14, 1.05, 4.47, 4.47],
+}
+const SIGNAL_FROM := 24.0          ## metres before the junction that a driver decides where to go
+const SIGNAL_EARLY := 0.5          ## share of turns they indicate in good time,
+const SIGNAL_LATE := 0.2           ## and only once they are turning; the rest they do not bother
+const BLINK := 0.72                ## seconds on and off
 ## Narrow enough for alleys and for weaving through gaps.
 const LIGHT := [true, true, false, false, false, false, true, true, true]
 ## Share of [bicycles, flower sellers, xích lô] per district; the rest is motorised.
@@ -59,6 +73,12 @@ class Agent:
 	var arc := PackedVector2Array() ## the way round a roundabout, in even steps; empty at other junctions
 	var next: RoadGraph.Edge
 	var node := -1               ## the junction being crossed
+	var plan: RoadGraph.Edge = null ## where a car means to go at the junction ahead,
+	var plan_at := -1            ## which is this one
+	var bend := 0                ## which way that turns: -1 left, 1 right
+	var signals := 0             ## how it indicates this turn: 0 not at all, 1 late, 2 in good time
+	var rethink := 0.0           ## how long it may be stuck before it looks for another way
+	var after := 0.0             ## seconds the indicator stays on after the turn
 	var next_lat: float
 	var stuck := 0.0
 	var ghost := 0.0             ## pushes in without waiting its turn, but never through anyone
@@ -97,7 +117,7 @@ class Walker:
 	var aside := Vector2.ZERO  ## where a jump clear is taking them
 	var face := INF            ## which way the body is turned; follows dir
 	var cloth: float
-	var look: int              ## 0 bareheaded, 1 conical hat, 2 hawker with a shoulder pole
+	var look: int              ## which of WALKERS: bareheaded, conical hat, hawker with a shoulder pole, two with a temper
 	var phase: float
 	var alert := true          ## looks up in time to jump clear
 	var fallen := 0.0          ## seconds left on the ground
@@ -125,6 +145,7 @@ var _mm := {}                 ## model -> MultiMesh
 var _walk_mm: Array[MultiMesh] = []
 var fans := 0.0                ## share of riders waving a flag
 var _flags: MultiMesh
+var _blinks: MultiMesh
 var _busy_edges: Array = []    ## walking streets and lantern streets close by
 var _near_edges: Array = []
 var _near_weight := 0.0
@@ -152,9 +173,10 @@ func setup(g: RoadGraph) -> void:
 		for q in BODIES[k]:
 			if not _mm.has(q[0]):
 				_mm[q[0]] = _layer(q[0], MAX_AGENTS)
-	for m in ["person", "hat", "vendor"]:
+	for m in WALKERS:
 		_walk_mm.append(_layer(m, MAX_WALKERS))
 	_flags = _layer("fan_flag", MAX_AGENTS)
+	_blinks = _layer("indicator", MAX_AGENTS * 2)
 
 func _layer(model: String, n: int) -> MultiMesh:
 	var mm := MultiMesh.new()
@@ -825,8 +847,12 @@ func _drive(a: Agent, dt: float) -> void:
 	a.honk = maxf(0.0, a.honk - dt)
 	if not a.turning:
 		var node := e.b if a.fwd else e.a
+		var left := (e.length - a.s if a.fwd else a.s) - graph.node_trim[node]
 		a.giving = maxf(0.0, a.giving - dt)
-		if (e.length - a.s if a.fwd else a.s) - graph.node_trim[node] <= 0.0:
+		a.after = maxf(0.0, a.after - dt)
+		if left < SIGNAL_FROM and a.plan_at != node and a.after <= 0.0 and not LIGHT[a.kind]:
+			_plan(a, node, _choose(a, node))
+		if left <= 0.0:
 			if _halted(a, node):
 				a.giving = 0.35
 				a.stuck = 0.0
@@ -884,6 +910,7 @@ func _drive(a: Agent, dt: float) -> void:
 		if a.u >= 1.0:
 			a.turning = false
 			a.edge = a.next
+			_turned(a)
 			a.pos = a.c3
 			var along := (a.pos - a.edge.pa).dot(a.edge.dir)
 			a.s = along
@@ -935,6 +962,14 @@ func _drive(a: Agent, dt: float) -> void:
 	a.lift = e.lift(a.s)
 	a.pos = e.at(a.s, a.lat)
 	a.dir = e.way(a.s) * sgn
+
+## Round the corner: the indicator goes off a moment later.
+func _turned(a: Agent) -> void:
+	a.plan = null
+	a.plan_at = -1
+	if not a.arc.is_empty():
+		a.bend = 1
+	a.after = 0.9 if a.bend != 0 and a.signals > 0 else 0.0
 
 ## Wedged in a junction: take another line to the same road, round whoever is in the way.
 func _swerve(a: Agent) -> void:
@@ -1035,7 +1070,34 @@ func _full(e: RoadGraph.Edge, node: int) -> bool:
 					n += 1 if LIGHT[b.kind] else 2
 	return n >= 2
 
-func _begin_turn(a: Agent, node: int) -> void:
+## Settles where a car goes at the junction ahead, and whether it lets anybody know.
+func _plan(a: Agent, node: int, to: RoadGraph.Edge) -> void:
+	if a.plan_at != node:
+		var x := rng.randf()
+		a.signals = 2 if x < SIGNAL_EARLY else 1 if x < SIGNAL_EARLY + SIGNAL_LATE else 0
+	a.rethink = maxf(2.0, a.stuck + 1.5)
+	a.plan = to
+	a.plan_at = node
+	var out := to.dir if to.a == node else -to.dir
+	var by := (a.edge.dir if a.fwd else -a.edge.dir).angle_to(out)
+	a.bend = -1 if to == a.edge else int(signf(by)) if absf(by) > 0.5 else 0 # turning back is a left turn
+
+## The side a car indicates to right now: -1 left, 1 right, 0 neither.
+static func indicating(a: Agent) -> int:
+	if LIGHT[a.kind] or a.signals == 0 or a.visiting or a.hunted or a.yielding:
+		return 0
+	if a.turning:
+		if not a.arc.is_empty(): # round an island: to say that it is coming off
+			return 1 if (1.0 - a.u) * a.ulen < 13.0 else 0
+		return a.bend
+	if a.after > 0.0:
+		return a.bend
+	if a.plan_at < 0 or a.signals < 2 or a.plan_at != (a.edge.b if a.fwd else a.edge.a):
+		return 0
+	return a.bend
+
+## Where to from here: big roads and straight on more often than not.
+func _choose(a: Agent, node: int) -> RoadGraph.Edge:
 	var options: Array = []
 	var total := 0.0
 	for ei in graph.node_edges[node]:
@@ -1060,6 +1122,15 @@ func _begin_turn(a: Agent, node: int) -> void:
 		if o[1] >= r:
 			pick = o[0]
 			break
+	return pick
+
+func _begin_turn(a: Agent, node: int) -> void:
+	var pick := a.plan
+	if LIGHT[a.kind]:
+		pick = _choose(a, node)
+	elif a.plan_at != node or pick == null or pick.shut or a.stuck > a.rethink or _full(pick, node) and a.stuck < 0.1: # has waited too long to go there, or it is full
+		pick = _choose(a, node)
+		_plan(a, node, pick)
 	a.next = pick
 	a.fwd = pick.a == node if pick != a.edge else not a.fwd
 	a.next_lat = _lane(a.kind, pick, a.fwd)
@@ -1138,9 +1209,15 @@ func _spawn_walker(min_d: float) -> void:
 	w.cloth = rng.randf()
 	var sellers := 0.02 if GS.minute >= CityBuilder.LATE[0] or GS.minute < CityBuilder.LATE[1] else 0.14
 	w.look = 2 if e.type != CityData.ALLEY and rng.randf() < sellers else (1 if rng.randf() < 0.3 else 0)
+	if rng.randf() < TOUGH_WALKERS:
+		w.look = 3 if rng.randf() < 0.6 else 4
 	w.phase = rng.randf() * TAU
 	w.alert = rng.randf() < 0.7
 	walkers.append(w)
+
+## Whether they would come after you for hitting them: you can tell by the look of them.
+static func tough(who: Object) -> bool:
+	return who.look >= 3 if who is Walker else who.look in TOUGHS
 
 func _path_lat(e: RoadGraph.Edge) -> float:
 	return minf(1.5, e.half - 0.35) if e.type == CityData.ALLEY else e.half + RoadGraph.WALK[e.type] - 0.55
@@ -1230,6 +1307,7 @@ func draw_all() -> void:
 	for m in _mm:
 		n[m] = 0
 	var waving := 0
+	var blinking := 0
 	for a in agents:
 		var model: String = a.look if a.look != "" else MODEL[a.kind]
 		var i: int = n[model]
@@ -1249,10 +1327,17 @@ func draw_all() -> void:
 			_flags.set_instance_transform(waving, Transform3D(b, Vector3(a.pos.x, 0.03 + y, a.pos.y)))
 			waving += 1
 		n[model] = i + 1
+		var side := indicating(a)
+		if side != 0 and fposmod(clock / BLINK + a.paint.a * 7.0, 1.0) < 0.5:
+			var at: Array = CORNERS[model]
+			for z: float in [-at[2], at[3]]:
+				_blinks.set_instance_transform(blinking, Transform3D(b, Vector3(a.pos.x, 0.03 + y, a.pos.y) + b * Vector3(at[0] * side, at[1], z)))
+				blinking += 1
+	_blinks.visible_instance_count = blinking
 	_flags.visible_instance_count = waving
 	for k in _mm:
 		_mm[k].visible_instance_count = n[k]
-	var m := [0, 0, 0]
+	var m := [0, 0, 0, 0, 0]
 	for w in walkers:
 		var k := w.look
 		var b := Basis(Vector3.UP, w.face) * Basis(Vector3.BACK, sin(w.phase) * 0.06)
@@ -1264,7 +1349,7 @@ func draw_all() -> void:
 		_walk_mm[k].set_instance_transform(m[k], Transform3D(b, Vector3(w.pos.x, y + (Terrain.h(w.pos) if w.edge.high else 0.0), w.pos.y)))
 		_walk_mm[k].set_instance_custom_data(m[k], Color(0, 0, 0, w.cloth))
 		m[k] += 1
-	for k in 3:
+	for k in m.size():
 		_walk_mm[k].visible_instance_count = m[k]
 
 ## Share of vehicles standing still, for tuning.

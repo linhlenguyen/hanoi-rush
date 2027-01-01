@@ -5,6 +5,7 @@ signal closed
 var place := {}
 var note := ""
 var leaf := 0                      ## which shelf of a shop is in view
+var chosen := "stamina"            ## the part of the skill tree you are looking at
 
 func open(p: Dictionary) -> void:
 	place = p
@@ -24,10 +25,44 @@ func _done(ok: bool, what: String) -> void:
 		GS.save_game()
 
 func _train(id: String) -> void:
-	var ok := GS.buy(id)
-	if ok:
-		GS.advance(Gear.SESSION)
-	_done(ok, "%s is now level %d. It is %s" % [GS.UPGRADES[id].name, GS.up[id], GS.clock_text(GS.minute)])
+	_done(GS.train(id), "%s: level %d" % [GymTree.NODES[id].name, GS.up[id]])
+
+func _look(id: String) -> void:
+	chosen = id
+	note = ""
+	Sfx.play("click")
+
+## What the chosen part of the tree does, what you have of it, and the next level.
+func _lesson(r: Rect2) -> void:
+	var n: Dictionary = GymTree.NODES[chosen]
+	var lv: int = GS.up[chosen]
+	var col: Color = GymTree.PATHS[n.path].col
+	var open_ := GymTree.is_open(chosen, GS.up)
+	box(r, PANEL, col)
+	draw_texture(skill_icon(chosen), r.position + Vector2(6, 5))
+	text(r.position + Vector2(36, 3), n.name, TEXT)
+	text(r.position + Vector2(36 + width(n.name) + 8, 3), "%d/%d" % [lv, GymTree.peak(chosen)], col)
+	var b := Rect2(r.end.x - 92, r.position.y + 6, 86, 24)
+	var cost := GS.lesson(chosen)
+	var line := ("Each level: " if n.per > 0 else "") + GymTree.says(chosen)
+	if lv > 0 and n.per > 0:
+		line += ". Now %d%%" % (n.per * lv)
+	var y := r.position.y + (34.0 if tall() else 18.0)
+	for l in _wrap(line, r.size.x - 14 if tall() else b.position.x - r.position.x - 44):
+		text(Vector2(r.position.x + (7 if tall() else 36), y), l, DIM)
+		y += MORE
+	if cost < 0:
+		text_right(Vector2(r.end.x - 10, r.position.y + 9), "MAX", LIME)
+		return
+	button(b, "Train %s" % GS.cash(cost), _train.bind(chosen), GS.can_train(chosen), GREEN)
+	labels["train " + chosen] = b
+	var why := ""
+	if not open_:
+		var names: Array = n.from.map(func(k): return GymTree.NODES[k].name)
+		why = "Opens with %d levels of %s" % [GymTree.OPENS, " or ".join(names)]
+	elif GS.money < cost:
+		why = "%s short" % GS.cash(cost - GS.money)
+	text(Vector2(r.position.x + (7 if tall() else 36), r.end.y - 17), why, GOLD if not open_ else RED)
 
 func _take(id: String) -> void:
 	if GS.gear.has(id):
@@ -109,18 +144,16 @@ func _draw() -> void:
 	if place.kind == "bank":
 		_counter(y)
 	elif gym:
-		text_mid(Vector2(mid, y), "Training counts on every bike you ride.", TEXT)
-		text_mid(Vector2(mid, y + 15), "A session takes %d minutes." % int(Gear.SESSION) + ("" if deal.is_empty() else " %s today!" % deal.title), DIM if deal.is_empty() else GOLD)
-		y += 38
-		var each := 1 if up else 2 # side by side on a wide screen
-		var wide := size.x - 12 if up else floorf((size.x - 26) * 0.5)
-		var all: Array = GS.UPGRADES.keys()
-		for i in range(0, all.size(), each):
-			var row := all.slice(i, i + each)
-			var high: float = 38.0 + MORE * (row.map(func(id): return _wrap(GS.UPGRADES[id].desc, wide - 66).size()).max() - 1)
-			for k in row.size():
-				upgrade(Rect2((6.0 if up else 10.0) + k * (wide + 6), y, wide, high), row[k], _train.bind(row[k]))
-			y += high + 4
+		var low := 82.0 if up else 52.0
+		var foot := size.y - 32 - low
+		if not deal.is_empty():
+			text_mid(Vector2(mid, y - 2), "Today only: %s" % deal.title, GOLD)
+			y += 12
+		if up and foot - y < 385.0: # a short phone
+			tree_rows(Vector2(8, y + 4), size.x - 16, chosen, _look)
+		else:
+			tree(Rect2(6, y, size.x - 12, foot - 4 - y), chosen, _look)
+		_lesson(Rect2(6 if up else 10, foot, size.x - (12 if up else 20), low))
 	else:
 		var pages := shelves(size.y - y - 60)
 		leaf = mini(leaf, pages.size() - 1)

@@ -27,6 +27,16 @@ func _ready() -> void:
 		print("%d checks, %d failed" % [checks, fails])
 		get_tree().quit(1 if fails else 0)
 		return
+	if "--pray" in OS.get_cmdline_user_args():
+		_blessings()
+		print("%d checks, %d failed" % [checks, fails])
+		get_tree().quit(1 if fails else 0)
+		return
+	if "--blink" in OS.get_cmdline_user_args():
+		_indicators(100.0)
+		print("%d checks, %d failed" % [checks, fails])
+		get_tree().quit(1 if fails else 0)
+		return
 	if "--lines" in OS.get_cmdline_user_args():
 		_road_lines(g)
 		print("%d checks, %d failed" % [checks, fails])
@@ -49,6 +59,8 @@ func _ready() -> void:
 	ok(zebras > 3 and zebras < g.signals.size() * 0.6, "zebra crossings only at the big ones")
 	_road_lines(g)
 	_faces()
+	_indicators()
+	_blessings()
 	_new_places(g, city)
 	_west_side(g, city)
 	ok(Chatter.count() > 280, "passengers have plenty to say")
@@ -120,6 +132,10 @@ func _ready() -> void:
 	for d in range(1, Facts.ALL.size() + 1):
 		told[Facts.of(d)] = true
 	ok(told.size() == Facts.ALL.size(), "each fun fact once before any comes back")
+	var orders := {}
+	for luck in 20:
+		orders[str(range(1, 6).map(func(d): return Facts.of(d, luck)))] = true
+	ok(orders.size() == 20, "every career tells them in another order")
 	for d in 40:
 		ok(range(d + 1, d + Facts.ALL.size()).all(func(o): return Facts.of(o) != Facts.of(d)), "none comes back soon after day %d" % d)
 	for l in Facts.ALL:
@@ -236,7 +252,12 @@ func _ready() -> void:
 		for kind in Traffic.BODIES:
 			var a := tr.make(kind)
 			looks[a.look] = looks.get(a.look, 0) + 1
+	var calm := Traffic.Walker.new()
+	var rough := Traffic.Walker.new()
+	rough.look = 3
+	ok(not Traffic.tough(calm) and Traffic.tough(rough) and Traffic.TOUGHS.all(func(k): return Traffic.BODIES[Traffic.BIKE].any(func(q): return q[0] == k)), "you can tell who has a temper")
 	for kind in Traffic.BODIES:
+		ok(absf(Traffic.BODIES[kind].reduce(func(n, q): return n + q[1], 0.0) - 1.0) < 0.001, "shares of kind %d add up" % kind)
 		for q in Traffic.BODIES[kind]:
 			ok(looks.get(q[0], 0) > 5, "%s is in the traffic (%d)" % [q[0], looks.get(q[0], 0)])
 			var box := Models.get_mesh(q[0]).get_aabb()
@@ -412,8 +433,25 @@ func _ready() -> void:
 	GS.bed_dist = 1000.0
 	ok(GS.bed_need() > tiring and GS.energy == 1.0, "the way to bed does not count on it, and food itself gives no stamina")
 	ok(GS.pace(GS.perks.awake + 1.0) == slow[1], "the planner knows when coffee wears off")
-	ok(GS.no_sale("pho") != "" and GS.no_sale("tra_da") != "", "no second helping while still full or awake")
+	ok(GS.sick("full") == 0.0 and GS.sick("awake") == 0.0, "one of each does no harm")
+	ok(not GS.one_too_many("tra_da") and GS.one_too_many("cafe") and GS.one_too_many("pho") and GS.no_sale("pho") == "", "a second is sold, with a warning")
 	GS.finish_meal("banh_mi")
+	ok(GS.sick("full") == 0.0, "a snack on top is fine")
+	var till: float = GS.perks.awake
+	GS.finish_meal("cafe")
+	var second := GS.sick("awake")
+	GS.finish_meal("cafe")
+	ok(second > 0.4 and GS.sick("awake") > second and GS.sick("full") == 0.0 and GS.perks.awake >= till and GS.has_perk("awake"), "too much coffee makes you dizzy, and more makes it worse")
+	GS.finish_meal("pho")
+	ok(GS.sick("full") > 0.4, "too much food makes you sluggish")
+	var now := GS.minute
+	GS.minute = GS.sick_until("full") + 1.0
+	ok(GS.sick("full") == 0.0 and GS.sick_until("full") - now < 300.0, "until it has gone down, after %d minutes" % int(GS.sick_until("full") - now))
+	GS.minute = now
+	GS.settles = {"full": 0.0, "awake": 0.0}
+	GS.perks.full = now + 480.0
+	GS.perks.awake = now + 360.0
+	GS.bites.full = ["pho", 480.0]
 	ok(GS.bites.full == ["pho", 480.0], "a snack does not cut a long meal short")
 	GS.minute += 75.0
 	ok(GS.has_perk("full") and GS.has_perk("awake"), "both last a good while")
@@ -506,7 +544,7 @@ func _ready() -> void:
 	for d in range(1, 40): # the forecast at the start of the day
 		GS.weather.roll(d)
 		var whole := GS.weather.blocks(420.0, GS.DAWN)
-		var wet_told := whole.any(func(o): return o[2] in ["drizzle", "rain", "thunder", "storm", "typhoon"])
+		var wet_told := whole.any(func(o): return o[2] in ["drizzle", "rain", "thunder", "storm", "typhoon", "super"])
 		if whole.size() != 6 or whole[0][0] != 420.0 or whole[0][1] != 660.0 or whole[-1][1] != GS.DAWN or wet_told != GS.weather.plan.any(func(q): return Weather.KINDS[q[1]].rain > 0.0):
 			ok(false, "forecast for day %d: %s" % [d, whole])
 	ok(GS.weather.blocks(1080.0, GS.DAWN).size() == 3 and GS.weather.blocks(GS.NOON, GS.DAWN)[0][0] == GS.NOON, "a shorter forecast for those who start late")
@@ -602,10 +640,7 @@ func _ready() -> void:
 	ok(GS.offers[back.from].size() == stock + 1 and not GS.route.has({"pkg": back.id}), "parcels can be put back")
 	# shopping, failing and saving
 	GS.money = 1000
-	GS.up.hands = 0
-	ok(GS.buy("hands") and GS.money == 910 and GS.up.hands == 1, "buy upgrade")
-	GS.money = 10
-	ok(not GS.buy("hands"), "cannot overspend")
+	_gym()
 	_gear()
 	_bank()
 	_bikes()
@@ -634,7 +669,7 @@ func _ready() -> void:
 	ok(GS.money == 0 and GS.day_log.fines == fined + 30, "and nothing from an empty purse")
 	GS.fuel = 0.05
 	ok(GS.refuel() and is_equal_approx(GS.fuel, 0.3) and GS.money == 0, "a little fuel for free when broke and empty")
-	ok(not GS.repair() and not GS.refuel() and not GS.buy("hands") and not GS.buy_bike("gio155") and not GS.buy_part("co50", 0), "without money nothing else is sold")
+	ok(not GS.repair() and not GS.refuel() and not GS.train("stamina") and not GS.buy_bike("gio155") and not GS.buy_part("co50", 0), "without money nothing else is sold")
 	for t in CityData.SHOP_SIGNS:
 		ok(Glyphs.trade(t) != "", "an icon for " + t)
 	var parts := Menus.version().split(".")
@@ -672,13 +707,21 @@ func _ready() -> void:
 	GS.cargo = [lost]
 	GS.close_day()
 	ok(GS.money == 500 - int(lost.fee * 0.4) and GS.money < 500 and GS.cargo.is_empty(), "failed parcels cost money")
+	GS.up.core = 4
+	GS.up.hands = 1
+	GS.save_game()
 	var snap := [GS.money, GS.day, GS.up.duplicate(), GS.bike, GS.owned.duplicate(true)]
 	GS.reset()
 	ok(GS.load_game() and [GS.money, GS.day, GS.up] == snap.slice(0, 3) and GS.bike == snap[3] and GS.owned.has_all(snap[4].keys()) and GS.owned[GS.bike].lv == snap[4][GS.bike].lv, "save round trip")
+	ok(GS.up.core == 4 and GS.refund == 0, "training is saved")
 	var old := FileAccess.open(GS.save_path, FileAccess.WRITE) # a save from before the bikes
 	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{"hands":2,"engine":2,"box":1,"phone":3,"tumble":2,"core":1},"fuel":0.7,"condition":0.8,"won":false}')
 	old.close()
-	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 + 600 + 420 and GS.up.hands == 2 and GS.up.core == 1 and GS.worn.phone == "pro" and GS.boon("lights") > 0.0 and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
+	ok(GS.load_game() and GS.money == 100 + 150 + 340 + 160 + 600 + 420 + 410 and GS.up.hands == 0 and GS.up.core == 0 and GS.worn.phone == "pro" and GS.boon("lights") > 0.0 and GS.bike == GS.FIRST_BIKE and not GS.up.has("engine"), "old upgrades are paid back")
+	old = FileAccess.open(GS.save_path, FileAccess.WRITE) # one from when training took stamina alone
+	old.store_string('{"v":2,"money":100,"day":5,"rating":4.2,"total":20,"up":{"hands":2,"stamina":3},"fades":{"hands":7},"member":true,"gym_day":5,"fuel":0.7,"condition":0.8,"won":false}')
+	old.close()
+	ok(GS.load_game() and GS.money == 100 and GS.up.hands == 2 and GS.up.stamina == 3, "training is carried over to the tree")
 	old = FileAccess.open(GS.save_path, FileAccess.WRITE) # and one with watches that are no longer sold
 	old.store_string('{"v":1,"money":100,"day":5,"rating":4.2,"total":20,"up":{},"fuel":0.7,"condition":0.8,"won":false,"gear":["pocket","clever","courier","egg","sos","tee","football"],"worn":{"watch":"pocket","clothes":"football"}}')
 	old.close()
@@ -752,7 +795,8 @@ func _gear() -> void:
 		ok(GS.poi(s.id).is_empty() or GS.poi(s.id).kind == ("gear" if s.sells == Gear.FASHION else "tech"), "%s looks like what it is" % s.name)
 	for slot in ["hat", "watch", "clothes"]:
 		ok(Gear.ITEMS.values().filter(func(it): return it.slot == slot and it.gives.is_empty()).size() > 1, "plain things to wear: " + slot)
-	for u in GS.UPGRADES:
+	_tree()
+	for u in GymTree.NODES:
 		ok(ResourceLoader.exists("res://assets/icons/%s.png" % u), "%s can be trained" % u)
 	for s in Gear.SHOPS + Gear.GYMS + Bank.BRANCHES:
 		var p := GS.poi(s.id)
@@ -778,12 +822,12 @@ func _gear() -> void:
 	ok(GS.worn.hat == "", "and comes off")
 	GS.gear = {}
 	_styles()
-	GS.up.strength = 3
+	GS.up.strength = 5
 	GS.cargo = [GS.make_parcel("parcel", CityData.WAREHOUSES[0])]
 	GS.cargo[0].kg = 60.0
 	var strong := GS.load_drag()
 	GS.up.strength = 0
-	ok(strong < GS.load_drag() * 0.75, "strength makes a load feel lighter")
+	ok(is_equal_approx(strong, GS.load_drag() * 0.8), "strength makes a load feel lighter")
 	var was: Dictionary = GS.cargo[0]
 	var riding := GS.bike
 	var parcel := {"id": 1, "kind": "parcel", "kg": 2.0, "slots": 1, "name": "Box"}
@@ -821,9 +865,9 @@ func _gear() -> void:
 	ok(is_equal_approx(1.0 - GS.condition, broke * 0.8), "a meal reduces fall damage")
 	GS.perks.full = 0.0
 	GS.condition = 1.0
-	GS.up.core = 3
+	GS.up.core = 5
 	GS.fall(8.0)
-	ok(is_equal_approx(1.0 - GS.condition, broke * 0.55), "balance training reduces fall damage")
+	ok(is_equal_approx(1.0 - GS.condition, broke * 0.8), "balance training reduces fall damage")
 	GS.up.core = 0
 	var wore: String = GS.worn.clothes
 	GS.worn.clothes = "armour"
@@ -833,10 +877,10 @@ func _gear() -> void:
 	GS.worn.clothes = wore
 	GS.energy = 0.0
 	var sleepy := GS.tired()
-	GS.up.rest = 3
-	ok(sleepy > 0.0 and is_equal_approx(GS.tired(), sleepy * 0.4), "yoga steadies you when tired")
+	GS.up.rest = 5
+	ok(sleepy > 0.0 and is_equal_approx(GS.tired(), sleepy * 0.75), "yoga steadies you when tired")
 	GS.condition = 0.02
-	ok(GS.unruly() > 0.5 and is_equal_approx(GS.shaky(), GS.unruly() * 0.4), "and on a damaged bike")
+	ok(GS.unruly() > 0.5 and is_equal_approx(GS.shaky(), GS.unruly() * 0.75), "and on a damaged bike")
 	GS.up.rest = 0
 	ok(GS.shaky() == GS.unruly(), "which shakes without it")
 	var hard := {}
@@ -916,9 +960,9 @@ func _styles() -> void:
 				ok(absf(by - w[1].get(k, 1.0)) < 0.012, "%s: %s x%.3f" % [w[0], k, by])
 		GS.worn[Gear.ITEMS[w[0]].slot] = ""
 	var far: float = bare.far
-	for i in 3: # and training the same
-		GS.up.stamina = i + 1
-		ok(absf(read.call().far / far - [1.08, 1.18, 1.3][i]) < 0.005, "stamina training %d" % (i + 1))
+	for id in ["stamina", "stamina2", "stamina3", "stamina_p", "stamina_t", "stamina_s"]: # and training the same
+		GS.up[id] = GymTree.peak(id)
+	ok(absf(read.call().far / far - 1.24) < 0.005, "all the stamina training: +24%")
 	var fields := ["", "depot"].map(func(id):
 		GS.worn.phone = id
 		GS._job_at = GS.minute
@@ -961,7 +1005,7 @@ func _bikes() -> void:
 		ok(Models.hero_body(id).get_surface_count() == 1, "a model of " + id)
 	GS.up.control = 0
 	var clumsy := GS.unwieldy("trau150")
-	GS.up.control = 3
+	GS.up.control = 5
 	ok(GS.unwieldy("trau150") < clumsy - 0.1, "practice makes a load less unwieldy")
 	ok(GS.stiff("gio155") == 0.0, "a nimble bike with wide bars and practice answers at once")
 	GS.up.control = 0
@@ -1169,15 +1213,22 @@ func _homes() -> void:
 	ok(GS.sleep_at("vuon") and GS.money == before and GS.day_log.rent == 0, "your own bed is free")
 	GS.close_day()
 	GS.start_day()
-	GS.near_own = "vuon"
+	GS.rider = Vector2(12.0, 34.0)
 	GS.energy = -0.01
 	GS.advance(0.1)
-	ok(GS.groggy and GS.bed == "vuon", "pass out, and you wake up in the nearest place of your own")
+	ok(GS.groggy and GS.rough == GS.rider, "pass out, and you wake up right there")
+	GS.save_game()
+	var luck := GS.luck
+	GS.reset()
+	ok(GS.load_game() and GS.rough == Vector2(12.0, 34.0) and GS.luck == luck, "also from a saved game")
+	GS.start_day()
+	ok(GS.sleep_at("vuon") and not GS.rough.is_finite() and GS.bed == "vuon", "until you sleep in a bed again")
 	GS.homes = {}
 	GS.start_day()
 	GS.energy = -0.01
 	GS.advance(0.1)
-	ok(GS.bed == first, "or in the free first room")
+	ok(GS.rough == GS.rider, "wherever that is")
+	GS.bed = first
 	GS.groggy = false
 	GS.homes = {}
 	GS.money = 0
@@ -1704,13 +1755,32 @@ func _soaked() -> void:
 	ok(lost[0] > 0.05 and is_equal_approx(lost[1], lost[0] * 0.7) and is_equal_approx(lost[2], lost[0] * 0.5) and is_equal_approx(lost[3], lost[0] * 0.2), "gear keeps the flood out: %s" % [lost])
 	var w := Weather.new()
 	var days := 0
+	var supers := []
 	for d in range(2, 200):
 		w.roll(d)
+		if Weather.super_on(d):
+			var hit := w.typhoon()
+			supers.append(d)
+			ok(w.plan.any(func(q): return q[1] == "super") and hit[1] - hit[0] >= 480.0 and hit[1] < 1800.0 and w.wind(hit[0] + 60.0) > 2.0, "a super typhoon on day %d for %d hours" % [d, int((hit[1] - hit[0]) / 60.0)])
 		var blow := w.typhoon()
-		if not blow.is_empty() and blow[0] < 1170.0:
+		if not blow.is_empty() and blow[0] < 1170.0 and not Weather.super_on(d):
 			days += 1
 			ok(blow[1] - blow[0] >= 180.0 and w.gale(blow[0] + 30.0) == 1.0 and w.water(blow[1]) > 0.8, "a typhoon on day %d blows for hours and floods the streets" % d)
 	ok(days > 10 and days < 45, "%d typhoons in 200 days" % days)
+	print("super typhoons on days ", supers)
+	var day_was := GS.day
+	for d in supers:
+		for n in [3, 2, 1, 0]:
+			GS.day = d - n
+			GS.weather.roll(GS.day)
+			var told: Array = GS.news.lead()
+			ok("uper typhoon" in told[0] + told[1], "the paper of day %d warns of day %d: %s" % [d - n, d, told])
+			ok(Paper.in_lines(told[1], 253.0).size() <= 3, "and it fits: %s" % told[1])
+	GS.day = 1
+	ok(Weather.super_in(1) == 0, "nothing to warn of on the first day")
+	GS.day = day_was
+	GS.weather.roll(day_was)
+	ok(supers.size() > 6 and supers.size() < 24 and supers[0] >= Weather.SUPER_FROM, "%d super typhoons in 200 days" % supers.size())
 	w.force("storm")
 	ok(w.gale(700.0) == 0.0, "a storm is not one")
 	GS.worn = had[1]
@@ -2247,11 +2317,58 @@ func _paper() -> void:
 	ok(GS.gear_price("helmet") == full, "full price elsewhere")
 	GS.here = "x2"
 	ok(GS.gear_price("helmet") < full and GS.buy_gear("helmet") and GS.money == 1000 - ceili(full * 0.7 - 0.001), "30% off is what you pay")
-	var lesson := GS.upgrade_cost("hands")
+	var lesson := GS.lesson("stamina")
 	GS.here = "x3"
-	ok(GS.upgrade_cost("hands") == ceili(lesson * 0.75 - 0.001), "cheaper training")
+	ok(GS.lesson("stamina") == ceili(lesson * 0.75), "cheaper training")
 	ok(GS.price_of("pho") == 30 and GS.price_of("pho", Vector2(5, 5)) == 15 and GS.price_of("pho", Vector2(9, 9)) == 30, "half price at that one stall")
 	GS.here = ""
+
+## The gyms: each level is paid for once, with money alone, and you keep it.
+func _gym() -> void:
+	var was := [GS.money, GS.energy, GS.minute, GS.day_log.duplicate()]
+	GS.here = ""
+	GS.money = 99
+	ok(not GS.train("stamina") and GS.up.stamina == 0 and GS.money == 99, "a level costs money, never more than you have")
+	GS.money = 1000
+	GS.energy = 0.01
+	ok(GS.train("stamina") and GS.up.stamina == 1 and GS.money == 900 and GS.day_log.gym == was[3].gym + 100 and GS.energy == 0.01 and GS.minute == was[2], "and nothing else, however tired you are")
+	ok(not GS.can_train("hands") and not GS.can_train("strength"), "the paths are shut at first")
+	ok(GS.train("stamina") and GS.train("stamina") and GS.money == 900 - 150 - 200 and GS.can_train("strength") and not GS.can_train("hands"), "three levels open all four")
+	GS.money = 20000
+	for id in GymTree.NODES:
+		while GS.lesson(id) > 0:
+			ok(GS.train(id), "%s can be trained to the top" % id)
+	ok(GymTree.levels(GS.up) == GymTree.most() and GymTree.most() == 99 and not GS.can_train("iron"), "the whole tree, and no more")
+	GS.money = was[0]
+	GS.energy = was[1]
+	GS.day_log = was[3]
+	for id in GS.up:
+		GS.up[id] = 0
+
+## The gyms' skill tree: every part can be reached, does something, and has room on the screen.
+func _tree() -> void:
+	for id in GymTree.NODES:
+		var n: Dictionary = GymTree.NODES[id]
+		ok(n.from.all(func(k): return GymTree.NODES.has(k)) and (n.from.is_empty() == (id == "stamina")) and GymTree.PATHS.has(n.path) and GS.up.has(id), id + " hangs on the tree")
+		ok(_dearer(n.cost) and not n.gives.is_empty() and not "%" in GymTree.says(id, 3).replace("3%", "").replace("6%", "").replace("15%", "").replace("12%", "").replace("9%", "").replace("30%", "").replace("20%", ""), "%s: %s" % [id, GymTree.says(id, 3)])
+	for r in [Rect2(6, 77, 628, 200), Rect2(6, 120, 348, 400)]:
+		var at := GymTree.spots(r)
+		for a in at:
+			ok(r.grow(-13.0).has_point(at[a]), "%s is on the page" % a)
+			for b in at:
+				ok(a >= b or maxf(absf(at[a].x - at[b].x), absf(at[a].y - at[b].y)) >= 28.0, "%s and %s keep apart in %s" % [a, b, r.size])
+	for what in [["capacity", "mule", 2.0], ["balance", "reflex", 1.45]]:
+		var before := float(GS.call(what[0]))
+		GS.up[what[1]] = GymTree.peak(what[1])
+		ok(is_equal_approx(float(GS.call(what[0])) - before, what[2]), "%s tells" % what[1])
+		GS.up[what[1]] = 0
+	ok(not GymTree.is_open("calm", {"stamina": 2}) and GymTree.is_open("calm", {"stamina": 3}) and GymTree.is_open("iron", {"wet": 3}) and GymTree.is_open("stamina_t", {"tuck": 3}), "three levels open the next")
+
+func _dearer(a: Array) -> bool:
+	for i in range(1, a.size()):
+		if a[i] <= a[i - 1]:
+			return false
+	return a[0] > 0
 
 func _calendar() -> void:
 	var g := GS.graph
@@ -2325,7 +2442,7 @@ func _calendar() -> void:
 	var fare: Dictionary = GS.passenger()
 	ok(GS.used() == 0 and GS.route.size() == 1 and not GS.can_load(fare), "a passenger takes the seat, not the box")
 	ok(GS.has_rider() and GS.offers.values().all(func(l): return l.all(func(p): return not GS.can_load(p))), "no parcels with a passenger")
-	ok(is_equal_approx(GS.drain(0.5, 0.2), 0.3) and is_equal_approx(GS.drain(0.1, 0.1), 0.04) and is_equal_approx(GS.drain(0.2, 0.2), 0.04) and GS.drain(1.0, 3.0) == 0.0, "the last bar lasts longer")
+	ok(is_equal_approx(GS.drain(0.5, 0.2), 0.3) and is_equal_approx(GS.drain(0.1, 0.1), 0.04) and is_equal_approx(GS.drain(0.2, 0.2), 0.04) and is_equal_approx(GS.drain(0.1, 0.1, 0.3), 0.07) and GS.drain(1.0, 3.0) == 0.0, "the last bar lasts longer")
 	fare.fun = 1.0
 	var money := GS.money
 	GS.deliver(fare)
@@ -2397,8 +2514,9 @@ func _calendar() -> void:
 	GS.close_day()
 	GS.start_day(true)
 	ok(GS.day == 3 and GS.minute == 720.0, "or sleep in and start at noon")
-	GS.up.stamina = 2
-	ok(GS.effort(1000.0) < 1000.0 / GS.STAMINA_RANGE * 0.86, "the stamina upgrade makes a difference")
+	GS.up.stamina = 5
+	GS.up.stamina2 = 5
+	ok(GS.effort(1000.0) < 1000.0 / GS.STAMINA_RANGE * 0.92, "the stamina upgrade makes a difference")
 	GS.shift_over.disconnect(bell)
 	GS.reset()
 	GS.start_day()
@@ -2658,3 +2776,94 @@ func _faces() -> void:
 				ok(Faces.draw(Faces.big(c.face, 1)).get_data() != Faces.draw(Faces.big(c.face, -1)).get_data() or p.mask and p.eyes == "shades", "you can tell when they are glad")
 				seen[big.get_data()] = true
 			ok(seen.size() == 40, "forty different people for %s, %s: %d" % [trip, temper, seen.size()])
+
+## Cars indicate, but not always, and always to the side they then turn to. how: seconds at each place.
+func _indicators(how := 60.0) -> void:
+	var tr := Traffic.new()
+	add_child(tr)
+	tr.setup(GS.graph)
+	var turns := {}
+	var wrong := 0
+	var lit := 0
+	var early := 0
+	var straight := 0
+	var still := []
+	for place in [[Vector2(48, -100), 600.0], [Vector2(-225, 320), 1020.0], [Vector2(130, 210), 480.0], [Vector2(-300, 40), 840.0]]:
+		tr.rng.seed = 11
+		tr.player_pos = place[0]
+		tr.refill()
+		var sum := 0.0
+		var was := {}
+		for i in int(how * 30.0):
+			tr.step(1.0 / 30.0, place[1])
+			sum += tr.standing()
+			for a in tr.agents:
+				if Traffic.LIGHT[a.kind] or a.visiting:
+					continue
+				var now := Traffic.indicating(a)
+				if a.turning:
+					if not was.has(a):
+						was[a] = [a.dir, now, a.arc.is_empty(), a.next]
+					elif now != 0:
+						was[a][1] = now
+				elif was.has(a):
+					var q: Array = was[a]
+					was.erase(a)
+					if not q[2] or a.edge != q[3]:
+						continue
+					var by: float = q[0].angle_to(a.dir)
+					if absf(by) < 0.3:
+						straight += int(q[1] != 0)
+					elif absf(by) > 0.7 and absf(by) < 2.6:
+						turns[a.signals] = turns.get(a.signals, 0) + 1
+						lit += int(q[1] != 0)
+						wrong += int(q[1] != 0 and q[1] != int(signf(by)))
+				elif now != 0 and a.after <= 0.0:
+					early += 1
+		still.append(snappedf(sum / (how * 30.0), 0.01))
+	var all: int = turns.values().reduce(func(x, y): return x + y, 0)
+	print("indicators: %d turns %s, %d lit, %d the wrong way, %d straight on with one; standing %s" % [all, turns, lit, wrong, straight, still])
+	ok(all > 20 and lit > all * 0.45 and lit < all * 0.92, "most cars indicate a turn, not all: %d of %d" % [lit, all])
+	ok(wrong == 0 and straight == 0, "nobody indicates the wrong way (%d) or for going straight on (%d)" % [wrong, straight])
+	ok(early > 0, "some indicate before the junction")
+	tr.queue_free()
+
+## Praying: where, how often, and that each boost does something and ends with the day.
+func _blessings() -> void:
+	GS.reset()
+	GS.start_day()
+	ok(GS.shrines.size() >= 12, "%d places to pray at" % GS.shrines.size())
+	for p in GS.shrines:
+		var e := GS.graph.edges[p.edge]
+		ok(not e.closed and e.type != CityData.ALLEY and not GS.city.pois.any(func(q): return q.stop.distance_to(p.stop) < Blessing.REACH * 2.0), "%s has a spot of its own" % p.name)
+		ok(not GS.city.stall_spots.any(func(q): return q[0].distance_to(p.stop) < 4.0), "no stall in the ring of %s" % p.name)
+	var got := {}
+	for d in 60:
+		for p in GS.shrines:
+			got[Blessing.draw(d, p.name, 3)] = true
+	ok(got.size() == Blessing.ALL.size(), "every boost comes up: %d" % got.size())
+	for b in Blessing.ALL:
+		ok(Glyphs.ART.has(Blessing.ALL[b].icon), "%s has a picture" % b)
+		for k in Blessing.ALL[b].gives:
+			GS.blessing = ""
+			var plain := GS.boon(k)
+			GS.blessing = b
+			ok(is_equal_approx(GS.boon(k) - plain, Blessing.ALL[b].gives[k]), "%s counts" % b)
+	var hurt := []
+	for b in ["", "pad"]:
+		GS.blessing = b
+		GS.condition = 1.0
+		GS.fall(8.0)
+		hurt.append(1.0 - GS.condition)
+	ok(hurt[1] < hurt[0] * 0.8, "a fall costs less: %s" % [hurt])
+	GS.reset()
+	GS.start_day()
+	var money := GS.money
+	ok(GS.pray("A") and GS.blessing != "" and GS.money == money, "praying is free")
+	var was := GS.blessing
+	ok(not GS.pray("B") and GS.blessing == was, "once a day")
+	GS.advance(GS.DAWN - GS.minute + 1.0)
+	ok(GS.blessing == "" and GS.pray("A"), "again on the next date")
+	GS.reset()
+	ok(GS.blessing == "" and GS.prayed_on == 0, "a new career starts without")
+	GS.start_day()

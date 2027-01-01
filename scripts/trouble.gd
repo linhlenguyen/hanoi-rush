@@ -477,7 +477,7 @@ func _bumped(a: Traffic.Agent, _force: float) -> void:
 	if rng.randf() < 0.8:
 		shout(a, _say(YELLS))
 		Sfx.play("yell", -4.0, rng.randf_range(0.8, 1.25))
-	if a.kind <= Traffic.BIKE_LOAD and angry.size() < 2 and rng.randf() < 0.35:
+	if Traffic.tough(a) and angry.size() < 2 and rng.randf() < HARD_TEMPER:
 		enrage(a)
 	offence("hit")
 
@@ -515,7 +515,8 @@ func _honked() -> void:
 func _speaking(who: Object) -> bool:
 	return shouts.any(func(s): return s[0] == who)
 
-const LIGHT_TEMPER := 0.03         ## how often someone comes after you for a light knock
+const HARD_TEMPER := 0.9           ## how often one with a temper (Traffic.tough) comes after you for a hard knock,
+const LIGHT_TEMPER := 0.25         ## and for a light one
 
 ## A light knock: a thump and a yell, and hardly ever more. The police let it go.
 func _nudged(who: Object, force: float, mine: bool) -> void:
@@ -530,7 +531,7 @@ func _nudged(who: Object, force: float, mine: bool) -> void:
 	_tutted = 2.5
 	shout(who, _say(YELLS))
 	Sfx.play("yell", -6.0, rng.randf_range(0.9, 1.3))
-	if (who is Traffic.Walker or who.kind <= Traffic.BIKE_LOAD) and angry.is_empty() and rng.randf() < LIGHT_TEMPER:
+	if Traffic.tough(who) and angry.is_empty() and rng.randf() < LIGHT_TEMPER:
 		enrage(who)
 
 func _walkers() -> void:
@@ -563,7 +564,7 @@ func _walkers() -> void:
 		player.crashed.emit(2.0)
 		shout(w, _say(YELLS))
 		GS.rating = maxf(1.0, GS.rating - 0.03)
-		if angry.size() < 2 and rng.randf() < 0.45:
+		if Traffic.tough(w) and angry.size() < 2 and rng.randf() < HARD_TEMPER:
 			enrage(w)
 		offence("hit")
 

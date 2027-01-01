@@ -243,6 +243,14 @@ const TALK := {
 		"Cây kia sắp đổ đấy, tránh xa ra!",
 		"Đi bão kiểu này thì mình không ham!",
 	],
+	"super": [
+		"Siêu bão đấy! Sao mình lại ra đường?",
+		"Cây đổ kìa! Tránh, tránh!",
+		"Mái tôn bay như lá, sợ quá!",
+		"Đi chậm thôi, đường đầy cây đổ!",
+		"Bão to nhất mấy chục năm nay đấy!",
+		"Đừng chạy dưới gốc cây, nguy hiểm lắm!",
+	],
 	"cleared": [
 		"Tạnh rồi! Mát hẳn ra!",
 		"Mưa xong không khí trong lành ghê.",

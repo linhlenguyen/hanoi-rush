@@ -20,6 +20,12 @@ const ART := {
 	"way_off": ["R...w....", "RR.www...", ".RRwww...", "..RRwww..", "..wRRww..", ".wwwRRww.", ".www.RRw.", "www...RRw", "w......RR"],
 	"bell_off": ["R...w....", "RR.www...", ".RRwwww..", "..RRwww..", "..wRRww..", "..wwRRw..", ".wwwwRRw.", "wwwwwwRRw", "....g..RR"],
 	"pause": [".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".WWW.WWW.", ".www.www."],
+	# temples, and what praying is good for
+	"pagoda": ["....Y....", "...YRY...", "Y.YRRRY.Y", ".RRRRRRR.", "..WNWNW..", "Y.RRRRR.Y", "RRRRRRRRR", ".WNWNWNW.", ".WNWNWNW."],
+	"heart": [".........", ".RR...RR.", "RPRR.RRRR", "RPRRRRRRR", "RRRRRRRRR", ".RRRRRRR.", "..RRRRR..", "...RRR...", "....R...."],
+	"shield": ["....B....", ".BBBWBBB.", ".BCCWBBB.", ".BCCWBBB.", ".WWWWWWW.", ".BBBWBBB.", "..BBWBB..", "...BWB...", "....B...."],
+	"clock": ["..ggggg..", ".gWWWWWg.", "gWWWKWWWg", "gWWWKWWWg", "gWWWKKKWg", "gWWWWWWWg", "gWWWWWWWg", ".gWWWWWg.", "..ggggg.."],
+	"dizzy": [".VVVVVV..", "V......V.", "V..VVV..V", "V.V...V.V", "V.V.V.V.V", "V.V..VV.V", "V..V....V", ".V..VVVV.", "..VV....."], # too much coffee
 	# food and drink
 	"bowl": ["..w..w...", "...w..w..", "..w..w...", ".........", "YnYRYGYnY", "RRRRRRRRR", ".RWRWRWR.", "..RRRRR..", "...RRR..."],
 	"cup": ["..g.g....", "...g.g...", ".........", "BBBBBBB..", "BNNNNNBBB", "BBBBBBB.B", "BBBBBBBBB", ".BBBBB...", "bbbbbbbbb"],
@@ -69,6 +75,7 @@ const ART := {
 	"depot": ["....b....", "..bbbbb..", "bbbbbbbbb", "g.......g", "g.nnYnn.g", "g.nnYnn.g", "g.NNyNN.g", "g.nnYnn.g", "g.nnYnn.g"], # a parcel under a roof
 	"jerry": ["..KKK..R.", "..K.K.RR.", ".RRRRRR..", "RRRRRRRR.", "RYRRRYRR.", "RRYRYRRR.", "RRRYRRRR.", "RRYRYRRR.", "RRRRRRRR."],
 	"typhoon": ["....wwwww....", "..wwwwwwwww..", ".www.....www.", ".ww..www..ww.", ".....wwww.ww.", "..w.wwKww.ww.", ".ww.wwwww.w..", ".ww..www.....", ".ww.......ww.", ".www.....www.", "..wwwwwwwww..", "B...wwwww..B.", "..B...B...B.."],
+	"super": ["....RRRRR....", "..RRRRRRRRR..", ".RRR.....RRR.", ".RR..RRR..RR.", ".....RRRR.RR.", "..R.RRKRR.RR.", ".RR.RRRRR.R..", ".RR..RRR.....", ".RR.......RR.", ".RRR.....RRR.", "..RRRRRRRRR..", "B...RRRRR..B.", "..B...B...B.."],
 	"pump": [".RRRRR.K.", ".RwwwR..K", ".RwwwR..K", ".RRRRR.KK", ".RRRRRKK.", ".RRRRR.K.", ".RRRRR.K.", ".RRRRRKK.", "KKKKKKK.."],
 	"police": ["BBBBBBBBB", "BWWWWWWWB", "BWBBYBBWB", "BWYYYYYWB", "BWBYYYBWB", "BWBYBYBWB", ".BWBBBWB.", "..BWWWB..", "...BBB..."],
 	"police_hot": ["RRRRRRRRR", "RWWWWWWWR", "RWRRYRRWR", "RWYYYYYWR", "RWRYYYRWR", "RWRYRYRWR", ".RWRRRWR.", "..RWWWR..", "...RRR..."],
@@ -95,6 +102,7 @@ const ART := {
 	"peach": ["..PP.PP..", ".PPPPPPP.", ".PPYPPYP.", "PPPNPNPPP", ".P.NNN.P.", "....N....", "....N....", "..rrrrr..", "...rrr..."],
 	# money, rating, clock
 	"coin": ["..yyyyy..", ".yYYYYYy.", "yYYYYYYYy", "yYYyyyYYy", "yYYy.yYYy", "yYYyyyYYy", "yYYYYYYYy", ".yYYYYYy.", "..yyyyy.."],
+	"fallen": [".........", ".GGG.....", "GGdGG....", "GdGGGG..N", "GGGGNNNNN", "GGdGGG..N", "GdGGG....", ".GGG.....", "........."], # a tree that lies there
 	"works": [".........", "OOWWOOWWO", "OWWOOWWOO", ".g.....g.", "OOWWOOWWO", "OWWOOWWOO", ".g.....g.", ".g.....g.", "ggg...ggg"], # roadworks
 	"sale": ["RRRRRRRRR", "RWWRRRWRR", "RWWRRWWRR", "RRRRWWRRR", "RRRWWRRRR", "RRWWRRRRR", "RRWRRRWWR", "RRRRRRWWR", "RRRRRRRRR"], # cheap today
 	"fragile": [".RRRRRRR.", ".RWWRWWR.", ".RWRRWWR.", ".RWWRWWR.", "..RWWWR..", "...RRR...", "....R....", "....R....", "..RRRRR.."],
@@ -119,7 +127,7 @@ const TRADES := [["PHỞ", "bowl"], ["BÚN CHẢ", "buncha"], ["BÚN", "bowl"], 
 	["ĐỒ GỖ", "chair"], ["MAY", "thread"], ["XE ĐẠP", "bicycle"], ["GỐM", "vase"], ["TRANH", "picture"], ["KHO ", "box"], ["XĂNG", "pump"], ["CHỢ", "basket"], ["NGÂN HÀNG", "bank"], ["GA ", ""]]
 ## Sellers you can order from, and the places that keep a rider going.
 const STALL := {"pho": "bowl", "banh_mi_stand": "bread", "banh_mi": "bread", "alley_banh_mi": "bread", "cafe": "cup", "alley_cafe": "cup", "alley_food": "buncha", "tra_da": "glass", "sua_xe": "patch", "xang_le": "jerry"}
-const PLACE := {"warehouse": "depot", "garage": "wrench", "fuel": "pump", "fare": "face", "stuck_fuel": "jerry", "stuck_tool": "spanner", "mark": "mark", "home": "house", "office": "office", "gym": "dumbbell", "gear": "shirt", "tech": "phone", "bank": "bank"}
+const PLACE := {"warehouse": "depot", "garage": "wrench", "fuel": "pump", "fare": "face", "stuck_fuel": "jerry", "stuck_tool": "spanner", "mark": "mark", "home": "house", "office": "office", "gym": "dumbbell", "temple": "pagoda", "gear": "shirt", "tech": "phone", "bank": "bank"}
 
 const LARGE := {"wrench": 1, "patch": 1}   ## pixels these stick out on each side of the 9 the others have
 static var _made := {}

@@ -25,12 +25,18 @@ const RACE_GAP := [35.0, 70.0]     ## seconds between one group and the next
 const MATCH_FROM := 1260.0         ## football nights: from 21:00 already,
 const MATCH_GAP := [12.0, 25.0]    ## and far more of them
 const PACK := [3, 8]               ## racers in a group: fewest and most
+const WARN_FROM := 160.0           ## metres off when the red arrow shows where they come from
 const RACE_HIT := 1.15             ## how close one has to come to knock you off
 
 class Racer extends Trouble.Hunter:
 	var lane := 1.4               ## metres right of the middle of the road
 	var sway := 0.0
 	var aside := 1.4              ## where they are across it now
+	var least := INF              ## the closest they have been to you
+	var past := false             ## and are riding away again
+
+	func spot() -> Vector2:
+		return pos - dir.orthogonal() * aside
 
 var game: Node
 var graph: RoadGraph
@@ -353,6 +359,8 @@ func _race_by(dt: float) -> void:
 		h.aside = move_toward(h.aside, clampf(h.lane + sin(h.time * 1.6 + h.sway) * 0.8, maxf(0.2, road.core((h.pos - road.pa).dot(road.dir))), maxf(0.3 + road.core((h.pos - road.pa).dot(road.dir)), road.room((h.pos - road.pa).dot(road.dir), signf(h.dir.dot(road.dir))) - 1.6 - (road.inner + 1.6 if road.canal else 0.0))), 2.5 * dt) # weaving, but off the kerb
 		_show(h, h.aside)
 		var d := (h.pos - h.dir.orthogonal() * h.aside).distance_to(player.pos)
+		h.least = minf(h.least, d)
+		h.past = h.past or d > h.least + (12.0 if h.least < 30.0 else 60.0) # they may start with a bend away from you
 		if before < 45.0 and h.close <= 0.0:
 			h.close = 1.0
 			if rng.randf() < 0.6:
@@ -366,6 +374,14 @@ func _race_by(dt: float) -> void:
 		if done or h.time > 30.0:
 			h.node.queue_free()
 			racers.remove_at(i)
+
+## The nearest racer still on the way to you, or null.
+func charging() -> Racer:
+	var best: Racer = null
+	for h in racers:
+		if h.wait <= 0.0 and not h.past and (best == null or h.spot().distance_to(player.pos) < best.spot().distance_to(player.pos)):
+			best = h
+	return best if best != null and best.spot().distance_to(player.pos) < WARN_FROM else null
 
 func start_race() -> void:
 	var here := graph.edges[player.loc.edge]

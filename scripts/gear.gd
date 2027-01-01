@@ -84,7 +84,7 @@ const SHOPS := [
 	{"id": "sh_gialam", "name": "Thời Trang Gia Lâm", "at": [540, 40], "sells": FASHION, "col": "8a62b8"},
 ]
 
-## `trains`: which of GS.UPGRADES.
+## Every one of them teaches the whole of GymTree.
 const GYMS := [
 	{"id": "gym_langha", "name": "Gym Láng Hạ", "at": [-400, 230], "col": "b8433a"},
 	{"id": "gym_haiba", "name": "Gym Bạch Mai", "at": [120, 390], "col": "b8433a"},
@@ -96,5 +96,3 @@ const GYMS := [
 ## What a shop has on its shelves, or only its hats, watches...
 static func stock(shop: Dictionary, slot := "") -> Array:
 	return ITEMS.keys().filter(func(id): return ITEMS[id].slot in shop.sells and slot in ["", ITEMS[id].slot])
-
-const SESSION := 45.0              ## game minutes a training session takes

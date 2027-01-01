@@ -302,7 +302,7 @@ const GUIDE := [
 		"The three bars are next to your speed."],
 	["Get better", [
 		["garage", "Garage", "Buy and upgrade your bike"],
-		["train", "Gym", "Train your stamina, strength and reflexes."],
+		["train", "Gym", "Pay for training. Pick a path in the skill tree."],
 		["shop", "Shops", "Helmets, clothes, phones and more..."]],
 		"Look for their signs in the street and on the map."],
 	["Money and company", [
@@ -381,8 +381,10 @@ func _summary(cx: float) -> void:
 	rbox(r, PANEL, 5)
 	rbox(Rect2(r.position, Vector2(r.size.x, 38)), APP.darkened(0.15), 5, Color.TRANSPARENT, 1, 1)
 	text_mid(Vector2(cx, r.position.y + 4), "Day %d done" % log.day, Color.WHITE, 32)
-	var net: int = log.fees + log.tips - log.fuel - log.repair - log.food - log.fines - log.rent + log.company + log.bank
+	var net: int = log.fees + log.tips - log.fuel - log.repair - log.food - log.fines - log.rent - log.get("gym", 0) + log.company + log.bank
 	var rows := [["Delivery fees", log.fees, 1], ["Tips and streaks", log.tips, 1], ["Fuel", log.fuel, -1], ["Repairs", log.repair, -1], ["Food and coffee", log.food, -1], ["Fines and failed parcels", log.fines, -1], ["Rent", log.rent, -1]]
+	if log.get("gym", 0) > 0:
+		rows.append(["Training", log.gym, -1])
 	if GS.company.registered:
 		rows.insert(2, ["Your company", absi(log.company), 1 if log.company >= 0 else -1])
 	if log.bank != 0 or GS.bank.loan > 0:

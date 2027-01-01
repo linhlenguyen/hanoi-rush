@@ -83,6 +83,10 @@ class Minimap extends PixelUI:
 		for s in GS.city.seller_marks(): # places to eat and drink; not the alley ones, they are everywhere
 			if k > 0.28 and s[0].distance_to(pl.pos) < sight: # from further out they would cover the streets
 				Glyphs.put(self, Glyphs.STALL[s[1]], c + (s[0] - pl.pos) * k - Vector2(4, 4))
+		if GS.prayed_on != GS.day:
+			for p in GS.shrines:
+				if p.stop.distance_to(pl.pos) < sight:
+					Glyphs.put(self, "pagoda", c + (p.stop - pl.pos) * k - Vector2(4, 4))
 		for w in hud.game.fares.on_offer():
 			_call(c + (w.spot.stop - pl.pos) * k, w.face, w == hud.game.fares.request and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35)
 			if w.trip != "":
@@ -110,7 +114,7 @@ class Minimap extends PixelUI:
 			if w.at.distance_to(pl.pos) < sight:
 				var q: Vector2 = (c + (w.at - pl.pos) * k).floor()
 				draw_rect(Rect2(q - Vector2(5, 5), Vector2(11, 11)), INK)
-				Glyphs.put(self, "works", q - Vector2(4, 4))
+				Glyphs.put(self, "fallen" if w.has("fallen") else "works", q - Vector2(4, 4))
 		for o in GS.news.offers:
 			var q: Vector2 = c + (o.at - pl.pos) * k
 			if o.what == "food" and o.at.distance_to(pl.pos) < sight:
@@ -295,6 +299,13 @@ func _draw() -> void:
 		if GS.has_perk(id):
 			_buff(Vector2(px, b - 82), id)
 			px += 30
+	for id in GS.perks: # and what you had too much of
+		if GS.sick(id) > 0.0:
+			_queasy(Vector2(px, b - 82), id)
+			px += 30
+	if GS.blessing != "": # what you prayed for, until 06:00
+		_boon(Vector2(px, b - 82))
+		px += 30
 	_aside(_minded(b - (100.0 if px > 8.0 else 72.0)))
 	_bed_chip()
 	_water_chip()
@@ -350,7 +361,21 @@ func _draw() -> void:
 func _buff(at: Vector2, id: String) -> void:
 	rbox(Rect2(at, Vector2(26, 25)), GLASS, 5, PERK_COL[id].darkened(0.25))
 	Glyphs.put(self, Glyphs.STALL[GS.bites[id][0]] if GS.bites.has(id) else {"full": "bowl", "awake": "cup"}[id], at + Vector2(4, 4), 2)
-	var gone := 1.0 - clampf((GS.perks[id] - GS.minute) / (GS.bites[id][1] if GS.bites.has(id) else 300.0), 0.0, 1.0)
+	_worn_off(at, 1.0 - clampf((GS.perks[id] - GS.minute) / (GS.bites[id][1] if GS.bites.has(id) else 300.0), 0.0, 1.0))
+
+## Dizzy or sluggish, framed in red, until it has gone down.
+func _queasy(at: Vector2, id: String) -> void:
+	rbox(Rect2(at, Vector2(26, 25)), GLASS, 5, RED)
+	Glyphs.put(self, {"full": "snail", "awake": "dizzy"}[id], at + Vector2(4, 4), 2)
+	_worn_off(at, clampf((GS.minute - GS.sick_from[id]) / maxf(1.0, GS.sick_until(id) - GS.sick_from[id]), 0.0, 1.0))
+
+## The same for what you got at the temple.
+func _boon(at: Vector2) -> void:
+	rbox(Rect2(at, Vector2(26, 25)), GLASS, 5, Blessing.COL)
+	Glyphs.put(self, Blessing.ALL[GS.blessing].icon, at + Vector2(4, 4), 2)
+	_worn_off(at, clampf((GS.minute - GS.prayed_at) / maxf(1.0, GS.DAWN - GS.prayed_at), 0.0, 1.0))
+
+func _worn_off(at: Vector2, gone: float) -> void:
 	var mid := at + Vector2(13, 12.5)
 	for i in ceili(gone * 32.0): # the time that has gone is in the shade
 		draw_primitive([mid, mid + _dial(i / 32.0), mid + _dial(minf((i + 1) / 32.0, gone))], [Color(0.02, 0.03, 0.06, 0.74)], [])
@@ -484,21 +509,42 @@ func _bubble(r: Rect2, loud: bool) -> PackedVector2Array:
 		out.append((c + p).round())
 	return out
 
-## A red "!" over everyone who has had enough of you, from the knock until they let it go.
+var warned := []                 ## where the red arrows are, as last drawn
+
+## A red arrow over whatever is about to come down on you, and over the first of the racers until they are
+## past: while they are out of sight it is beside you and points to them.
 func _tempers() -> void:
-	for h in game.trouble.angry:
-		var at: Vector2 = game.on_screen(h.who.pos, 2.1 + h.lift)
-		if not at.is_finite():
-			continue
-		var t: float = Time.get_ticks_msec() / 1000.0
-		var big: float = 1.0 + 0.6 * maxf(0.0, 1.0 - h.mad * 5.0) # jumps up, then trembles until they set off
-		at = (at * size + Vector2(sin(t * 40.0) if h.wait > 0.0 else 0.0, sin(t * 7.0) * 1.5)).floor()
-		var w := roundf(5.0 * big)
-		var tall := roundf(13.0 * big)
-		for q in [[2.0, INK_LINE], [0.0, Color("ff2d2d")]]:
-			var g: float = q[0]
-			draw_colored_polygon(PackedVector2Array([at + Vector2(-w * 0.5 - 1 - g, -tall - 6 - g), at + Vector2(w * 0.5 + 1 + g, -tall - 6 - g), at + Vector2(w * 0.5 - 1 + g, -6 + g), at + Vector2(-w * 0.5 + 1 - g, -6 + g)]), q[1])
-			draw_rect(Rect2(at + Vector2(-w * 0.5 - g, -4 - g), Vector2(w + g * 2.0, 4 + g * 2.0)), q[1])
+	warned.clear()
+	var t: float = Time.get_ticks_msec() / 1000.0
+	for q in game.havoc.threats():
+		var on: Vector2 = game.on_screen(q[0], q[1])
+		if on.is_finite():
+			_warn((on * size + Vector2(0, absf(sin(t * 9.0)) * -5.0)).floor(), Vector2.DOWN, 1.25)
+	var racer: Mates.Racer = game.mates.charging() # one arrow for the whole pack
+	if racer == null:
+		return
+	var at: Vector2 = game.on_screen(racer.spot(), 2.1 + racer.lift)
+	if at.is_finite():
+		_warn((at * size + Vector2(0, absf(sin(t * 6.0)) * -4.0)).floor(), Vector2.DOWN, 1.0)
+		return
+	var me: Vector2 = game.on_screen(game.player.pos, 1.0)
+	if not me.is_finite():
+		me = Vector2(0.5, 0.6)
+	var away: Vector2 = racer.spot() - game.player.pos
+	var b: Basis = game.cam.global_transform.basis
+	var ahead := Vector2(b.x.z, -b.x.x) # flat on the ground, up the screen
+	var d := Vector2(away.dot(Vector2(b.x.x, b.x.z)), -away.dot(ahead)).normalized()
+	_warn((me * size + d * (62.0 + 3.0 * sin(t * 8.0))).floor(), d, 1.0)
+
+## The arrow, with its point at `at`.
+func _warn(at: Vector2, d: Vector2, big: float) -> void:
+	warned.append([at, d])
+	var s := d.orthogonal()
+	for q in [[3.5, INK_LINE], [2.0, Color.WHITE], [0.0, Color("ff2020")]]:
+		var g: float = q[0]
+		var on := func(x: float, y: float) -> Vector2: return at + (s * x - d * y) * big
+		draw_colored_polygon(PackedVector2Array([on.call(0, -g * 1.3), on.call(9 + g * 1.6, 10 + g * 0.7), on.call(-9 - g * 1.6, 10 + g * 0.7)]), q[1])
+		draw_colored_polygon(PackedVector2Array([on.call(4 + g, 8), on.call(4 + g, 20 + g), on.call(-4 - g, 20 + g), on.call(-4 - g, 8)]), q[1])
 
 ## The station and tune, for a few seconds after either changes.
 func _radio_chip() -> void:
@@ -813,7 +859,7 @@ func _street_talk() -> void:
 		var at: Vector2 = game.on_screen(s[0].pos, 2.3)
 		if not at.is_finite():
 			continue
-		at = (at * size).floor() - Vector2(0, 34 if s[0] is Trouble.Hunter and s[0] in game.trouble.cops or s[0].get("hunted") == true else 16) # over an officer's sign, or the mark of someone angry
+		at = (at * size).floor() - Vector2(0, 34 if s[0] is Trouble.Hunter and s[0] in game.trouble.cops else 16) # over an officer's sign
 		var loud: bool = s[3] != Mates.KIND # the riders' club does not snap at you
 		var lines := _wrap(s[1], 168.0)
 		var b := _bubble_size(lines, loud)

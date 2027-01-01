@@ -106,8 +106,8 @@ func _place(rng: RandomNumberGenerator, what: String) -> void:
 			cut = 0.3 if rng.randf() < 0.6 else 0.2
 			title = "%d%% off everything" % roundi(cut * 100.0)
 		"gym":
-			cut = 0.25
-			title = "Training 25% off"
+			cut = 0.5
+			title = "Training half price"
 	offers.append({"what": what, "id": p.id, "at": p.stop, "cut": cut, "icon": Glyphs.PLACE[p.kind], "title": title, "where": p.name})
 
 ## What is left to pay of a price at the place `id`.
@@ -147,8 +147,19 @@ func heading_for(o: Dictionary) -> bool:
 ## [headline, text, icon] for the front page.
 func lead() -> Array:
 	var blow := GS.weather.typhoon()
+	var due := Weather.super_in(GS.day)
+	var then := "" if due == 0 else "tomorrow" if due == 1 else "in %d days" % due
+	if Weather.super_on(GS.day):
+		return ["Super typhoon!", "The strongest wind in years, from %s to %s. Trees and roofs will come down and block roads. %s" % [GS.clock_text(blow[0]), GS.clock_text(blow[1]), "Another comes %s." % then if due else "Stay in if you can."], "super"]
 	if not blow.is_empty():
-		return ["Typhoon!", "Very strong wind from %s to %s, and floods. Keep off the bridges. Fees are higher." % [GS.clock_text(blow[0]), GS.clock_text(blow[1])], "typhoon"]
+		return ["Typhoon!", "Very strong wind from %s to %s, and floods. Keep off the bridges. %s" % [GS.clock_text(blow[0]), GS.clock_text(blow[1]), "A super typhoon comes %s." % then if due else "Fees are higher."], "typhoon"]
+	match due:
+		1:
+			return ["Super typhoon tomorrow", "It comes ashore in the morning and may last all day, with falling trees and flying roofs. Fill up today.", "super"]
+		2:
+			return ["Super typhoon in 2 days", "It has turned towards Hanoi. Expect falling trees and blocked roads on day %d." % (GS.day + due), "super"]
+		3:
+			return ["Super typhoon in 3 days", "It is still out at sea, growing and heading our way. Plan your work around day %d." % (GS.day + due), "super"]
 	for e in FIRST:
 		if e in GS.events and not (e == "walking" and not gather.is_empty()):
 			return LEADS[e] + [Calendar.EVENTS[e].icon]

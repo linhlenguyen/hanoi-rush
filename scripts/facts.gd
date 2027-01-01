@@ -28,5 +28,14 @@ const ALL := [
 ]
 
 ## One a day, and none again before all have been in.
-static func of(day: int) -> String:
-	return ALL[posmod(day * 7, ALL.size())]
+## Shuffled anew for every career, `luck`; none comes back before all have been told.
+static func of(day: int, luck := 0) -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("facts%d" % luck)
+	var order := range(ALL.size())
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var was: int = order[i]
+		order[i] = order[j]
+		order[j] = was
+	return ALL[order[posmod(day, order.size())]]

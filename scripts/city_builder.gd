@@ -17,6 +17,7 @@ class Batch:
 	static var item := -1             ## the thing off the map being built, see items
 	static var mute := false          ## nothing is to be built just now
 	static var gone := {}             ## houses that make way for something else
+	var all: Array = []               ## [multimesh, where its middle is], one per chunk
 	var placed: Array = []            ## [multimesh, index, transform, item]
 	static var owner := -1            ## house whose parts are being added
 	static var frame := Transform3D.IDENTITY   ## where they are added, see set_frame
@@ -78,6 +79,7 @@ class Batch:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			parent.add_child(mi)
 			nodes.append(mi)
+			all.append([mm, origin])
 		chunks.clear()
 
 const PLANTS := {"reeds": 0.9, "banana": 0.9, "bamboo": 0.8, "papaya": 0.5, "areca": 0.4, "longan": 0.6, "jackfruit": 0.6, "tree": 0.4, "willow": 0.4, "sau": 0.5, "rice": 0.2, "banyan": 0.8, "kapok": 0.6}
@@ -1649,6 +1651,20 @@ func plant(p: Vector2, size := 1.0, col := Color.TRANSPARENT) -> void:
 	_b.tree.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size * rng.randf_range(0.9, 1.1)), v3(p)), col if col.a > 0.0 else _pick(LEAF))
 	solid.add(p, Vector2.RIGHT, Vector2(0.3, 0.3), 2.0)
 
+## The trees of a kind, "tree" or "sau", in the squares of the city around p: [multimesh, index, its
+## transform there, and what to add to that to be on the map].
+func standing(kind: String, p: Vector2, reach: float) -> Array:
+	var out := []
+	for c in _b[kind].all:
+		var mid := Vector2(c[1].x, c[1].z)
+		if maxf(absf(mid.x - p.x), absf(mid.y - p.y)) > reach + CHUNK * 0.5:
+			continue
+		for i in c[0].instance_count:
+			var x: Transform3D = c[0].get_instance_transform(i)
+			if x.basis.y.length() > 0.1 and (Vector2(x.origin.x, x.origin.z) + mid).distance_to(p) < reach:
+				out.append([c[0], i, x, mid])
+	return out
+
 func willow(p: Vector2) -> void:
 	_b.willow.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), v3(p)), Color.WHITE)
 	solid.add(p, Vector2.RIGHT, Vector2(0.25, 0.25), 2.0)
@@ -2039,7 +2055,7 @@ func _roundabouts() -> void:
 			landmark(c + out * (r - 0.9), 1.0, Vector3(2.5, 0.85, 0.12), out, Color("25507e"))
 			for s: float in [-0.7, 0.0, 0.7]:
 				for t: float in [-1.0, 1.0]:
-					_b.far.add(Transform3D(facing(out) * Basis(Vector3.BACK, 0.7 * t).scaled_local(Vector3(0.42, 0.13, 0.1)), v3(c + out * (r - 0.82) + side * s, 1.0 + 0.13 * t)), Color(0.96, 0.96, 0.92, 0.25))
+					_b.far.add(Transform3D(facing(out) * Basis(Vector3.BACK, -0.7 * t).scaled_local(Vector3(0.42, 0.13, 0.1)), v3(c + out * (r - 0.82) + side * s, 1.0 + 0.13 * t)), Color(0.96, 0.96, 0.92, 0.25))
 
 func _barricades() -> void:
 	for e in graph.streets:

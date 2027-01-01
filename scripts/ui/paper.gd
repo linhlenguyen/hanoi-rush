@@ -139,7 +139,7 @@ static func _story(ui: Menus, r: Rect2) -> float:
 ## A fun fact about Hanoi or Vietnam.
 static func _fact(ui: Menus, r: Rect2) -> float:
 	var y := _head(ui, r, "Did you know?")
-	for l in in_lines(Facts.of(GS.day), r.size.x):
+	for l in in_lines(Facts.of(GS.day, GS.luck), r.size.x):
 		say(ui, Vector2(r.position.x, y + 10), l, "body", INK)
 		y += 13 if ui.tall() else 12
 	return y + 3

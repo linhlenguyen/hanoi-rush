@@ -23,6 +23,7 @@ var grace := 0.0
 var in_throttle := 0.0
 var in_steer := 0.0
 var in_brake := 0.0
+var _late := Vector3.ZERO         ## steer, throttle and brake as they get through to the bike, see SLUGGISH
 var in_slide := false
 var frozen := false
 var loc := {}
@@ -214,6 +215,10 @@ func step(dt: float) -> void:
 		in_throttle = 0.0
 		in_steer = 0.0
 		in_brake = 1.0 if frozen else 0.0
+	var full := 0.0 if pushing or frozen else GS.sick("full")
+	var asked := Vector3(in_steer, in_throttle, in_brake)
+	for i in 3: # a full belly answers late, on the bars and on the brakes
+		_late[i] = move_toward(_late[i], asked[i], dt / (SLUGGISH * full)) if full > 0.0 else asked[i]
 	if down > 0.0:
 		down -= dt
 		vel = vel.move_toward(Vector2.ZERO, 14.0 * dt)
@@ -241,18 +246,18 @@ func step(dt: float) -> void:
 	_heavy = GS.top_heavy()
 	var burden := GS.burden()
 	var pull: float = GS.stat("pull") * (1.0 - 0.6 * GS.load_drag()) * (1.0 - LABOURS * burden) * (1.0 if crop <= 0.0 else 0.7)
-	if in_throttle > 0.0 and v < top and _cough <= 0.0:
-		vel += f * pull * in_throttle * dt * (1.0 - 0.3 * wet) * (1.0 if v < top * 0.6 else lerpf(1.0, 0.25, (v / top - 0.6) / 0.4))
+	if _late.y > 0.0 and v < top and _cough <= 0.0:
+		vel += f * pull * _late.y * dt * (1.0 - 0.3 * wet) * (1.0 if v < top * 0.6 else lerpf(1.0, 0.25, (v / top - 0.6) / 0.4))
 	if v > top:
 		vel -= f * minf(v - top, 6.0 * dt)
-	if in_brake > 0.0:
+	if _late.z > 0.0:
 		if v > 0.3:
-			vel -= f * minf(v, (10.0 + 1.6 * tires) * (1.0 - 0.52 * wet) * (1.0 - 0.2 * _heavy) * (1.0 - RUNS_ON * burden) * in_brake * dt)
+			vel -= f * minf(v, (10.0 + 1.6 * tires) * (1.0 - 0.52 * wet) * (1.0 - 0.2 * _heavy) * (1.0 - RUNS_ON * burden) * _late.z * dt)
 		elif not frozen and v > -2.6:
 			vel -= f * 4.0 * dt
-	if in_throttle == 0.0 and in_brake == 0.0:
+	if _late.y == 0.0 and _late.z == 0.0:
 		vel = vel.move_toward(Vector2.ZERO, 1.7 * dt)
-	if v < -0.3 and in_brake == 0.0 or v < -2.7: # rolling backwards: feet down
+	if v < -0.3 and _late.z == 0.0 or v < -2.7: # rolling backwards: feet down
 		vel += f * minf(-v, FEET * dt)
 	if absf(slope) > 0.01 and absf(v) > 0.5: # hills cost and give a little speed
 		vel -= f * slope * 4.0 * dt
@@ -266,6 +271,9 @@ func step(dt: float) -> void:
 	var sleepy := GS.tired()
 	if sleepy > 0.0: # nodding off, and drifting with it
 		bad += sin(_age * 0.9) * maxf(0.0, sin(_age * 0.37)) * 0.55 * sleepy * clampf(v / 6.0, 0.0, 1.0)
+	var dizzy := GS.sick("awake")
+	if dizzy > 0.0 and not pushing: # the road goes round and round
+		bad += (sin(_age * 1.6) + 0.6 * sin(_age * 0.7 + 2.0)) * DIZZY * dizzy * clampf(v / 6.0, 0.0, 1.0)
 	var bend := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.35 * GS.load_drag()) # what the load feels, whoever rides
 	var felt := GS.unwieldy()
 	var agility := lerpf(2.7, 1.25, clampf(v / 20.0, 0.0, 1.0)) * (1.0 - 0.4 * felt * minf(1.0, GS.load_drag())) * lerpf(1.0, GS.handling(), 0.6)
@@ -276,7 +284,7 @@ func step(dt: float) -> void:
 		agility *= 1.45
 		bend *= 1.45
 	bad -= _load_swing(bend * v, dt)
-	_steer = move_toward(_steer, in_steer + bad, dt * maxf(1.6, 6.0 * (1.0 - 0.6 * felt * _heavy) * (1.0 - stiff * (0.3 + 0.2 * laden)))) # slow to lean in, and to come up again
+	_steer = move_toward(_steer, _late.x + bad, dt * maxf(1.6, 6.0 * (1.0 - 0.6 * felt * _heavy) * (1.0 - stiff * (0.3 + 0.2 * laden)))) # slow to lean in, and to come up again
 	heading = wrapf(heading + _steer * agility * clampf(v / 3.0, -1.0, 1.0) * dt, -PI, PI)
 	_tip(absf(_steer) * bend * v, wet, dt)
 	f = forward()
@@ -464,7 +472,7 @@ const TIPS_AT := [25.0, 12.5]      ## sideways pull (m/s2) that tips a bike with
 func _tip(pull: float, wet: float, dt: float) -> void:
 	var heavy := _heavy
 	var bulk := GS.bulk()
-	var most: float = lerpf(TIPS_AT[0], TIPS_AT[1], heavy) * (1.0 + 0.06 * GS.up.reflex) * (1.0 - 0.25 * wet) * (1.0 - 0.25 * GS.overloaded()) * (1.0 - UNWIELDY * bulk)
+	var most: float = lerpf(TIPS_AT[0], TIPS_AT[1], heavy) * (1.0 + (GS.boon("stack") if bulk > 0.0 else 0.0)) * (1.0 - 0.25 * wet) * (1.0 - 0.25 * GS.overloaded()) * (1.0 - UNWIELDY * bulk)
 	if maxf(heavy, bulk) <= 0.0 or pull <= most or down > 0.0 or grace > 0.0 or pushing:
 		sway = maxf(0.0, sway - (2.0 - 0.8 * heavy) * dt)
 		return
@@ -531,6 +539,9 @@ func _ailing(dt: float, v: float) -> float:
 	var pull := 0.16 + 0.34 * sin(_age * 2.1) + 0.22 * sin(_age * 5.3 + 1.0)
 	return pull * w * clampf(v / 6.0, 0.0, 1.0)
 
+const SLUGGISH := 0.75             ## seconds from nothing to full steer, throttle or brake after eating far too much
+const DIZZY := 0.24                ## how far too much coffee pulls the bars about
+
 const REBOUND := 2.5               ## m/s: the fastest anything can send you off
 const FEET := 9.0                  ## m/s2 with which you stop a bike that rolls backwards
 
@@ -548,6 +559,11 @@ func scorched() -> void:
 func struck(away: Vector2) -> void:
 	_shove(away, 3.2)
 	_crash(5.0)
+
+## By something that comes down on you.
+func floored(away: Vector2, force: float) -> void:
+	_shove(away, 2.4)
+	_crash(force)
 
 const SLEEPERS := 0.55             ## metres between two bumps on the railway
 var _hop := 0.0                    ## how far a bump has thrown the bike up,
@@ -585,7 +601,7 @@ func _impact(n: Vector2, closing: float, weight: float) -> void:
 		crashed.emit(force * 0.4)
 
 func _crash(force: float) -> void:
-	down = maxf(0.45, 1.7 - 0.35 * GS.up.reflex)
+	down = 1.7 * (1.0 - GS.boon("up"))
 	vel *= 0.45
 	GS.fall(force)
 	Sfx.play("crash")
