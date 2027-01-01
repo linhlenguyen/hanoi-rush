@@ -34,6 +34,11 @@ var _pan := false
 
 const LEFT := RIGHT
 const RIGHT := 160.0
+const LIST := 240.0                  ## the one list at a warehouse: what you take in order, then the rest
+var _grabbed := Vector2.INF          ## where the mouse took hold of a stop
+var _rolling := false                ## a finger is moving the list, not a stop
+var _edge_ms := 0                    ## when a dragged stop last moved the list on
+var _ys := {}                        ## where each row of the list is on its way from
 
 func _ready() -> void:
 	desk.planner = self
@@ -119,11 +124,15 @@ func open(id: String) -> void:
 ## Beside the map, or upright: below it, side by side and equally wide.
 func _left_rect() -> Rect2:
 	var top := bar_height(self) + 3.0
+	if wid != "":
+		return Rect2(6, size.y - _panels(), size.x - 12, _panels() - 6) if tall() else Rect2(6, top, LIST, size.y - top - 6)
 	if tall():
 		return Rect2(6, size.y - _panels(), floorf((size.x - 16) * 0.5), _panels() - 6)
 	return Rect2(6, top, LEFT, size.y - top - 6)
 
 func _right_rect() -> Rect2:
+	if wid != "":
+		return _left_rect()
 	if tall():
 		var l := _left_rect()
 		return Rect2(size.x - 6 - l.size.x, l.position.y, l.size.x, l.size.y)
@@ -132,13 +141,15 @@ func _right_rect() -> Rect2:
 
 ## Upright, the panels grow with the number of jobs, as long as the map keeps its half.
 func _panels() -> float:
-	return floorf(clampf(_jobs().size() * ROW + 42.0, minf(280.0, size.y * 0.5), size.y * 0.52))
+	return floorf(clampf(_jobs().size() * ROW + (92.0 if wid != "" else 42.0), minf(280.0, size.y * 0.5), size.y * 0.52))
 
 func _map_rect() -> Rect2:
 	var top := bar_height(self) + 3.0
 	var foot := 43.0 + _notes.size() * 14.0
 	if tall():
 		return Rect2(6, top, size.x - 12, size.y - _panels() - top - foot)
+	if wid != "":
+		return Rect2(LIST + 12, top, size.x - LIST - 18, size.y - top - foot)
 	return Rect2(LEFT + 12, top, size.x - LEFT - RIGHT - 24, size.y - top - foot)
 
 func replan() -> void:
@@ -156,16 +167,43 @@ func _pull(p: Vector2, by: Vector2) -> void:
 	if _map_rect().has_point(_landed):
 		_halt()
 		map.focus -= by / map.scale
+	elif drag >= 0:
+		_past_the_edge(p)
+	elif wid != "" and not _rolling and _grab(_landed) >= 0:
+		drag = _grab(_landed)
 	elif _left_rect().has_point(_landed):
+		_rolling = true
 		_roll -= by.y
 		if absf(_roll) > 20.0:
 			_scroll = maxi(0, _scroll + int(signf(_roll)))
 			_roll = 0.0
-	elif drag < 0:
-		drag = _route_rects.find_custom(func(r): return r.has_point(_landed))
+	else:
+		drag = _grab(_landed)
+
+## Which stop of the route is under this point. When stops fill the whole list a finger has to
+## take one by its number, and moves the list anywhere else.
+func _grab(p: Vector2) -> int:
+	var i := _route_rects.find_custom(func(r): return r.has_point(p))
+	if i < 0 or wid == "":
+		return i
+	if not _rows_rect.has_point(p) or Touch.on() and _shown < _jobs().size() and _route_rects.size() - _scroll >= _shown and p.x > _rows_rect.position.x + 34.0:
+		return -1
+	return i
+
+## Holding a stop at either end of a long list moves the list on.
+func _past_the_edge(p: Vector2) -> void:
+	if wid == "" or Time.get_ticks_msec() - _edge_ms < 120:
+		return
+	var by := -1 if p.y < _rows_rect.position.y + 6.0 else 1 if p.y > _rows_rect.end.y - 6.0 else 0
+	if by != 0:
+		_edge_ms = Time.get_ticks_msec()
+		_scroll = clampi(_scroll + by, 0, maxi(0, _jobs().size() - _shown))
+		queue_redraw()
 
 func _lifted(p: Vector2) -> void:
 	_roll = 0.0
+	_rolling = false
+	_grabbed = Vector2.INF
 	if drag >= 0:
 		drop(p)
 
@@ -199,6 +237,10 @@ func _gui_input(e: InputEvent) -> void:
 		_halt()
 		map.focus -= e.relative / map.scale
 		queue_redraw()
+	if e is InputEventMouseMotion and drag >= 0:
+		if e.position.distance_to(_grabbed) > 5.0:
+			_grabbed = Vector2.INF
+		_past_the_edge(e.position)
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_RIGHT:
 			_pan = e.pressed and _map_rect().has_point(e.position)
@@ -214,21 +256,36 @@ func _gui_input(e: InputEvent) -> void:
 		if e.button_index == MOUSE_BUTTON_LEFT:
 			if e.pressed:
 				if not click_at(e.position):
-					for i in _route_rects.size():
-						if _route_rects[i].has_point(e.position):
-							drag = i
+					drag = _grab(e.position)
+					_grabbed = e.position
+					mouse = e.position
 			elif drag >= 0:
 				drop(e.position)
 			return
 	super(e)
 
-func drop(p: Vector2) -> void:
-	var to := _route_rects.size() - 1
+## The place in the route at this height.
+func _slot(y: float) -> int:
 	for i in _route_rects.size():
-		if p.y < _route_rects[i].position.y + _route_rects[i].size.y:
-			to = i
-			break
-	if to != drag:
+		if y < _route_rects[i].end.y:
+			return i
+	return _route_rects.size() - 1
+
+## A click on a stop in a warehouse's list: its parcel goes back on the shelf, anything else is shown on the map.
+func _tapped(s: Dictionary) -> void:
+	var p := GS.parcel(s.pkg) if s.has("pkg") else {}
+	if not p.is_empty() and p.from == wid and p.kind != "fare":
+		give_back(p)
+	else:
+		Sfx.play("click")
+		point_out(s)
+
+func drop(p: Vector2) -> void:
+	var to := _slot(p.y)
+	if wid != "" and to == drag:
+		if _grabbed.is_finite(): # it never left its place, so it was a click
+			_tapped(GS.route[drag])
+	elif to != drag:
 		GS.move_stop(drag, to)
 		Sfx.play("load", -6.0)
 		replan()
@@ -290,7 +347,7 @@ func _dot_under(m: Vector2):
 			least = d
 			best = null
 			caller = w
-	if game.errand.on_offer() and map.shows(game.errand.job.spot.stop):
+	if wid == "" and game.errand.on_offer() and map.shows(game.errand.job.spot.stop):
 		var d := map.to_map(game.errand.job.spot.stop).distance_to(m)
 		if d < least:
 			least = d
@@ -298,7 +355,7 @@ func _dot_under(m: Vector2):
 			caller = null
 			stuck = true
 	for p in GS.city.pois: # a shop icon in front
-		if (best != null or caller != null or stuck) and MapView.listed(p) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) * (0.6 if p.kind == "warehouse" else 1.0) < least:
+		if (best != null or caller != null or stuck) and MapView.listed(p) and _on_map(p) and map.shows(p.stop) and map.to_map(p.stop).distance_to(m) * (0.6 if p.kind == "warehouse" else 1.0) < least:
 			best = null
 			caller = null
 			stuck = false
@@ -353,6 +410,10 @@ func _draw() -> void:
 	needy = who == null and game.errand.on_offer() and (game.errand.booked or stuck and not _stuck_off)
 	var title: String = GS.poi(wid).name if wid != "" else "Route planner"
 	header(self, 0, title)
+	if wid != "":
+		_draw_list(_left_rect())
+		_draw_map(_map_rect())
+		return
 	_draw_left(_left_rect())
 	_draw_map(_map_rect())
 	_draw_route(_right_rect())
@@ -361,13 +422,18 @@ const CLOSEST := 14.0              ## how far the map zooms in: a couple of stre
 const ROW := 34.0                  ## a job in the list, and the least it is squeezed to
 const ROW_LEAST := 17.0
 
-## What the cargo panel lists: [parcel, whether it is on the bike].
+## What the list shows: [parcel, whether it is on the bike, its place in the route]. At a warehouse
+## the route comes first, in order and with any other stop in it (without a parcel), then the shelf.
 func _jobs() -> Array:
 	var rows := []
 	if wid != "":
-		for p in GS.offers[wid]:
-			rows.append([p, false])
-		rows.sort_custom(func(a, b): return a[0].due < b[0].due)
+		for i in GS.route.size():
+			rows.append([GS.parcel(GS.route[i].pkg) if GS.route[i].has("pkg") else null, true, i])
+		var shelf: Array = GS.offers[wid].duplicate()
+		shelf.sort_custom(func(a, b): return a.due < b.due)
+		for p in shelf:
+			rows.append([p, false, -1])
+		return rows
 	for p in GS.cargo:
 		rows.append([p, true])
 	return rows
@@ -384,8 +450,8 @@ func _lines(p: Vector2, s: String, wide: float, col: Color) -> void:
 			line = w if line == "" else line + " " + w
 	text(p, line, col)
 
-func _draw_left(r: Rect2) -> void:
-	box(r)
+## How full the bike is, at the top of a panel. Returns where the rows start.
+func _cargo_head(r: Rect2) -> float:
 	var cap := GS.capacity()
 	var used := GS.used()
 	text(r.position + Vector2(6, 3), "Cargo %d/%d" % [used, cap], TEXT)
@@ -403,6 +469,157 @@ func _draw_left(r: Rect2) -> void:
 	if wid != "" and GS.has_rider():
 		text(Vector2(r.position.x + 6, y - 2), fit("Not with a passenger", r.size.x - 12), GOLD)
 		y += 15
+	return y
+
+var _rows_rect := Rect2()            ## where the rows of a warehouse's list are
+
+## At a warehouse: one list. What you pick moves up into the route, in the order you pick it, and is
+## dragged into another order there; what you put back closes the gap.
+func _draw_list(r: Rect2) -> void:
+	box(r)
+	var y := _cargo_head(r)
+	_route_rects.clear()
+	var rows := _jobs()
+	var room := r.end.y - 56 - y
+	var rh := clampf(floorf(room / maxi(1, rows.size())), ROW_LEAST, ROW)
+	var fits := int(room / rh)
+	_shown = mini(rows.size(), fits)
+	_rows_rect = Rect2(r.position.x + 3, y, r.size.x - 6, _shown * rh)
+	if spot != null and spot != _shown_spot: # bring its row into view
+		var at := rows.find_custom(func(q): return q[0] != null and is_same(q[0], spot))
+		if at >= 0:
+			_scroll = clampi(_scroll, at - fits + 1, at)
+	_shown_spot = spot
+	_scroll = clampi(_scroll, 0, maxi(0, rows.size() - fits))
+	if rows.is_empty():
+		_lines(Vector2(r.position.x + 6, y + 4), "Warehouses open again at 06:00" if GS.minute >= GS.LAST else "No parcels left here", r.size.x - 12, DIM)
+	var tall_row := rh - (2 if rh > 20 else 1)
+	for i in GS.route.size():
+		_route_rects.append(Rect2(_rows_rect.position.x, y + (i - _scroll) * rh, _rows_rect.size.x, tall_row))
+	var to := _slot(mouse.y) if drag >= 0 else -1
+	var seen := {}
+	var still := true
+	var now := Time.get_ticks_msec()
+	for n in rows.size():
+		var at: int = n
+		if drag >= 0 and n < GS.route.size() and n != drag: # the others make room for the one in your hand
+			at -= int(n > drag)
+			at += int(at >= to)
+		var key: String = "p%d" % rows[n][0].id if rows[n][0] != null else "s%s" % GS.route[n].poi
+		if seen.has(key):
+			key += "_%d" % n
+		var goal := at * rh
+		var old: Array = _ys.get(key, [goal, goal, 0]) # [from, to, when it set off]
+		var k := clampf((now - old[2]) / 130.0, 0.0, 1.0)
+		var here := lerpf(old[0], old[1], k * (2.0 - k))
+		if old[1] != goal:
+			old = [here, goal, now]
+			k = 0.0
+		seen[key] = old
+		if k < 1.0 and here != goal:
+			still = false
+		if n == drag or at < _scroll or at >= _scroll + _shown:
+			continue
+		var q := Rect2(_rows_rect.position.x, clampf(y + here - _scroll * rh, y, _rows_rect.end.y - rh), _rows_rect.size.x, tall_row)
+		var place := Rect2(q.position.x, y + (at - _scroll) * rh, q.size.x, tall_row) # where a click finds it
+		if rows[n][2] >= 0:
+			_stop_row(_whole(q), place, n, rows[n][0])
+		else:
+			_row(_whole(q), rows[n][0], false, place)
+	_ys = seen
+	if drag >= 0 and drag < rows.size():
+		var q := Rect2(_rows_rect.position.x + 2, clampf(mouse.y - rh * 0.5, y, _rows_rect.end.y - rh), _rows_rect.size.x, tall_row)
+		_stop_row(_whole(q), Rect2(), drag, rows[drag][0])
+		draw_rect(_whole(q), GOLD, false, 1.0)
+	if rows.size() > _shown:
+		text_right(Vector2(r.end.x - 50, r.position.y + 3), "%d-%d/%d" % [_scroll + 1, _scroll + _shown, rows.size()], DIM)
+	_draw_foot(r)
+	if not still:
+		queue_redraw.call_deferred()
+
+func _whole(q: Rect2) -> Rect2:
+	return Rect2(q.position.round(), q.size)
+
+## Three short bars: this can be dragged.
+func _grip(p: Vector2) -> void:
+	for i in 3:
+		draw_rect(Rect2(p + Vector2(0, i * 3), Vector2(7, 1)), DIM)
+
+## A stop of the route in a warehouse's list, with its number. `place` is where it can be clicked.
+func _stop_row(r: Rect2, place: Rect2, i: int, parcel) -> void:
+	var s: Dictionary = GS.route[i]
+	var over := drag < 0 and place.has_point(mouse) or parcel != null and is_same(parcel, spot)
+	var bg := Color("1f4632")
+	box(r, bg.lightened(0.08) if over or drag == i else bg, GREEN)
+	if Touch.on() and place.has_area():
+		hit(place, _tapped.bind(s))
+	var eta: float = plan[i].eta if i < plan.size() else 0.0
+	var thin := r.size.y < 28.0
+	var half := floorf(r.size.y * 0.5)
+	var right := r.end.x - 4
+	_grip(Vector2(right - 7, r.position.y + half - 4))
+	right -= 13
+	var x := r.position.x + 24
+	if parcel == null or parcel.is_empty():
+		var q := GS.poi(s.poi)
+		place_badge(r.position + Vector2(11, half), q.kind, MapView.poi_col(q), q.get("face", ""))
+		var c := Rect2(right - 13, r.position.y + half - 8, 15, 16)
+		text(c.position + Vector2(5, 0), "x", RED)
+		if place.has_area():
+			hit(Rect2(c.position.x, place.position.y, c.size.x, place.size.y), func(): GS.toggle_poi(q.id); replan())
+		right -= 17
+		var when := GS.clock_text(eta)
+		if thin:
+			text_right(Vector2(right, r.position.y + half - 8), when, DIM)
+			right -= width(when) + 5
+		else:
+			text(Vector2(x, r.position.y + 15), when, DIM)
+		text(Vector2(x, r.position.y + (half - 8 if thin else 1)), fit(q.name, right - x), TEXT)
+		return
+	var p: Dictionary = parcel
+	if over:
+		hover = p
+	if is_same(p, spot):
+		draw_rect(r.grow(-1), GOLD, false, 2.0)
+	draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(17, r.size.y - 6)), CityData.DISTRICT_COLORS[p.district])
+	text_mid(r.position + Vector2(12, half - 8), str(i + 1), INK)
+	var k: Dictionary = GS.KINDS[p.kind]
+	var fee := GS.cash(p.fee)
+	var size_text := "x%d" % p.slots if p.slots > 0 else ""
+	var when := GS.clock_text(eta)
+	if thin: # where to, its size, what it pays and when you get there
+		var y := r.position.y + half - 8
+		text_right(Vector2(right, y), when, _due_col(p, eta))
+		right -= width(when) + 6
+		text_right(Vector2(right, y), fee, GOLD)
+		right -= width(fee) + 6
+		text_right(Vector2(right, y), size_text, TEXT)
+		right -= width(size_text) + 5
+		if GS.breaks(p):
+			Glyphs.put(self, "fragile", Vector2(x, y + 4))
+			x += 12
+		text(Vector2(x, y), fit(p.label, right - x), TEXT)
+		return
+	text_right(Vector2(right, r.position.y + 1), fee, GOLD)
+	var room := right - width(fee) - 6
+	text_right(Vector2(room, r.position.y + 1), size_text, TEXT)
+	room -= width(size_text) + 5
+	if GS.breaks(p):
+		Glyphs.put(self, "fragile", Vector2(x, r.position.y + 5))
+		text(Vector2(x + 13, r.position.y + 1), fit(p.name, room - x - 13), Color(k.col))
+	else:
+		text(Vector2(x, r.position.y + 1), fit(p.name, room - x), Color(k.col))
+	var due := "due " + GS.clock_text(p.due)
+	var y := r.position.y + 15
+	text_right(Vector2(right, y), due, DIM)
+	right -= width(due) + 6
+	text_right(Vector2(right, y), when, _due_col(p, eta))
+	right -= width(when) + 6
+	text(Vector2(x, y), fit(p.label, right - x), DIM)
+
+func _draw_left(r: Rect2) -> void:
+	box(r)
+	var y := _cargo_head(r)
 	var rows := _jobs()
 	var room := r.end.y - y - 3
 	var rh := clampf(floorf(room / maxi(1, rows.size())), ROW_LEAST, ROW) # all of them, on one line each if need be
@@ -422,21 +639,18 @@ func _draw_left(r: Rect2) -> void:
 	if rows.size() > fit_rows:
 		text_right(Vector2(r.end.x - 60, r.position.y + 3), ("wheel %d-%d/%d" if not tall() else "%d-%d/%d") % [_scroll + 1, mini(rows.size(), _scroll + fit_rows), rows.size()], DIM)
 
-func _row(r: Rect2, p: Dictionary, on_bike: bool) -> void:
+func _row(r: Rect2, p: Dictionary, on_bike: bool, place := r) -> void:
 	var k: Dictionary = GS.KINDS[p.kind]
 	var ok := on_bike or GS.can_load(p)
-	var mine: bool = on_bike and wid != "" and p.from == wid
-	var over := r.has_point(mouse) or is_same(p, spot)
+	var over := place.has_point(mouse) and drag < 0 or is_same(p, spot)
 	if over:
 		hover = p
 	var bg := Color("1f4632") if on_bike else PANEL2
 	box(r, bg.lightened(0.08) if over else bg, GREEN if on_bike else LINE)
 	if is_same(p, spot):
 		draw_rect(r.grow(-1), GOLD, false, 2.0)
-	if mine:
-		hit(r, give_back.bind(p))
-	elif not on_bike:
-		hit(r, take.bind(p))
+	if not on_bike:
+		hit(place, take.bind(p))
 	var fee := GS.cash(p.fee)
 	var due := GS.clock_text(p.due)
 	var due_col := GOLD if p.due - GS.minute < p.direct * 1.6 + 15.0 else TEXT
@@ -472,6 +686,10 @@ func _row(r: Rect2, p: Dictionary, on_bike: bool) -> void:
 		text_right(Vector2(r.end.x - 9 - width(due), r.position.y + 15), "x%d" % p.slots, TEXT if ok else RED)
 	text_right(Vector2(r.end.x - 4, r.position.y + 15), due, due_col)
 
+## A warehouse's map shows its parcels, the other warehouses and the places you are going to anyway.
+func _on_map(p: Dictionary) -> bool:
+	return wid == "" or p.kind == "warehouse" or GS.route.has({"poi": p.id})
+
 ## What a place takes up on the map.
 func _sign(p: Dictionary) -> Rect2:
 	var half := MapView.BIG if p.kind == "warehouse" else 7.0
@@ -488,21 +706,27 @@ func _draw_map(r: Rect2) -> void:
 		hit(r, _choose.bind(null))
 	if who != null:
 		_draw_trip(who)
-	elif needy and not game.errand.booked:
+	elif wid == "" and needy and not game.errand.booked:
 		_draw_errand()
-	map.sellers(self)
-	map.shrines(self)
-	map.stuck(self, game)
+	if wid == "": # at a warehouse it is all about where the parcels go
+		map.sellers(self)
+		map.shrines(self)
+		map.stuck(self, game)
+	for p in GS.shrines if wid == "" else []:
+		if map.shows(p.stop):
+			var at := Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).grow(3 if Touch.on() else 0)
+			if hit(at, func(): GS.toggle_poi(p.id); replan()):
+				draw_rect(at.grow(-1), Color.WHITE, false, 1.0)
 	for depots in [false, true]: # warehouses are bigger, and over the rest
 		for p in GS.city.pois:
-			if not map.shows(p.stop) or not MapView.listed(p) or (p.kind == "warehouse") != depots:
+			if not map.shows(p.stop) or not MapView.listed(p) or (p.kind == "warehouse") != depots or not _on_map(p):
 				continue
 			var a := _sign(p)
 			var over := hit(a, func(): GS.toggle_poi(p.id); replan())
 			map.poi(self, p, over, false, true)
-	if wid == "": # at a warehouse it is all about parcels
+	if wid == "":
 		map.calls(self, game)
-	map.news(self)
+		map.news(self)
 	if wid != "": # where everything on offer here has to go, framed in yellow over all else
 		for p in GS.offers[wid]:
 			if map.shows(p.stop):
@@ -552,17 +776,17 @@ func _draw_map(r: Rect2) -> void:
 		draw_rect(Rect2(c - Vector2(11, 11), Vector2(23, 23)), Color.WHITE, false, 2.0)
 	elif who == null and not stuck:
 		for p in GS.city.pois:
-			if MapView.listed(p) and _sign(p).has_point(mouse):
+			if MapView.listed(p) and _on_map(p) and _sign(p).has_point(mouse):
 				var tip: String = ("Yours: " if p.kind == "home" and GS.mine(p.id) else {"home": "To rent: ", "gym": "Training: ", "gear": "Hats and clothes: ", "tech": "Watches and phones: ", "bank": "Bank: "}.get(p.kind, "")) + p.name + (", %s a night" % GS.cash(p.data.rent) if p.kind == "home" and not GS.mine(p.id) else "") + (", closed until 06:00" if p.kind == "warehouse" and not GS.depot_open(p.id) else "") + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
 				tip = fit(Touch.words(tip), r.size.x - 14)
 				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
 				text(r.position + Vector2(6, 3), tip, TEXT)
-		if GS.prayed_on != GS.day:
-			for p in GS.shrines:
-				if Rect2(map.to_map(p.stop) - Vector2(6, 6), Vector2(12, 12)).has_point(mouse):
-					var tip := fit("Pray for a free boost: " + p.name, r.size.x - 14)
-					draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
-					text(r.position + Vector2(6, 3), tip, TEXT)
+		for p in GS.shrines if wid == "" else []:
+			if Rect2(map.to_map(p.stop) - Vector2(7, 7), Vector2(14, 14)).has_point(mouse):
+				var tip: String = ("Pray for a free boost: " if GS.prayed_on != GS.day else "") + p.name + ("  (click to remove)" if GS.route.has({"poi": p.id}) else "  (click to add stop)")
+				tip = fit(Touch.words(tip), r.size.x - 14)
+				draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(width(tip) + 6, 15)), INK)
+				text(r.position + Vector2(6, 3), tip, TEXT)
 	_draw_notes(Rect2(r.position.x, r.end.y + 2, r.size.x, _notes.size() * 14.0 + 35.0))
 
 ## A yellow frame with a soft glow round a parcel's address, `half` the size of what is in it.
@@ -733,8 +957,6 @@ func _draw_route(r: Rect2) -> void:
 	var rh := 28.0
 	if n * rh > bottom - y: # squeeze long routes to one line per stop
 		rh = maxf(13.0, floorf((bottom - y) / n))
-	var fees := 0
-	var late := 0
 	for i in n:
 		var s: Dictionary = GS.route[i]
 		var rr := Rect2(r.position.x + 3, y, r.size.x - 6, rh - 1)
@@ -773,6 +995,18 @@ func _draw_route(r: Rect2) -> void:
 				draw_rect(rr, GOLD, false, 1.0)
 			elif aim == s:
 				draw_rect(rr, HIGHLIGHT, false, 1.0)
+		y += rh
+	if drag >= 0:
+		draw_rect(Rect2(r.position.x + 3, mouse.y, r.size.x - 6, 1), GOLD)
+	_draw_foot(r)
+
+## At the bottom of a panel: how far the route goes, what it pays and what it takes, and the way out.
+func _draw_foot(r: Rect2) -> void:
+	var n := GS.route.size()
+	var fees := 0
+	var late := 0
+	for i in n:
+		var s: Dictionary = GS.route[i]
 		if s.has("pkg"):
 			var p := GS.parcel(s.pkg)
 			fees += p.fee
@@ -780,9 +1014,6 @@ func _draw_route(r: Rect2) -> void:
 				late += 1
 		elif s == Errand.STOP and game.errand.job != null:
 			fees += game.errand.job.fee
-		y += rh
-	if drag >= 0:
-		draw_rect(Rect2(r.position.x + 3, mouse.y, r.size.x - 6, 1), GOLD)
 	var dist := 0.0
 	var toll := 0.0
 	for p in plan:

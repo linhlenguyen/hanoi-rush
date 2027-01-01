@@ -189,6 +189,16 @@ func _group(kind: String, at: Vector2, out: Vector2) -> void:
 			_add(g, "photographer", rng.randf_range(-0.4, 0.4), 3.2 + n * 0.2, 0.0, "aim")
 			if rng.randf() < 0.45:
 				_add(g, kinds[rng.randi() % 5], rng.randf_range(2.6, 3.4), rng.randf_range(-3.5, 1.0), rng.randf() * TAU, "stroll")
+		"shoppers": # between the rows of a flower market: some stroll, some look, and a picture in áo dài
+			for i in 16:
+				var out_row := [-3.4, 0.2, 3.4][i % 3] as float
+				if i % 4 == 0:
+					_add(g, "hat" if i % 8 else "person", rng.randf_range(-9.0, 2.0), out_row, -PI / 2, "stroll")
+				else:
+					_add(g, "person" if i % 5 else ["ao_dai_red", "ao_dai_pink", "ao_dai_yellow"][i % 3], rng.randf_range(-9.0, 9.0), out_row, PI * (i % 2), "watch")
+		"buyers": # the same along a pavement
+			for i in 6:
+				_add(g, "person" if i % 3 else "ao_dai_red" if i else "hat", rng.randf_range(-7.0, 6.0) if i % 2 else -7.0, rng.randf_range(-0.3, 0.3), -PI / 2 if i % 2 == 0 else PI * (i % 4 / 3), "stroll" if i % 2 == 0 else "watch")
 		"gym":
 			for i in 3:
 				_add(g, "person", (i - 1) * 2.2, 0.0, PI, ["walk", "dip", "walk"][i])

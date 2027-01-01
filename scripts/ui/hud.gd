@@ -41,7 +41,7 @@ class Minimap extends PixelUI:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.1, 0.14, 0.88))
 		var live := GS.live_traffic()
 		for t in 4:
-			for e in (g.streets if t < 3 else g.decks):
+			for e in (g.ground if t < 3 else g.decks):
 				if t < 3 and e.type != t:
 					continue
 				var a := (e.pa - pl.pos)
@@ -114,7 +114,7 @@ class Minimap extends PixelUI:
 			if w.at.distance_to(pl.pos) < sight:
 				var q: Vector2 = (c + (w.at - pl.pos) * k).floor()
 				draw_rect(Rect2(q - Vector2(5, 5), Vector2(11, 11)), INK)
-				Glyphs.put(self, "fallen" if w.has("fallen") else "works", q - Vector2(4, 4))
+				Glyphs.put(self, "fallen" if w.get("fallen", "rock") != "rock" else "works", q - Vector2(4, 4))
 		for o in GS.news.offers:
 			var q: Vector2 = c + (o.at - pl.pos) * k
 			if o.what == "food" and o.at.distance_to(pl.pos) < sight:
@@ -278,6 +278,7 @@ func _process(dt: float) -> void:
 func _road_end() -> float:
 	return floorf(minf(phone_rect().position.y, size.y - (THUMBS if Touch.on() else 0.0)) - 40.0)
 
+var _left := 56.0              ## the same on a wide screen
 var _down := 0.0                ## upright: how far down the left side the notices have come
 
 ## How far right the green button may reach: upright, a short screen has the horn beside it.
@@ -289,6 +290,7 @@ func _prompt_end() -> float:
 
 func _draw() -> void:
 	_down = 106.0
+	_left = 56.0
 	_street_talk()
 	_purse_pill()
 	_phone()
@@ -309,6 +311,8 @@ func _draw() -> void:
 	_aside(_minded(b - (100.0 if px > 8.0 else 72.0)))
 	_bed_chip()
 	_water_chip()
+	_weather_chips()
+	_tip_chip()
 	_police_chip()
 	_radio_chip()
 	# messages
@@ -787,8 +791,7 @@ func _bed_chip() -> void:
 		return
 	var far := GS.energy < GS.bed_need()
 	var s := "Nearest bed  %.1f km" % (GS.bed_dist / 1000.0)
-	var r := Rect2(8, 56 if not tall() else _down, width(s) + 30, 18)
-	_down += 22.0
+	var r := Rect2(8, _next_chip(), width(s) + 30, 18)
 	var lit := fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.5
 	rbox(r, Color("8a2a1c") if far else Color("8a5a12"), 6, GOLD if lit else Color.TRANSPARENT)
 	Glyphs.put(self, "house", r.position + Vector2(7, 4))
@@ -799,13 +802,48 @@ func _water_chip() -> void:
 	var full: float = game.player.soaked
 	if full <= 0.0:
 		return
-	var r := Rect2(8, (78 if GS.should_sleep() else 56) if not tall() else _down, 86, 18)
+	_meter("drip", full, Color("1d3f66"), Color("6fc3f0"))
+
+## How far down the left side the next notice goes.
+func _next_chip() -> float:
+	var y := _down if tall() else _left
 	_down += 22.0
+	_left += 22.0
+	return y
+
+func _meter(icon: String, full: float, back: Color, col: Color) -> void:
+	var r := Rect2(8, _next_chip(), 86, 18)
 	var lit := full >= 1.0 and fmod(Time.get_ticks_msec() / 1000.0, 0.7) < 0.4
-	rbox(r, Color("7a241a") if full >= 1.0 else Color("1d3f66"), 6, GOLD if lit else Color.TRANSPARENT)
-	Glyphs.put(self, "drip", r.position + Vector2(7, 4))
+	rbox(r, Color("7a241a") if full >= 1.0 else back, 6, GOLD if lit else Color.TRANSPARENT)
+	Glyphs.put(self, icon, r.position + Vector2(7, 4))
 	draw_rect(Rect2(r.position + Vector2(21, 6), Vector2(58, 6)), INK)
-	draw_rect(Rect2(r.position + Vector2(21, 6), Vector2(roundf(58.0 * full), 6)), Color("ff6a4d") if full >= 1.0 else Color("6fc3f0"))
+	draw_rect(Rect2(r.position + Vector2(21, 6), Vector2(roundf(58.0 * full), 6)), Color("ff6a4d") if full >= 1.0 else col)
+
+## With a load that can take the bike over: how near it is to that in this bend. Past the mark it is going over.
+func _tip_chip() -> void:
+	var full: float = game.player.tipping
+	if full < 0.0:
+		return
+	var limit := PlayerBike.TIPS_FROM
+	var r := Rect2(8, _next_chip(), 86, 18)
+	var over := full > limit + 0.001
+	rbox(r, Color("7a241a") if over else Color("2c3a30"), 6, GOLD if over and fmod(Time.get_ticks_msec() / 1000.0, 0.24) < 0.14 else Color.TRANSPARENT)
+	Glyphs.put(self, "lean", r.position + Vector2(7, 4))
+	var b := Rect2(r.position + Vector2(21, 6), Vector2(58, 6))
+	draw_rect(b, INK)
+	draw_rect(Rect2(b.position, Vector2(roundf(58.0 * minf(full, 1.0)), 6)), Color("ff6a4d") if over else Color("ffd35c") if full > limit * 0.75 else Color("8fd06a"))
+	draw_rect(Rect2(b.position + Vector2(roundf(58.0 * limit), -2), Vector2(1, 10)), Color.WHITE)
+
+## The same for the heat, blue while you cool down, for the bad air and for wet clothes.
+func _weather_chips() -> void:
+	var x := GS.exposure
+	if x.heat > 0.0:
+		var cooling := x.shaded or GS.weather.heat(GS.minute) <= 0.0
+		_meter("therm", x.heat, Color("1d3f66") if cooling else Color("6b3a12"), Color("6fc3f0") if cooling else Color("ffb03a"))
+	if x.smog > 0.0:
+		_meter("dust", x.smog, Color("4a4436"), Color("cdb98a"))
+	if x.soak > 0.0:
+		_meter("soak", x.soak, Color("17505a"), Color("7fe0e6"))
 
 ## Speed, fuel and how the bike is holding up, on a small digital display.
 func _dash() -> void:

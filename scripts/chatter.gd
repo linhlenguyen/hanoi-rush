@@ -213,6 +213,13 @@ const TALK := {
 		"Tòa nhà cao kia biến đâu mất rồi?",
 		"Mờ mờ ảo ảo, cứ như đang mơ ấy.",
 	],
+	"smog": [
+		"Bụi mịn hôm nay lại đỏ lòm rồi.",
+		"Đeo khẩu trang vào đi, không khí tệ lắm!",
+		"Nhà cao tầng biến mất sau màn bụi rồi.",
+		"Cay cả mắt, khói xe nhiều quá!",
+		"Đi ngõ đi cho đỡ bụi.",
+	],
 	"drizzle": [
 		"Mưa phùn, đặc sản Hà Nội đây rồi.",
 		"Mưa lất phất thế này lãng mạn nhỉ.",
@@ -380,6 +387,13 @@ const TALK := {
 		"Về già mình sẽ ra đây trồng rau.",
 		"Yên quá, nghe được cả tiếng ếch.",
 		"Ở đây sao trời nhiều hơn trong phố.",
+	],
+	"district9": [
+		"Mát quá, như có điều hòa ấy!",
+		"Mây bay ngang mặt luôn!",
+		"Cua này gắt thật, đi từ từ thôi nhé.",
+		"Lên đây phải ăn ngọn su su xào tỏi.",
+		"Nhìn xuống kìa, cả đồng bằng luôn!",
 	],
 	"tet": [
 		"Chết, mình chưa mua đào.",

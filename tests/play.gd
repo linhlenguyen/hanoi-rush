@@ -432,9 +432,8 @@ func _load_up() -> void:
 	var had := GS.route.duplicate()
 	var pick := _best_load(id)
 	for q in pick[0]:
-		var rows: Array = GS.offers[id].duplicate()
-		rows.sort_custom(func(a, b): return a.due < b.due)
-		pn._scroll = maxi(0, rows.find_custom(func(r): return is_same(r, q)) - 4)
+		var rows: Array = pn._jobs().map(func(r): return r[0])
+		pn._scroll = maxi(0, rows.find_custom(func(r): return r != null and is_same(r, q)) - 4)
 		top.line = "%s: %s, due %s" % [q.name, GS.cash(q.fee), GS.clock_text(q.due)]
 		if not await _call_of(pn, "take", [q]):
 			pn.take(q)

@@ -43,8 +43,11 @@ static func plan(g: RoadGraph, day: int, kept: Dictionary, from: Vector2, me := 
 			if kind == "whole":
 				if e.length > 130.0 or way_round(g, e) > ROUND:
 					continue
-				e.dug = 2
 				e.shut = true
+				if out.any(func(w): return w.whole and way_round(g, g.edges[w.edge]) > ROUND): # it was the way round another
+					e.shut = false
+					continue
+				e.dug = 2
 			else:
 				var sort: int = [LANE, HALF, MIDDLE][left % 3]
 				var before := LONG if sort == HALF else APPROACH
@@ -132,12 +135,34 @@ func dress() -> void:
 	clear()
 	for w in GS.works:
 		var e: RoadGraph.Edge = game.graph.edges[w.edge]
-		if w.whole:
+		if w.get("fallen", "") == "rock":
+			_rocks(e)
+		elif w.whole:
 			_closed(e)
 		elif e.pit_kind == MIDDLE:
 			_middle(e)
 		else:
 			_narrow(e)
+
+## A slide: rocks and red earth on the side of the slope, and a few cones before them.
+func _rocks(e: RoadGraph.Edge) -> void:
+	var k := _kit(e)
+	var h0 := Terrain.h(e.at(e.pit.x))
+	var climb := (Terrain.h(e.at(e.pit.y)) - h0) / (e.pit.y - e.pit.x)
+	k.xf = Transform3D(Basis(k.xf.basis.x, Vector3.UP, Vector3(e.dir.x, climb, e.dir.y)), Vector3(e.pa.x, h0 - climb * e.pit.x + 0.08, e.pa.y))
+	var side := -e.pit_side
+	var luck := RandomNumberGenerator.new()
+	luck.seed = hash(e.at(0.0))
+	var inner: float = PIT[e.type]
+	for i in 15:
+		var r := luck.randf_range(0.5, 1.5)
+		k.box(Vector3(side * luck.randf_range(inner + 0.5, e.half + 1.6), r * 0.3, luck.randf_range(e.pit.x + 0.6, e.pit.y - 0.6)), Vector3(r, r * 0.85, r * 1.1), Color("8a8578").darkened(luck.randf() * 0.3), MeshKit.PLAIN, Basis(Vector3.UP, luck.randf() * TAU) * Basis(Vector3.RIGHT, luck.randf() * 0.6))
+	k.box(Vector3(side * (inner + e.half + 0.8) * 0.5, 0.06, (e.pit.x + e.pit.y) * 0.5), Vector3(e.half - inner + 0.6, 0.3, e.pit.y - e.pit.x), SOIL)
+	for z: float in [e.pit.x - 1.0, e.pit.y + 1.0]:
+		for i in 2:
+			_cone(k, side * (inner + 0.4 + i * 1.1), z)
+	_show(k)
+	_solid(e.at((e.pit.x + e.pit.y) * 0.5, e.pit_side * (inner + e.half) * 0.5), e.dir, Vector2((e.pit.y - e.pit.x) * 0.5, (e.half - inner) * 0.5 - 0.05))
 
 const SOIL := Color("8a6238")
 const HOLE := Color("33251b")

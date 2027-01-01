@@ -436,16 +436,17 @@ func tree(r: Rect2, chosen: String, pick: Callable) -> void:
 		node(at[id], id, id == chosen, pick.bind(id))
 
 ## The same where there is little room: a row for each path. Returns where it ends.
-func tree_rows(p: Vector2, wide: float, chosen: String, pick: Callable) -> float:
+func tree_rows(p: Vector2, wide: float, chosen: String, pick: Callable, first := true) -> float: ## `first`: with a name for the first row
 	var beside := wide > 270.0 # its name goes before the row, or else above it
-	var gap := minf(40.0, floorf((wide - 96.0) / 5.0)) if beside else (wide - 28.0) / 5.0
+	var gap := minf(40.0, floorf((wide - 96.0) / 6.0)) if beside else (wide - 28.0) / 6.0
 	var y := p.y
 	for path in GymTree.PATHS:
 		var ids: Array = GymTree.NODES.keys().filter(func(id): return GymTree.NODES[id].path == path)
 		var x := p.x + 14.0
 		if beside:
-			text(Vector2(p.x, y + 7), GymTree.PATHS[path].name, GymTree.PATHS[path].col)
-			x = p.x + wide - 14.0 - 5 * gap
+			if first or path != "start":
+				text(Vector2(p.x, y + 7), GymTree.PATHS[path].name, GymTree.PATHS[path].col)
+			x = p.x + wide - 14.0 - 6 * gap
 		elif path != "start":
 			text(Vector2(p.x, y - 1), GymTree.PATHS[path].name, GymTree.PATHS[path].col)
 			y += 13.0

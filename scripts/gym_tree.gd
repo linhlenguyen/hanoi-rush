@@ -23,8 +23,9 @@ const NODES := {
 	"rest":      {"path": "endurance", "name": "Yoga", "say": "%d%% steadier when tired and riding a damaged bike", "per": 5, "cost": [40, 60, 80, 100, 120], "gives": {"steady": 0.05}, "from": ["stamina2"], "at": [1, -1]},
 	"saver":     {"path": "endurance", "name": "Breathing exercises", "say": "%d%% less fuel", "per": 1, "cost": [40, 60, 80, 100, 120], "gives": {"thrift": 0.01}, "from": ["stamina2"], "at": [1, 1]},
 	"stamina3":  {"path": "endurance", "name": "Endurance training", "say": "+%d%% stamina", "per": 1, "cost": [200, 250, 300, 350, 400], "gives": {"stamina": 0.01}, "from": ["rest", "saver"], "at": [2, 0]},
-	"linger":    {"path": "endurance", "name": "Mindful eating", "say": "Food and drinks last %d%% longer", "per": 2, "cost": [60, 80, 100, 120, 140], "gives": {"linger_food": 0.02, "linger_drink": 0.02}, "from": ["stamina3"], "at": [3, 0]},
-	"wind":      {"path": "endurance", "name": "Qigong", "say": "The last bar of stamina lasts twice as long", "per": 0, "cost": [400], "gives": {"wind": 0.5}, "from": ["linger"], "at": [4, 0]},
+	"linger":    {"path": "endurance", "name": "Mindful eating", "say": "Food and drinks last %d%% longer", "per": 2, "cost": [60, 80, 100, 120, 140], "gives": {"linger_food": 0.02, "linger_drink": 0.02}, "from": ["stamina3"], "at": [3, -1]},
+	"sauna":     {"path": "endurance", "name": "Hot yoga", "say": "Heat builds up %d%% slower", "per": 5, "cost": [40, 60, 80, 100, 120], "gives": {"cool": 0.05}, "from": ["stamina3"], "at": [3, 1]},
+	"wind":      {"path": "endurance", "name": "Qigong", "say": "The last bar of stamina lasts twice as long", "per": 0, "cost": [400], "gives": {"wind": 0.5}, "from": ["linger", "sauna"], "at": [4, 0]},
 
 	"strength":  {"path": "porter", "name": "Weightlifting", "say": "Heavy loads slow you %d%% less", "per": 4, "cost": [40, 60, 80, 100, 120], "gives": {"lift": 0.04}, "from": ["stamina"], "at": [0, 0]},
 	"hands":     {"path": "porter", "name": "Speed bag", "say": "%d%% faster parcel handover", "per": 5, "cost": [40, 60, 80, 100, 120], "gives": {"quick": 0.05}, "from": ["strength"], "at": [1, -1]},
@@ -44,8 +45,9 @@ const NODES := {
 	"core":      {"path": "street", "name": "Breakfalls", "say": "Reduce fall damage by %d%%", "per": 4, "cost": [40, 60, 80, 100, 120], "gives": {"pad": 0.04}, "from": ["reflex"], "at": [1, -1]},
 	"feet":      {"path": "street", "name": "Burpees", "say": "Get up %d%% quicker", "per": 10, "cost": [40, 60, 80], "gives": {"up": 0.1}, "from": ["reflex"], "at": [1, 1]},
 	"stamina_s": {"path": "street", "name": "Stamina training", "say": "+%d%% stamina", "per": 1, "cost": [150, 200, 250], "gives": {"stamina": 0.01}, "from": ["core", "feet"], "at": [2, 0]},
-	"wet":       {"path": "street", "name": "Balance board", "say": "%d%% better grip in rain", "per": 3, "cost": [60, 80, 100, 120, 140], "gives": {"dry": 0.03}, "from": ["stamina_s"], "at": [3, 0]},
-	"iron":      {"path": "street", "name": "Iron body training", "say": "Knocks damage the bike 15% less", "per": 0, "cost": [400], "gives": {"tough": 0.15}, "from": ["wet"], "at": [4, 0]},
+	"wet":       {"path": "street", "name": "Balance board", "say": "%d%% better grip in rain", "per": 3, "cost": [60, 80, 100, 120, 140], "gives": {"dry": 0.03}, "from": ["stamina_s"], "at": [3, -1]},
+	"lungs":     {"path": "street", "name": "Swimming", "say": "Pollution builds up %d%% slower", "per": 5, "cost": [40, 60, 80, 100, 120], "gives": {"filter": 0.05}, "from": ["stamina_s"], "at": [3, 1]},
+	"iron":      {"path": "street", "name": "Iron body training", "say": "Knocks damage the bike 15% less", "per": 0, "cost": [400], "gives": {"tough": 0.15}, "from": ["wet", "lungs"], "at": [4, 0]},
 }
 
 static func peak(id: String) -> int:

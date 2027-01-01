@@ -48,7 +48,10 @@ class Edge:
 	var deck := false      ## a flyover: a road of its own above another
 	var under := false     ## a tunnel: a flyover the other way up, see Tunnel
 	var cover := 0.0       ## half the length of the roof over its middle
+	var hill := false      ## in the mountains, see TamDao
 	var bridge := false    ## a deck over the river: as wide as a street, from the dyke down to the far bank
+	var lane := false      ## a bike lane on the railway bridge, see LongBien,
+	var one := false       ## ridden from a to b only
 	var foot_y := 0.0      ## how high its near end stands,
 	var foot_z := 0.0      ## and its far end
 	var rush := 1.0        ## below 1 it climbs in a shorter run, to pass over a lane near its end
@@ -80,6 +83,8 @@ class Edge:
 	func lift(s: float) -> float:
 		if not deck:
 			return 0.0
+		if lane:
+			return LongBien.lift(self, s)
 		if bridge and length < 140.0: # a short one is lower
 			return maxf(lerpf(foot_y, foot_z, s / length), 0.0) + minf(5.4, length * 0.06) * _ease(minf(s, length - s) / (length * 0.5))
 		if bridge:
@@ -128,6 +133,8 @@ var node_trim := PackedFloat32Array()
 var edges: Array[Edge] = []
 var streets: Array[Edge] = []   ## the ones on the ground
 var decks: Array[Edge] = []     ## and the flyovers
+var hills: Array[Edge] = []     ## the mountain roads are kept apart: nothing is built or planned along them that belongs in a city
+var ground: Array[Edge] = []    ## streets and mountain roads
 var feet := {}                  ## nodes where a flyover meets the ground
 var signals := {}         ## node -> axis Vector2 of phase group 0
 var big := {}             ## signals where avenues cross: these have zebra crossings
@@ -164,6 +171,11 @@ func build() -> void:
 		for way in leads.get(i, []):
 			roads.append(PackedVector2Array(way))
 			kinds.append([r[0], CityData.STREET])
+	var lanes := LongBien.ways()
+	for lane in lanes:
+		for way in [lane[0], lane[2]]:
+			roads.append(PackedVector2Array(way))
+			kinds.append([LongBien.ROAD, CityData.ALLEY])
 	var taken := {}
 	for ri in roads.size():
 		var pts: PackedVector2Array = roads[ri]
@@ -210,6 +222,7 @@ func build() -> void:
 			var b := _foot(feet_at[i][1])
 			if a >= 0 and b >= 0 and a != b:
 				_add_edge(a, b, CityData.STREET, CityData.BRIDGES[i][0])
+	LongBien.raise(self, lanes)
 	_drop_islands()
 	for i in feet_at.size():
 		if not feet_at[i].is_empty():
@@ -226,8 +239,10 @@ func build() -> void:
 			_long_tunnel(f[0], Vector2(f[1], f[2]), Vector2(f[3], f[4]))
 		else:
 			_flyover(f[0], Vector2(f[1], f[2]), true)
+	TamDao.join(self)
 	for e in edges:
-		(decks if e.deck else streets).append(e)
+		(decks if e.deck else hills if e.hill else streets).append(e)
+	ground = streets + hills
 	_finish()
 	for e in decks:
 		if e.under:
@@ -667,7 +682,7 @@ func _finish() -> void:
 	for n in big.keys(): # no room on any of its arms
 		if Array(node_edges[n]).all(func(ei): return stop_back(n, edges[ei]) == free_of(n, edges[ei])):
 			big.erase(n)
-	for e in streets:
+	for e in ground:
 		var box := Rect2(e.pa, Vector2.ZERO).expand(e.pb).grow(30.0)
 		for cx in range(floori(box.position.x / CELL), floori(box.end.x / CELL) + 1):
 			for cy in range(floori(box.position.y / CELL), floori(box.end.y / CELL) + 1):
@@ -791,7 +806,7 @@ func set_events(events: Array, gathering := {}) -> void:
 		e.shut = e.closed or "walking" in events and e.name in Calendar.LAKE_ROADS
 		e.dug = 0
 		e.detour = 0.0
-		e.extra = 0.45 if "midautumn" in events and e.name in Calendar.LANTERN_ROADS else 0.0
+		e.extra = 0.45 if "midautumn" in events and e.name in Calendar.LANTERN_ROADS else 0.22 if "rush" in events and e.name in Calendar.BLOSSOM_ROADS else 0.0
 		e.crowd = not gathering.is_empty() and e.name == gathering.street
 		e.party = e.type > 0 and ((e.pa + e.pb) * 0.5).distance_to(Vector2(60, 30)) < 340.0
 
@@ -828,6 +843,10 @@ func congestion(e: Edge, minute: float, live := true) -> float:
 
 func drive_speed(e: Edge, minute: float, live := true) -> float:
 	var v: float = FLOW[e.type] * (1.0 - 0.62 * congestion(e, minute, live))
+	if e.lane: # no side streets and nobody coming
+		v *= 1.35
+	if e.hill:
+		v *= 0.85 - minf(0.4, TamDao.steep(e) * 2.2)
 	if e.shut and not e.closed and not ordinary: # so that routes go round
 		v *= 0.12
 	if weather:
@@ -967,6 +986,7 @@ func ring_way(n: int, from: Vector2, to: Vector2, r: float, way_in: Vector2, way
 	return out
 
 ## Seconds to every node from a location.
+var cars := false                  ## looking for a way with four wheels
 var shy := []                      ## the auto-player's dislike of [alleys, streets, avenues, rails and flyovers]; empty for everyone else
 
 func explore(loc: Dictionary, minute: float, speed_mult := 1.0, live := true) -> Dictionary:
@@ -987,6 +1007,9 @@ func explore(loc: Dictionary, minute: float, speed_mult := 1.0, live := true) ->
 	cost[e0.a] = loc.s / v0
 	cost[e0.b] = (e0.length - loc.s) / v0
 	var open: Array[int] = [e0.a, e0.b]
+	if e0.lane: # no turning round on it
+		cost[e0.a] = INF
+		open = [e0.b]
 	if e0.canal and absf(loc.get("lat", 0.0)) > 1.0: # only the way this side of the water goes
 		var back: int = e0.a if loc.lat > 0.0 else e0.b
 		cost[back] = INF
@@ -1006,7 +1029,7 @@ func explore(loc: Dictionary, minute: float, speed_mult := 1.0, live := true) ->
 		for ei in node_edges[u]:
 			var e := edges[ei]
 			var w := e.other(u)
-			if done[w] or e.closed:
+			if done[w] or e.closed or e.one and (u != e.a or cars):
 				continue
 			var c: float = cost[u] + wait + e.length / (drive_speed(e, minute, live) * speed_mult) * (1.0 if shy.is_empty() else shy[3 if e.rail or e.deck and not e.bridge else e.type])
 			if c < cost[w]:

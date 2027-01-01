@@ -7,6 +7,8 @@ signal honked
 signal bumped(who: Traffic.Agent, force: float)   ## rode into someone
 
 const RADIUS := 0.5
+const HULL := 0.78                 ## a car is a row of circles this big,
+const ROW := [1.05, 0.0, -1.05]    ## so many metres ahead of its middle
 const NEAR_ROAD := 34.0           ## metres from a street that can always be ridden, see also CityData.open_land
 const WALK_SPEED := 3.2            ## m/s pushing the bike with an empty tank
 var solid: CollisionGrid
@@ -35,10 +37,13 @@ var odometer := 0.0
 var wide := 0.0                  ## half width of the load where it sticks out past the bike, else 0
 var sway := 0.0                  ## how far a heavy bike has tipped in a bend: it goes over at 1
 
+var four := false                ## in a car or a truck
+var _wheels: Array[MeshInstance3D] = []  ## its wheels, the front two first
 var _heavy := 0.0                ## GS.top_heavy now
 var _swing := 0.0                ## how far a heavy load hangs out of the bend, and how fast it is going
 var _swung := 0.0
 var _wedge := 0.0
+var tipping := -1.0             ## for the meter: how near the load is to taking the bike over, 1 when it goes. -1: nothing on it can
 var _lean := 0.0
 var _steer := 0.0
 var _tilt := Node3D.new()
@@ -72,6 +77,12 @@ func _ready() -> void:
 	for m in [_body, _rider, _pillion, _cargo, _front, _rear]:
 		m.material_override = Models.prop_material()
 		_tilt.add_child(m)
+	for i in 4:
+		var w := MeshInstance3D.new()
+		w.mesh = Models.get_mesh("car_wheel")
+		w.material_override = Models.prop_material()
+		_tilt.add_child(w)
+		_wheels.append(w)
 	_front.mesh = Models.get_mesh("wheel")
 	_rear.mesh = Models.get_mesh("wheel")
 	_front.position = Vector3(0, 0.3, -0.62)
@@ -148,10 +159,23 @@ func refresh_look() -> void:
 		_foot.mesh = Models.hero_walker(_wearing)
 	_body.mesh = Models.hero_body(GS.bike)
 	var guest := GS.passenger()
+	four = GS.on_four()
+	for m in [_front, _rear, _pillion]:
+		m.visible = not four
+	for i in 4:
+		_wheels[i].visible = four
+		if four:
+			_wheels[i].position = Models.car_wheel(GS.bike, i)
+	traffic.player_half = Vector2(1.1, 0.5) if four else Vector2.ZERO
+	_lamp.position.z = -2.0 if four else -0.7
+	_smoke.position = Vector3(0, 1.0, -1.7) if four else Vector3(0.15, 0.55, 0.75)
 	_pillion.mesh = null if guest.is_empty() else Models.get_mesh("pillion_%d" % guest.look)
 	_cargo.position.z = 0.0 if guest.is_empty() else 0.24 # shoved back to make room
 	_cargo.mesh = Models.cargo(Models.rack_size(GS.capacity()), float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return [p.get("name", ""), GS.HEAVY[p.name].half if GS.HEAVY.has(p.get("name", "")) else 0.32 + 0.1 * p.slots]), GS.cargo.filter(func(p): return p.kind in GS.JOBS).map(func(p): return "bowl" if p.name == "Fish bowl" else p.kind))
-	wide = GS.girth() if GS.girth() > RADIUS else 0.0
+	wide = GS.girth() if GS.girth() > RADIUS and not four else 0.0
+	if four:
+		_cargo.position.z = 0.0
+		_cargo.mesh = Models.car_load(GS.bike, float(GS.used()) / GS.capacity(), GS.cargo.filter(func(p): return p.kind == "bulky").map(func(p): return [p.get("name", ""), GS.HEAVY[p.name].half if GS.HEAVY.has(p.get("name", "")) else 0.32 + 0.1 * p.slots]))
 
 func forward() -> Vector2:
 	return Vector2(sin(heading), -cos(heading))
@@ -227,11 +251,16 @@ func step(dt: float) -> void:
 	var wet := GS.weather.wet(GS.minute) * (1.0 - GS.boon("dry"))
 	water = Weather.depth(Weather.bowl(pos), GS.weather.water(GS.minute)) if deck < 0 else 0.0
 	var on_road: bool = loc.is_empty() or loc.dist < graph.edges[loc.edge].half + 0.3
+	var hill := deck < 0 and TamDao.up(pos)
+	if hill: # all of the town is paved or trodden
+		on_road = on_road or TamDao.in_town(pos) or TamDao.yards.any(func(y): return y[0].distance_to(pos) < y[1])
 	var rice := city.rice_at(pos) if city and deck < 0 and not on_road else Vector2.ZERO
 	var crop := rice.x
 	water = maxf(water, CityBuilder.mire(rice.y)) # a field is under water, all but its banks
 	wet = maxf(wet, minf(1.0, water * 8.0))
 	var tires := GS.stat("grip")
+	if hill: # steep, and always some moss on it
+		wet = minf(1.0, wet * 1.25)
 	wet = slick(wet, tires)
 	var top := GS.top_speed()
 	if GS.fuel <= 0.0:
@@ -239,11 +268,13 @@ func step(dt: float) -> void:
 	if not on_road:
 		top *= 0.7 if crop <= 0.0 else thick(crop) # and the water slows it again
 	top *= Weather.wade(water)
+	if hill and slope > 0.02: # a strong engine shows on the way up, and so does a load
+		top *= clampf(1.0 - slope * LUGS * (1.0 + 1.5 * GS.burden()) / GS.stat("pull"), 0.35, 1.0)
 	if not pushing: # a typhoon holds you back, or carries you along
 		top *= clampf(1.0 + 0.3 * GS.weather.gale(GS.minute) * blown.dot(forward()), 0.55, 1.12)
 	var f := forward()
 	var v := vel.dot(f)
-	_heavy = GS.top_heavy()
+	_heavy = 0.0 if four else GS.top_heavy()
 	var burden := GS.burden()
 	var pull: float = GS.stat("pull") * (1.0 - 0.6 * GS.load_drag()) * (1.0 - LABOURS * burden) * (1.0 if crop <= 0.0 else 0.7)
 	if _late.y > 0.0 and v < top and _cough <= 0.0:
@@ -252,7 +283,7 @@ func step(dt: float) -> void:
 		vel -= f * minf(v - top, 6.0 * dt)
 	if _late.z > 0.0:
 		if v > 0.3:
-			vel -= f * minf(v, (10.0 + 1.6 * tires) * (1.0 - 0.52 * wet) * (1.0 - 0.2 * _heavy) * (1.0 - RUNS_ON * burden) * _late.z * dt)
+			vel -= f * minf(v, (10.0 + 1.6 * tires) * (1.0 - FADES * smoothstep(0.55, 1.0, hot)) * (1.0 - 0.52 * wet) * (1.0 - 0.2 * _heavy) * (1.0 - RUNS_ON * burden) * _late.z * dt)
 		elif not frozen and v > -2.6:
 			vel -= f * 4.0 * dt
 	if _late.y == 0.0 and _late.z == 0.0:
@@ -260,7 +291,8 @@ func step(dt: float) -> void:
 	if v < -0.3 and _late.z == 0.0 or v < -2.7: # rolling backwards: feet down
 		vel += f * minf(-v, FEET * dt)
 	if absf(slope) > 0.01 and absf(v) > 0.5: # hills cost and give a little speed
-		vel -= f * slope * 4.0 * dt
+		vel -= f * slope * (4.0 if not hill else 7.0 + 3.0 * burden) * dt
+	_brakes(dt, v, hill)
 	v = vel.dot(f)
 	if GS.fuel > 0.0:
 		pushing = false
@@ -280,12 +312,14 @@ func step(dt: float) -> void:
 	var stiff := 0.0 if pushing else GS.stiff()
 	var laden := minf(1.0, GS.load_drag() * 2.0)
 	agility *= 1.0 - stiff * (0.12 + 0.13 * laden)
+	if four: # it turns about a point well to the side
+		agility *= 0.62
 	if in_slide:
 		agility *= 1.45
 		bend *= 1.45
 	bad -= _load_swing(bend * v, dt)
 	_steer = move_toward(_steer, _late.x + bad, dt * maxf(1.6, 6.0 * (1.0 - 0.6 * felt * _heavy) * (1.0 - stiff * (0.3 + 0.2 * laden)))) # slow to lean in, and to come up again
-	heading = wrapf(heading + _steer * agility * clampf(v / 3.0, -1.0, 1.0) * dt, -PI, PI)
+	heading = wrapf(heading + _steer * agility * clampf(v / (4.5 if four else 3.0), -1.0, 1.0) * dt, -PI, PI)
 	_tip(absf(_steer) * bend * v, wet, dt)
 	f = forward()
 	var side := Vector2(-f.y, f.x)
@@ -301,23 +335,35 @@ func step(dt: float) -> void:
 	var n := maxi(1, ceili(vel.length() * dt / 0.35))
 	for i in n:
 		pos += vel * dt / n
+		if four == city.solid.off.has(city.bars[0] if not city.bars.is_empty() else -1): # the bars over the bike lanes
+			for id in city.bars:
+				if four:
+					city.solid.off.erase(id)
+				else:
+					city.solid.off[id] = true
+		graph.cars = four
 		deck = graph.deck_at(pos, deck)
-		var r := solid.push_out(pos, RADIUS) if deck < 0 else _parapet()
+		var r := _clear(solid.push_out) if deck < 0 else _parapet()
 		pos = r[0]
 		if r[1] != Vector2.ZERO:
 			_impact(r[1], -vel.dot(r[1]), 1.0)
 		if deck >= 0:
 			continue
+		if TamDao.up(pos): # the rail, or the bank on the other side
+			r = TamDao.keep(pos, HULL if four else RADIUS)
+			pos = r[0]
+			if r[1] != Vector2.ZERO:
+				_impact(r[1], -vel.dot(r[1]), 0.8)
 		if wide > 0.0:
 			_clip_walls()
-		r = train.block(pos, RADIUS)
+		r = _clear(train.block)
 		pos = r[0]
 		if r[1] != Vector2.ZERO:
 			_impact(r[1], -vel.dot(r[1]), 0.6)
 	_level()
 	_rattle(dt)
 	traffic.player_lift = lift
-	var c := traffic.contact(pos, RADIUS - 0.18)
+	var c := _touching()
 	if not c.is_empty():
 		var a: Traffic.Agent = c[0]
 		var rel := vel - a.dir * a.speed
@@ -325,7 +371,7 @@ func step(dt: float) -> void:
 		pos += c[1] * minf(c[2], 0.25)
 		traffic.nudge(a, -c[1] * minf(c[2], 0.08))
 		for i in 3: # out of one must not mean into the next
-			var next := traffic.contact(pos, RADIUS - 0.18)
+			var next := _touching()
 			if next.is_empty():
 				break
 			pos += next[1] * minf(next[2], 0.25)
@@ -349,7 +395,7 @@ func step(dt: float) -> void:
 		_wedge = maxf(0.0, _wedge - dt * 0.5)
 		if wide > 0.0:
 			_clip_traffic()
-	if deck < 0 and train.hits(pos) and down <= 0.0 and grace <= 0.0:
+	if deck < 0 and (train.hits(pos) or four and (train.hits(pos + f * 1.5) or train.hits(pos - f * 1.5))) and down <= 0.0 and grace <= 0.0:
 		_crash(16.0)
 		var away := graph.locate(pos)
 		var e := graph.edges[away.edge]
@@ -384,8 +430,70 @@ func step(dt: float) -> void:
 	_spin += v * dt / 0.3
 	_sync(dt)
 
+## Pushes the bike out of whatever `by` holds, or each part of a car, which swings round with it: [position, normal].
+func _clear(by: Callable) -> Array:
+	if not four:
+		return by.call(pos, RADIUS)
+	var n := Vector2.ZERO
+	for along: float in ROW:
+		var at := pos + forward() * along
+		var r: Array = by.call(at, HULL)
+		if r[1] == Vector2.ZERO:
+			continue
+		var push: Vector2 = r[0] - at
+		n = r[1]
+		if along != 0.0:
+			heading = wrapf(heading + clampf(push.dot(Vector2(-forward().y, forward().x)) / along * 0.9, -0.08, 0.08), -PI, PI)
+		pos += push * (0.6 if along != 0.0 else 1.0)
+	return [pos, n]
+
+## The vehicle the bike or any part of the car is deepest into, see Traffic.contact.
+func _touching() -> Array:
+	if not four:
+		return traffic.contact(pos, RADIUS - 0.18)
+	var best := []
+	for along: float in ROW:
+		var c := traffic.contact(pos + forward() * along, HULL - 0.06)
+		if not c.is_empty() and (best.is_empty() or c[2] > best[2]):
+			best = c
+	return best
+
+## How near you have to stop to hand something over or pick someone up. A car is longer, and where an alley gets
+## too tight for it you walk the last bit.
+func reach(street: int, near: float) -> float:
+	return near if not four else ON_FOOT if graph.edges[street].type == CityData.ALLEY else near + 1.6
+
+const ON_FOOT := 24.0
+const CARRIES := 0.16              ## seconds that every metre on foot adds
+
+## The part of the bike or the car nearest to p.
+func nearest(p: Vector2) -> Vector2:
+	return pos + forward() * clampf((p - pos).dot(forward()), -1.2, 1.2) if four else pos
+
+const RUTS := 1.7                  ## metres between the bumps of the old track
+const LUGS := 15.0                 ## how much a climb slows a bike, over its pull
+const FADES := 0.62                ## how much of the brakes is gone when they glow
+const BOILS := 42.0                ## metres of hard braking on the way down until they do,
+const COOLS := 24.0                ## and seconds until they are cold again
+var hot := 0.0                     ## the brakes, 0 to 1
+var _smelt := false
+
+## Brakes get hot on a long way down, and then hold less and less: let go of them on the straights.
+func _brakes(dt: float, v: float, hill: bool) -> void:
+	if hill and slope < -0.025 and _late.z > 0.0 and v > 3.0:
+		hot = minf(1.0, hot + _late.z * v * dt / BOILS * (1.0 + 0.6 * GS.burden()))
+	else:
+		hot = maxf(0.0, hot - dt / COOLS)
+	if hot > 0.6 and not _smelt:
+		_smelt = true
+		GS.toast.emit("Your brakes are getting hot! Ease off on the straights", GS.BAD)
+	elif hot < 0.25:
+		_smelt = false
+
 ## Whether there is ground to ride on at p, so many metres from the nearest street.
 static func _ground_at(p: Vector2, away: float) -> bool:
+	if p.y < TamDao.FOOT:
+		return TamDao.on and TamDao.open(p, 0.3)
 	return not CityData.in_river(p) if away <= NEAR_ROAD else CityData.open_land(p)
 
 const WIND := 15.0                 ## how hard a full gale shoves the bike sideways
@@ -394,13 +502,13 @@ const WIND := 15.0                 ## how hard a full gale shoves the bike sidew
 func _blow(side: Vector2, v: float, dt: float) -> void:
 	blown = GS.weather.gust(GS.minute, _age) * ((0.0 if graph.edges[deck].under else 1.5) if deck >= 0 else [0.25, 0.8, 1.0][graph.edges[loc.edge].type] if not loc.is_empty() else 1.0)
 	if blown.length() > 0.12 and not pushing:
-		vel += side * blown.dot(side) * WIND * clampf(v / 9.0, 0.35 * GS.weather.gale(GS.minute), 1.2) * dt
+		vel += side * blown.dot(side) * WIND * (0.3 if four else 1.0) * clampf(v / 9.0, 0.35 * GS.weather.gale(GS.minute), 1.2) * dt
 
 ## The kerbs of a flyover: [position kept on the deck, normal of the side touched].
 func _parapet() -> Array:
 	var e := graph.edges[deck]
 	var lat := e.lat_of(pos)
-	var most := e.half - maxf(RADIUS, wide)
+	var most := e.half - maxf(HULL if four else RADIUS, wide)
 	var s := (pos - e.pa).dot(e.dir)
 	var side := int(lat > 0.0)
 	if absf(lat) <= most or s < e.gaps[side] or e.length - s < e.gaps[2 + side]:
@@ -468,12 +576,19 @@ const RUNS_ON := 0.45              ## and of its brakes
 const UNWIELDY := 0.32             ## how much sooner the bulkiest load tips a bike, whatever it weighs
 const TIPS_AT := [25.0, 12.5]      ## sideways pull (m/s2) that tips a bike with a light load, and with the heaviest
 
+const TIPS_FROM := 0.6             ## where on that meter the limit is: past it the bike starts to go over
+
 ## A heavy load leans on in a bend. Turn too sharply for too long and the bike goes over.
 func _tip(pull: float, wet: float, dt: float) -> void:
 	var heavy := _heavy
 	var bulk := GS.bulk()
 	var most: float = lerpf(TIPS_AT[0], TIPS_AT[1], heavy) * (1.0 + (GS.boon("stack") if bulk > 0.0 else 0.0)) * (1.0 - 0.25 * wet) * (1.0 - 0.25 * GS.overloaded()) * (1.0 - UNWIELDY * bulk)
-	if maxf(heavy, bulk) <= 0.0 or pull <= most or down > 0.0 or grace > 0.0 or pushing:
+	if four or maxf(heavy, bulk) <= 0.04:
+		tipping = -1.0
+	else:
+		var near := TIPS_FROM * minf(1.0, pull / most) if down <= 0.0 and not pushing else 0.0
+		tipping = maxf(lerpf(maxf(0.0, tipping), near, 1.0 - exp(-12.0 * dt)), TIPS_FROM + (1.0 - TIPS_FROM) * sway if sway > 0.0 else 0.0)
+	if four or maxf(heavy, bulk) <= 0.0 or pull <= most or down > 0.0 or grace > 0.0 or pushing:
 		sway = maxf(0.0, sway - (2.0 - 0.8 * heavy) * dt)
 		return
 	if sway <= 0.0:
@@ -508,7 +623,7 @@ func _wade(dt: float, v: float) -> void:
 	soaked = minf(1.0, soaked + dt / GULP * lerpf(0.35, 1.0, deep) * lerpf(0.33, 1.0, clampf(absf(v) / RUSH, 0.0, 1.0)) * GS.sealed())
 	if soaked >= 1.0:
 		if before < 1.0:
-			GS.toast.emit("Water in the engine! Turn back" if city == null or city.rice_at(pos).x <= 0.0 else "Water in the engine!", GS.BAD)
+			GS.toast.emit("Warning: water in the engine!", GS.BAD)
 		GS.drown(deep, dt)
 		if _cough <= 0.0 and v > 1.0 and randf() < dt * 0.5: # it splutters
 			_cough = randf_range(0.15, 0.4)
@@ -521,7 +636,7 @@ func _ailing(dt: float, v: float) -> float:
 	_age += dt
 	_smoke.emitting = w > 0.0
 	if w > 0.0 and not _smoking:
-		GS.toast.emit("The bike is damaged: get it fixed at a garage", GS.BAD)
+		GS.toast.emit("The %s is damaged: get it fixed at a garage" % ("bike" if not four else "car" if GS.bike == "taxi" else "truck"), GS.BAD)
 	_smoking = w > 0.0
 	if w <= 0.0:
 		_cough = maxf(0.0, _cough - dt)
@@ -557,6 +672,12 @@ func scorched() -> void:
 	_crash(3.0)
 
 func struck(away: Vector2) -> void:
+	if four: # they kick the door
+		grace = 1.0
+		GS.hurt(5.0)
+		Sfx.play("bump")
+		crashed.emit(2.0)
+		return
 	_shove(away, 3.2)
 	_crash(5.0)
 
@@ -564,6 +685,8 @@ func struck(away: Vector2) -> void:
 func floored(away: Vector2, force: float) -> void:
 	_shove(away, 2.4)
 	_crash(force)
+
+const CRUMPLE := 3.0               ## how much harder a car has to hit something before it stops you
 
 const SLEEPERS := 0.55             ## metres between two bumps on the railway
 var _hop := 0.0                    ## how far a bump has thrown the bike up,
@@ -573,6 +696,12 @@ var _rolled := 0.0
 ## Over the rails and the sleepers between them.
 func _rattle(dt: float) -> void:
 	var v := vel.length()
+	if deck < 0 and v > 2.0 and down <= 0.0 and TamDao.up(pos) and not loc.is_empty() and graph.edges[loc.edge].name == TamDao.TRACK: # ruts and stones
+		_rolled += v * dt
+		if _rolled > RUTS:
+			_rolled = fmod(_rolled, RUTS)
+			_hop_v += minf(0.45 + 0.05 * v, 1.1) * randf_range(0.5, 1.2) * lerpf(0.7, 1.0, GS.stat("soft"))
+			heading += randf_range(-0.016, 0.016)
 	if deck < 0 and v > 1.0 and down <= 0.0 and Train.near_track(pos) < 1.3:
 		_rolled += v * dt
 		if _rolled > SLEEPERS:
@@ -591,7 +720,7 @@ func _impact(n: Vector2, closing: float, weight: float) -> void:
 	var force := closing * weight
 	if grace > 0.0 or down > 0.0:
 		return
-	if force > GS.balance() * (1.0 - 0.25 * _heavy):
+	if force > GS.balance() * (1.0 - 0.25 * _heavy) + (CRUMPLE if four else 0.0):
 		_crash(force)
 	elif force > 2.4:
 		grace = 0.35
@@ -601,9 +730,9 @@ func _impact(n: Vector2, closing: float, weight: float) -> void:
 		crashed.emit(force * 0.4)
 
 func _crash(force: float) -> void:
-	down = 1.7 * (1.0 - GS.boon("up"))
+	down = (0.9 if four else 1.7) * (1.0 - GS.boon("up"))
 	vel *= 0.45
-	GS.fall(force)
+	GS.fall(force * (0.6 if four else 1.0))
 	Sfx.play("crash")
 	crashed.emit(force)
 
@@ -620,25 +749,27 @@ func _sync(dt: float) -> void:
 		fall = clampf(minf(down * 4.0, 1.0), 0.0, 1.0) * 1.35
 	var going := smoothstep(1.0, 6.0, vel.length()) # upright at a standstill, whatever the wind and the state of the bike
 	_tilt.rotation.z = -_lean - _swing * _heavy * 0.06 - going * blown.dot(Vector2(-forward().y, forward().x)) * 0.16 - (0.09 * near_side if pushing else 0.0) - fall - signf(_steer) * sway * (0.35 + 0.08 * sin(Time.get_ticks_msec() * 0.03))
-	var w := GS.wreck() * going # a loose, rattling frame
-	_tilt.position = Vector3(sin(_age * 47.0) * 0.022, absf(sin(_age * 39.0)) * 0.05, 0) * w
-	_tilt.rotation.z += sin(_age * 31.0) * 0.05 * w
-	_tilt.position.y += _hop
-	_tilt.rotation.x = _hop_v * 0.055 * going
+	var w := GS.shaky() * going # the bars of a bike on its last legs; only rails bump it up and down
+	if four: # leans out of the bend a little, and never over
+		_tilt.rotation.z = _lean * 0.07
+	_tilt.position = Vector3(0, _hop, 0)
+	_tilt.rotation.x = _hop_v * (0.02 if four else 0.055) * going
 	_front.rotation = Vector3(-_spin, 0, 0)
 	_rear.rotation = Vector3(-_spin, 0, 0)
 	_rider.rotation.z = -_lean * 0.25
-	_rider.visible = not pushing
+	_rider.visible = not pushing and not four
+	for i in 4:
+		_wheels[i].rotation = Vector3(-_spin, -_steer * 0.42 if i < 2 else 0.0, 0)
 	_walker.visible = pushing
 	if pushing: # beside the bike, on the side in view: -1 mirrors them to the right
 		_walker.scale.x = near_side
-		_walker.position.x = -0.68 * near_side
+		_walker.position.x = (-1.25 if four else -0.68) * near_side
 		var pace := clampf(vel.length() / WALK_SPEED, 0.0, 1.0)
 		_stride += vel.dot(forward()) * dt * 2.7
 		_legs[0].rotation.x = sin(_stride) * 0.6 * pace
 		_legs[1].rotation.x = -_legs[0].rotation.x
 		_walker.position.y = absf(cos(_stride)) * 0.05 * pace
-	_front.rotation.y = -_steer * 0.3 + sin(_age * 34.0) * 0.16 * w
+	_front.rotation.y = -_steer * 0.3 + sin(_age * 34.0) * 0.12 * w
 
 func set_night(n: float) -> void:
 	_lamp.light_energy = 5.0 * n

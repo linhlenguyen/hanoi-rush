@@ -544,13 +544,14 @@ func _walkers() -> void:
 	for w in traffic.walkers:
 		if w.fallen > 0.0 or w.hunted:
 			continue
-		if w.pos.distance_squared_to(player.pos) > 0.72:
+		var me := player.nearest(w.pos)
+		if w.pos.distance_squared_to(me) > (1.25 if player.four else 0.72):
 			for c in ends: # brushed by a wide load
 				if w.pos.distance_squared_to(c) < 0.25:
 					_nudged(w, v * 0.4, true)
 					traffic._dodge(w, player.pos)
 			continue
-		var away := (w.pos - player.pos).normalized()
+		var away := (w.pos - me).normalized()
 		if not PlayerBike.hard_hit(player.vel, away): # brushed past: they step aside
 			_nudged(w, v * 0.5, true)
 			traffic._dodge(w, player.pos)

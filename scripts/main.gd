@@ -343,7 +343,10 @@ func _daylight(minute: float) -> void:
 	var dusk := clampf(1.0 - absf(h - 17.6) / 1.3, 0.0, 1.0)
 	var night := smoothstep(17.4, 18.9, h) * (1.0 - smoothstep(28.6, 29.9, h)) # 30 is six in the morning
 	var grey := 0.8 * GS.weather.grey(minute)
-	var haze := GS.weather.fog(minute)
+	var haze := maxf(GS.weather.fog(minute), 0.75 * TamDao.mist(player.pos, minute, GS.day, GS.weather.rain(minute)) if state != TITLE else 0.0)
+	var north := smoothstep(-640.0, -1120.0, player.pos.y) if state != TITLE and not _iso_on else 0.0 # the mountains show from far away
+	if not _iso_on and state != EDIT:
+		cam.far = lerpf(700.0, 1900.0, north)
 	var hard := GS.weather.rain(minute)
 	var gloom := GS.weather.gloom(minute)
 	var warm := maxf(dawn, dusk) * (1.0 - 0.6 * gloom)
@@ -355,6 +358,10 @@ func _daylight(minute: float) -> void:
 	if _flash > 0.0:
 		top = top.lerp(Color("8c9fd8"), 0.45 * _flash)
 		low = low.lerp(Color("b4c0e6"), 0.45 * _flash)
+	var scorch := GS.weather.heat(minute) * (1.0 - night)
+	var dust := GS.weather.smog(minute)
+	top = top.lerp(Color("8fb6d6"), 0.5 * scorch).lerp(Color("a39a86").lerp(Color("231f28"), night), 0.8 * dust)
+	low = low.lerp(Color("f7e6bd"), 0.7 * scorch).lerp(Color("c2b08c").lerp(Color("3a3236"), night), 0.85 * dust)
 	_clouds(top, low, grey, gloom, night, warm * clear)
 	var arc := clampf((h - 5.5) / 13.0, 0.0, 1.0)
 	sun.rotation = Vector3(-lerpf(0.35, 1.0, sin(arc * PI)), lerpf(1.9, -1.6, arc) + 0.3, 0)
@@ -362,13 +369,16 @@ func _daylight(minute: float) -> void:
 	sun.light_energy = lerpf((lerpf(1.4, 1.05, warm) - 0.1 * gold) * (1.0 - 0.65 * grey) * (1.0 - 0.62 * gloom), 0.16, night) * lerpf(sun_gain[0], sun_gain[1], night)
 	env.ambient_light_color = Color("b7c4cf").lerp(Color("bdd0e4").lerp(Color("86b4f0"), noon), clear).lerp(Color("cfae88"), gold * 0.6 * clear).lerp(Color("d6a080"), warm * 0.5).lerp(Color("8fa6cc"), gloom * 0.7).lerp(Color("5a5f92"), night)
 	env.ambient_light_energy = lerpf(0.62 * shade_gain[0] * (1.0 - 0.24 * gloom), 0.5 * shade_gain[1], night)
+	sun.light_color = sun.light_color.lerp(Color("ffe2a8"), 0.5 * scorch).lerp(Color("e0b070"), 0.6 * dust * (1.0 - night))
+	sun.light_energy *= 1.0 + 0.22 * scorch - 0.3 * dust
+	env.ambient_light_color = env.ambient_light_color.lerp(Color("d8c49a"), 0.35 * scorch + 0.5 * dust * (1.0 - night))
 	env.fog_light_color = low
 	var gust := GS.weather.gust(minute, Time.get_ticks_msec() / 1000.0)
 	_blow = minf(gust.length(), 1.3)
 	RenderingServer.global_shader_parameter_set("wind", gust.limit_length(1.3)) # trees bend only so far
 	RenderingServer.global_shader_parameter_set("sky_top", Vector3(top.r, top.g, top.b)) # for the water to mirror
 	RenderingServer.global_shader_parameter_set("sky_low", Vector3(low.r, low.g, low.b))
-	env.fog_density = (0.0042 + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0) + (0.0 if _iso_on else 0.03 * _blind * minf(1.0, 12.0 / maxf(1.0, cam.position.distance_to(player.position)))) # zoomed out you still see yourself
+	env.fog_density = (0.0042 * lerpf(1.0, 0.3, north) + 0.0035 * hard + 0.016 * haze) * (0.1 if _iso_on else 1.0) + (0.0 if _iso_on else 0.03 * _blind * minf(1.0, 12.0 / maxf(1.0, cam.position.distance_to(player.position)))) # zoomed out you still see yourself
 	Cel.fog(env.fog_density)
 	env.fog_sky_affect = lerpf(0.12, 0.35, minf(1.0, grey * 2.0 + haze)) * (1.0 - 0.8 * gloom) + 0.2 * _blind # the haze hides the streets, not the sky
 	_mist_tint = low
@@ -563,8 +573,8 @@ func _storm(dt: float) -> void:
 			Sfx.play("thunder", 1.0 if electric else -2.0, randf_range(0.85, 1.1))
 	var k := GS.weather.kind(GS.minute)
 	if k != _sky:
-		if _sky != "" and k in ["fog", "drizzle", "rain", "thunder", "storm", "typhoon", "super"]:
-			GS.toast.emit({"fog": "Fog is rolling in", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "thunder": "Thunderstorm! Stay off open fields, low streets flood", "storm": "Storm! Strong gusts, and low streets will flood", "typhoon": "Typhoon! The wind will shove you, worst on the bridges", "super": "Super typhoon! Watch out for falling trees and flying roofs"}[k], GS.BAD if k == "super" else GS.INFO)
+		if (_sky != "" or k in ["heat", "smog"]) and k in ["fog", "heat", "smog", "drizzle", "rain", "thunder", "storm", "typhoon", "super"]:
+			GS.toast.emit({"fog": "Fog is rolling in", "heat": "Extreme heat! Keep to the shade and drink trà đá", "smog": "Heavy pollution! Wear a face mask, alleys are cleaner", "drizzle": "It starts to drizzle", "rain": "Rain! Slippery roads, better fees", "thunder": "Thunderstorm! Stay off open fields, low streets flood", "storm": "Storm! Strong gusts, and low streets will flood", "typhoon": "Typhoon! The wind will shove you, worst on the bridges", "super": "Super typhoon! Watch out for falling trees and flying roofs"}[k], GS.BAD if k == "super" else GS.INFO)
 		_sky = k
 
 func _make_markers() -> void:
@@ -788,7 +798,7 @@ func _test_ride() -> void:
 func _kerbside(p: Vector2) -> Vector2:
 	var best: RoadGraph.Edge = null
 	var least := INF
-	for e in graph.streets:
+	for e in graph.ground:
 		if e.rail or e.closed or e.shut or e.length < 14.0:
 			continue
 		var far := Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) - e.half * 0.5
@@ -1364,7 +1374,7 @@ func _handover(dt: float) -> void:
 	for p in GS.cargo:
 		if p.kind == "fare" and intrigue.on(): # nobody gets off now
 			continue
-		var reach := 3.4 if graph.edges[p.edge].type > 0 else 2.6
+		var reach := player.reach(p.edge, 3.4 if graph.edges[p.edge].type > 0 else 2.6)
 		if p.stop.distance_to(player.pos) < reach:
 			var touring: bool = p.kind == "fare" and not p.legs.is_empty()
 			if speed > 1.6:
@@ -1374,7 +1384,7 @@ func _handover(dt: float) -> void:
 				_hand_id = p.id
 				_hand = 0.0
 			_hand += dt
-			var needs := GS.handover_time(p)
+			var needs := GS.handover_time(p) + maxf(0.0, p.stop.distance_to(player.pos) - 4.2) * PlayerBike.CARRIES
 			hud.progress = _hand / needs
 			hud.progress_text = "Photos at %s" % p.label if touring else ("%s is getting off" if p.kind == "fare" else "Unloading %s" if p.kind == "bulky" else "Handing over %s") % p.name
 			if _hand >= needs:
@@ -1407,9 +1417,9 @@ func _handover(dt: float) -> void:
 				if GS.has_rider() and GS.depot_open(q.id):
 					hud.prompt = "%s: no parcels while you have a passenger" % q.name
 			"garage":
-				hud.prompt = "[F] Repairs, parts and bikes"
+				hud.prompt = "[F] Repairs, parts and vehicles"
 				if GS.news.price(100, "repair", q.id) < 100:
-					hud.prompt = "[F] %s today, parts and bikes" % GS.news.at_place(q.id).title
+					hud.prompt = "[F] %s today, parts and vehicles" % GS.news.at_place(q.id).title
 			"office":
 				hud.prompt = "[F] %s: %s today" % [GS.company.name, GS.cash(GS.company.today)]
 			"home":
@@ -1442,13 +1452,15 @@ func _handover(dt: float) -> void:
 			hud.prompt_icon = Glyphs.STALL[s[2]]
 			hud.prompt = GS.no_sale(s[2], s[0])
 			if hud.prompt == "":
-				hud.prompt = "[F] %s  %s%s: %s" % [m.name, GS.tag(GS.price_of(s[2], s[0])), ", %d min" % m.takes if m.gives == "fix" else "", (("one too many, you get dizzy" if m.gives == "awake" else "one too many, you get sluggish") if GS.one_too_many(s[2]) else GS.perk_text(m.gives))] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
+				hud.prompt = "[F] %s  %s%s: %s" % [m.name, GS.tag(GS.price_of(s[2], s[0])), ", %d min" % m.takes if m.gives == "fix" else "", (("one too many, you get dizzy" if m.gives == "awake" else "one too many, you get sluggish") if GS.one_too_many(s[2]) else ("cools you down, " if s[2] == "tra_da" and GS.exposure.heat > 0.0 else "") + GS.perk_text(m.gives))] if m.gives != "gas" else "[F] %s  %s: +%d%% fuel" % [m.name, GS.cash(GS.price_of(s[2])), roundi(GS.BOTTLE * 100.0)]
 		if hud.prompt == "": # someone to talk to comes first: the barriers can be seen anyway
 			for c in train.crossings:
 				if c.closed and c.at.distance_to(player.pos) < 22.0:
 					hud.prompt = "Barriers down: train passing"
 
 const HACKS := 55.0                ## metres from which the hacker's phone reaches a light
+
+var _turning := [-1, 0]            ## the light it reaches now, and how that stood a moment ago
 
 func _hack_lights() -> void:
 	var to := -1
@@ -1460,6 +1472,12 @@ func _hack_lights() -> void:
 		if player.loc.dist < e.half + 1.0 and left < HACKS and graph.signals.has(n):
 			to = n
 			graph.hack(n, e, traffic.clock)
+			var now := graph.signal_state(n, e, traffic.clock)
+			if _turning[0] == n and _turning[1] != 0 and now == 0:
+				Sfx.play("hack", -3.0)
+			_turning = [n, now]
+	if to < 0:
+		_turning[0] = -1
 	graph.unhack(to, traffic.clock)
 
 func _red_lights() -> void:
@@ -1538,6 +1556,8 @@ func _process(dt: float) -> void:
 	_turn_signs()
 	_set_rain(GS.weather.rain(GS.minute))
 	_storm(dt)
+	if state == RIDE:
+		GS.exposure.step(player, dt)
 	rain.visible = _pit() == null or absf((player.pos - _pit().pa).dot(_pit().dir) - _pit().length * 0.5) > _pit().cover + 3.0
 	_set_blind(dt)
 	Sfx.radio.on_air = state != TITLE and state != EDIT
@@ -1558,6 +1578,11 @@ func _process(dt: float) -> void:
 		var e := graph.edges[player.loc.edge]
 		if GS.route.has(GS.MARK) and GS.poi("mark").stop.distance_to(player.pos) < 9.0:
 			GS.clear_mark()
+			GS.toast.emit("You have arrived", GS.GOOD)
+			Sfx.play("ding")
+		var temple := GS.stop_loc(GS.route[0]) if not GS.route.is_empty() else {}
+		if temple.get("kind", "") == "temple" and temple.stop.distance_to(player.pos) < 9.0:
+			GS.toggle_poi(temple.id)
 			GS.toast.emit("You have arrived", GS.GOOD)
 			Sfx.play("ding")
 		if GS.fuel < 0.18 and not _fuel_warned:
@@ -1791,7 +1816,7 @@ func _camera(dt: float) -> void:
 	var d := _behind(dt)
 	var v := player.vel.length()
 	_zoom[0] = lerpf(_zoom[0], zoom[0], 1.0 - exp(-12.0 * dt))
-	var dist: float = (4.6 + v * 0.07) * _zoom[0]
+	var dist: float = (4.6 + v * 0.07 + (1.9 if player.four else 0.0)) * _zoom[0]
 	var free := 1.0 if player.deck >= 0 else city.solid.ray(player.pos, player.pos - d * (dist + 0.5), 1.9 if _zoom[0] < 1.05 else 2.1) # from further out, look past poles and trunks
 	var fresh := not _cam_pos.is_finite() or back
 	var pit := _pit()
@@ -1806,7 +1831,7 @@ func _camera(dt: float) -> void:
 	room /= dist
 	_room = room if fresh else lerpf(_room, room, 1.0 - exp(-(12.0 if room < _room else 1.3) * dt))
 	_back = dist * _room
-	var up := lerpf(2.9, 2.45, clampf(dist / 5.0, 0.0, 1.0)) + maxf(0.0, dist - 6.0) * 0.4
+	var up := lerpf(2.9, 2.45, clampf(dist / 5.0, 0.0, 1.0)) + maxf(0.0, dist - 6.0) * 0.4 + (0.5 if player.four else 0.0)
 	var spot := player.pos - d * _back
 	var rest := maxf(player.height, _floor(spot) - 1.0)
 	# small ups and downs pass under the camera, a real climb takes it along

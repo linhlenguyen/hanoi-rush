@@ -60,7 +60,9 @@ static func build(b: CityBuilder) -> void:
 		_shrine(b, Vector2(spot[0], spot[1]))
 	_gates(b)
 	for e in b.graph.decks:
-		if e.bridge:
+		if e.lane:
+			LongBien.build(b, e)
+		elif e.bridge:
 			_bridge(b, e)
 
 # ---------------------------------------------------------------- the ground
@@ -69,14 +71,23 @@ static func _ground(b: CityBuilder) -> void:
 	var grass := Color("6f8a45")
 	for i in 3:
 		var land: PackedVector2Array = CityData.far_lands()[i]
+		var flat := [land]
+		if i == 1 and TamDao.on: # the mountains have ground of their own
+			flat = Geometry2D.clip_polygons(land, PackedVector2Array([Vector2(-899, -1801), Vector2(1039, -1801), Vector2(1039, TamDao.FOOT - 1.0), Vector2(-899, TamDao.FOOT - 1.0)]))
 		for x: float in [-1300.0, 640.0]: # drier and yellower further inland
 			var to := 640.0 if x < 0.0 else 1400.0
-			for part in Geometry2D.intersect_polygons(land, PackedVector2Array([Vector2(x, -1800), Vector2(to, -1800), Vector2(to, 1400), Vector2(x, 1400)])):
+			var half := PackedVector2Array([Vector2(x, -1800), Vector2(to, -1800), Vector2(to, 1400), Vector2(x, 1400)])
+			for part in flat.map(func(f): return Geometry2D.intersect_polygons(f, half)).reduce(func(m, n): return m + n):
 				var t := Geometry2D.triangulate_polygon(part)
 				for j in range(0, t.size(), 3):
 					k.tri(b.v3(part[t[j]]), b.v3(part[t[j + 1]]), b.v3(part[t[j + 2]]), Vector3.UP, grass if x < 0.0 else grass.lerp(Color("8aa04a"), 0.4))
 		var line: PackedVector2Array = CityData.shoreline([CityData.FAR, CityData.FAR_NORTH, CityData.NEAR_SOUTH][i])
+		if i == 1 and TamDao.on: # and the banks of the river that comes in there
+			line = land.duplicate()
+			line.append(land[0])
 		for j in line.size() - 1: # a muddy bank down to the water
+			if i == 1 and minf(line[j].y, line[j + 1].y) < TamDao.FOOT - 1.0:
+				continue
 			var out := _out(line[j], line[j + 1], i)
 			k.quad(b.v3(line[j]), b.v3(line[j + 1]), b.v3(line[j + 1] + out * 4.0, -1.0), b.v3(line[j] + out * 4.0, -1.0), Vector3(out.x, 1, out.y), Color("7d6a48"))
 	_ground_mesh(b, k)
@@ -125,6 +136,8 @@ static func _bank(b: CityBuilder) -> void:
 				var mid := a.lerp(z, (j + 0.5) / n) - out
 				if b.graph.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(mid, e.pa, e.pb).distance_to(mid) < e.half + 0.4 + half and e.lift(clampf((mid - e.pa).dot(e.dir), 0.0, e.length)) < 4.0): # further out it passes over the wall
 					continue
+				if side == 1 and TamDao.on and Geometry2D.is_point_in_polygon(mid, TamDao.band(1.0)): # where the river from the hills comes in
+					continue
 				b.solid.add(mid, dir, Vector2(half + 0.1, 0.3), 0.8)
 				if side == 1 and absf(mid.x - Train.LINE[-1].x) < 3.6 + half: # nor in the way of the other line
 					continue
@@ -159,6 +172,8 @@ static func bridge_key(e: RoadGraph.Edge) -> String:
 ## Where its piers stand, in metres from its foot: none on a road.
 static func piers(g: RoadGraph, e: RoadGraph.Edge) -> Array:
 	var out := []
+	if e.lane: # it hangs on the railway's
+		return out
 	var s := 12.0
 	while s < e.length - 8.0:
 		for shift: float in [0.0, 3.0, -3.0, 6.0, -6.0, 9.0]:
@@ -678,6 +693,12 @@ static func infill(b: CityBuilder) -> void:
 					continue
 				box = Rect2(SOWN.position.x + gx * 212.0, -880.0, 212.0, 170.0)
 			_sow(b, k, ponds, PackedVector2Array([box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)]), 1)
+	if TamDao.on:
+		b._reseed("foot of the hills")
+		for gx in 6:
+			var o := Vector2(SOWN.position.x + gx * SOWN.size.x / 6.0, TamDao.FOOT + 2.0)
+			var s := Vector2(SOWN.size.x / 6.0, SOWN.position.y - o.y)
+			_sow(b, k, ponds, PackedVector2Array([o, o + Vector2(s.x, 0), o + s, o + Vector2(0, s.y)]), 1)
 	_ground_mesh(b, k)
 	b._water(ponds.build(), Vector3.ZERO, Color("6f7a5c"), 1.0)
 	b._water(b.pools.build(), Vector3.ZERO, Color("456655"), 0.0, "pond")

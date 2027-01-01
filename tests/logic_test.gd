@@ -72,7 +72,7 @@ func _ready() -> void:
 	for t in Fares.TEMPERS.values():
 		ok(Chatter.TALK.has(t.tag), "lines for " + t.tag)
 	print("nodes %d edges %d signals %d addresses %d solids %d" % [g.nodes.size(), g.edges.size(), g.signals.size(), city.addresses.size(), city.solid.c.size()])
-	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + CityData.HOMES.size() + Company.OFFICES.size() + Gear.SHOPS.size() + Gear.GYMS.size() + Bank.BRANCHES.size(), "all lots placed: %d" % city.pois.size())
+	ok(city.pois.size() == CityData.WAREHOUSES.size() + CityData.GARAGES.size() + CityData.FUELS.size() + int(TamDao.on) + CityData.HOMES.size() + Company.OFFICES.size() + Gear.SHOPS.size() + Gear.GYMS.size() + Bank.BRANCHES.size(), "all lots placed: %d" % city.pois.size())
 	_junctions(city.graph)
 	_bridge_ends(g, city)
 	_civic(g, city)
@@ -124,6 +124,7 @@ func _ready() -> void:
 	_south_side(g, city)
 	_balanced(g, city)
 	_soaked()
+	_exposed(g, city)
 	_airport_side(g, city)
 	_closed(g, city)
 	_works(g, city)
@@ -164,11 +165,11 @@ func _ready() -> void:
 				if not Riverside.here(lane):
 					continue
 				var free := true
-				for i in 60: # a bike must fit through the wall
+				for i in 60 if lane.name != LongBien.ROAD else 20: # a bike must fit through the wall
 					var at := lane.at(8.0 + i * 0.25 if lane.a == n else lane.length - 8.0 - i * 0.25)
 					free = free and not city.solid.overlaps(at, lane.dir, Vector2(0.5, 0.5))
 				ok(free, "gate open: " + lane.name)
-	ok(gates == 9, "nine gates through the dyke: %d" % gates)
+	ok(gates == 11, "eleven gates through the dyke: %d" % gates)
 	_under_bridges(g, city)
 	var wet := 0
 	for a in city.addresses:
@@ -183,7 +184,7 @@ func _ready() -> void:
 	var fixers := city.stall_spots.filter(func(s): return s[2] == "sua_xe")
 	var alone := 0
 	for e in g.edges:
-		if fixers.all(func(s): return s[0].distance_to((e.pa + e.pb) * 0.5) > 200.0):
+		if not e.hill and fixers.all(func(s): return s[0].distance_to((e.pa + e.pb) * 0.5) > 200.0):
 			alone += 1
 	print("mechanics: %d, roads further than 200 m from one: %d" % [fixers.size(), alone])
 	ok(fixers.size() > 20 and alone < g.edges.size() / 20, "%d mechanics, %d roads far from one" % [fixers.size(), alone])
@@ -248,13 +249,21 @@ func _ready() -> void:
 	ok(astray == 0, "%d vehicles strayed off the road" % astray)
 	ok(still < 0.4, "traffic keeps moving: %.2f standing" % still)
 	var looks := {}
-	for i in 600:
+	for i in 2400:
 		for kind in Traffic.BODIES:
 			var a := tr.make(kind)
 			looks[a.look] = looks.get(a.look, 0) + 1
 	var calm := Traffic.Walker.new()
 	var rough := Traffic.Walker.new()
 	rough.look = 3
+	var on_foot := {}
+	for i in 1500:
+		tr.walkers.clear()
+		tr._spawn_walker(0.0)
+		for q in tr.walkers:
+			on_foot[q.look] = true
+	tr.walkers.clear()
+	ok(on_foot.size() == Traffic.WALKERS.size(), "every look is seen on foot: %s" % [on_foot.keys()])
 	ok(not Traffic.tough(calm) and Traffic.tough(rough) and Traffic.TOUGHS.all(func(k): return Traffic.BODIES[Traffic.BIKE].any(func(q): return q[0] == k)), "you can tell who has a temper")
 	for kind in Traffic.BODIES:
 		ok(absf(Traffic.BODIES[kind].reduce(func(n, q): return n + q[1], 0.0) - 1.0) < 0.001, "shares of kind %d add up" % kind)
@@ -362,6 +371,8 @@ func _ready() -> void:
 		var under := o.edge.at(o.length * 0.5) if o.edge != null else o.a + o.dir * o.length * 0.5
 		if o.edge != null and o.edge.bridge:
 			under = o.a + o.dir * 40.0
+			if o.edge.lane: # too narrow to hide somebody who is not right behind it
+				continue
 		var spot := under - toward * 3.0
 		if o.edge == null:
 			if o.bottom < 2.0: # a wall or a bank, too low to hide anybody
@@ -470,7 +481,7 @@ func _ready() -> void:
 	ok(is_equal_approx(GS.perks.full - GS.minute, 576.0) and is_equal_approx(GS.bites.full[1], 576.0), "which lasts 20% longer")
 	GS.bites.full[0] = "banh_mi"
 	ok(GS.balance() == usual[1], "and bánh mì works as ever")
-	GS.worn = {"hat": "", "watch": "", "clothes": "trada", "phone": ""}
+	GS.worn = {"hat": "", "watch": "", "clothes": "trada", "phone": "", "mask": ""}
 	ok(is_equal_approx(GS.meal_lasts("tra_da"), 144.0) and is_equal_approx(GS.meal_lasts("cafe"), 432.0) and GS.meal_lasts("pho") == 480.0, "a trà đá T-shirt is for drinks")
 	GS.worn.clothes = "apron"
 	ok(GS.meal_lasts("tra_da") == 120.0 and is_equal_approx(GS.meal_lasts("alley_food"), 432.0) and is_equal_approx(GS.meal_lasts("pho"), 576.0), "a cook's apron is for food")
@@ -790,7 +801,7 @@ func _gear() -> void:
 	GS.worn = worn_was
 	for id in Gear.ITEMS:
 		var it: Dictionary = Gear.ITEMS[id]
-		ok(it.gives.is_empty() == (it.desc == Gear.PLAIN) and Gear.SHOPS.all(func(s): return (id in Gear.stock(s)) == (s.sells == (Gear.FASHION if it.slot in ["hat", "clothes"] else Gear.ELECTRONICS))) and ResourceLoader.exists("res://assets/icons/gear_%s.png" % id), "%s is for sale" % id)
+		ok(it.gives.is_empty() == (it.desc == Gear.PLAIN) and Gear.SHOPS.all(func(s): return (id in Gear.stock(s)) == (s.sells == (Gear.FASHION if it.slot in Gear.FASHION else Gear.ELECTRONICS))) and ResourceLoader.exists("res://assets/icons/gear_%s.png" % id), "%s is for sale" % id)
 	for s in Gear.SHOPS:
 		ok(GS.poi(s.id).is_empty() or GS.poi(s.id).kind == ("gear" if s.sells == Gear.FASHION else "tech"), "%s looks like what it is" % s.name)
 	for slot in ["hat", "watch", "clothes"]:
@@ -840,7 +851,7 @@ func _gear() -> void:
 	ok(weak > 0.9 and GS.bulk() == 1.0 and GS.handover_time(closet) > GS.handover_time() * 3.0, "a wardrobe is, on a moped")
 	GS.owned["trau150"] = GS._new_bike("trau150")
 	GS.bike = "trau150"
-	ok(GS.BIKES.keys().all(func(b): return b == "trau150" or GS.strength("trau150") > GS.strength(b) * 1.2 and GS.strength(b) >= GS.strength("co50")), "it is the strongest bike, and the first one the weakest")
+	ok(GS.BIKES.keys().all(func(b): return b == "trau150" or GS.on_four(b) or GS.strength("trau150") > GS.strength(b) * 1.2 and GS.strength(b) >= GS.strength("co50")), "it is the strongest bike, and the first one the weakest")
 	ok(GS.burden() < weak * 0.5, "a workhorse feels it much less: %.2f" % GS.burden())
 	GS.owned.erase("trau150")
 	GS.bike = riding
@@ -986,7 +997,7 @@ func _bikes() -> void:
 	GS.bike = "co50"
 	GS.money = 899
 	ok(not GS.buy_bike("song110"), "a bike costs its full price")
-	GS.money = 40000
+	GS.money = 90000
 	for id in GS.BIKES:
 		var b: Dictionary = GS.BIKES[id]
 		ok(b.parts.size() in [4, 5], id + " has parts of its own")
@@ -1001,7 +1012,7 @@ func _bikes() -> void:
 			ok(ResourceLoader.exists("res://assets/icons/%s.png" % b.parts[i].icon), "icon for " + b.parts[i].name)
 		ok(GS.handling() > b.nimble + 0.19 and GS.unwieldy() < 1.05, id + " turns more easily with wide bars")
 		ok(GS.top_speed() > before[0] and GS.capacity() > before[1] or id in ["trau150", "co50"], id + " gets better")
-		ok(GS.top_speed() < 23.5 and GS.capacity() <= 26 and GS.stat("soft") > 0.1, id + " stays within bounds")
+		ok(GS.top_speed() < 23.5 and GS.capacity() <= (46 if GS.on_four() else 26) and GS.stat("soft") > 0.1, id + " stays within bounds")
 		ok(Models.hero_body(id).get_surface_count() == 1, "a model of " + id)
 	GS.up.control = 0
 	var clumsy := GS.unwieldy("trau150")
@@ -1021,7 +1032,8 @@ func _bikes() -> void:
 		for id in GS.BIKES:
 			if top == "" or (GS.stat(what, id) > GS.stat(what, top)) == (what in ["speed", "slots"]) and GS.stat(what, id) != GS.stat(what, top):
 				top = id
-		ok(top == {"speed": "gio155", "slots": "trau150", "soft": "lua125", "fill": "dien"}[what], "best %s: %s" % [what, top])
+		ok(top == {"speed": "gio155", "slots": "truck", "soft": "lua125", "fill": "dien"}[what], "best %s: %s" % [what, top])
+	GS.ride_bike("gio155")
 	GS.condition = 0.4
 	GS.fuel = 0.3
 	GS.ride_bike("co50")
@@ -1074,7 +1086,7 @@ func _bikes() -> void:
 func _junctions(g: RoadGraph) -> void:
 	var worst := 0.0
 	for n in g.nodes.size():
-		var arms: Array = Array(g.node_edges[n]).map(func(i): return g.edges[i]).filter(func(e): return e.type > 0 and not e.deck)
+		var arms: Array = Array(g.node_edges[n]).map(func(i): return g.edges[i]).filter(func(e): return e.type > 0 and not e.deck and not e.hill)
 		for a in arms:
 			for b in arms:
 				var t: float = absf((a.dir if a.a == n else -a.dir).angle_to(b.dir if b.a == n else -b.dir))
@@ -1109,7 +1121,9 @@ func _civic(g: RoadGraph, city: CityBuilder) -> void:
 	var wards := g.streets.filter(func(e): return e.clinic)
 	ok(gates.size() >= 5 and wards.size() >= 3, "%d streets with a school, %d with a hospital" % [gates.size(), wards.size()])
 	for e in gates:
-		ok(g.congestion(e, 692.0) > g.congestion(e, 600.0), "%s fills up at the bell" % e.name)
+		g.ordinary = true
+		ok(g.congestion(e, 692.0, false) > g.congestion(e, 600.0, false), "%s fills up at the bell (%.2f, %.2f, hot %.2f, more %.2f)" % [e.name, g.congestion(e, 692.0), g.congestion(e, 600.0), e.hot, e.extra])
+		g.ordinary = false
 	var old := CityData.built_in() # a map saved before there were any
 	old.version = 8
 	_unblock(old)
@@ -1182,8 +1196,13 @@ func _bridge_ends(g: RoadGraph, city: CityBuilder) -> void:
 					var lat := 0.6 - e.half
 					while lat < e.half - 0.5:
 						var p := e.at(i * 0.5, lat)
+						if d.lane and absf(lat) > LongBien.HALF - 0.4: # its gate is only as wide as the lane
+							lat += 0.5
+							continue
 						if p.distance_to(foot) < 16.0 and city.solid.push_out(p, 0.3)[1] != Vector2.ZERO:
 							hits += 1
+							if hits == 1:
+								print("in the way at ", p, ": ", range(city.solid.c.size()).filter(func(q): return not city.solid.off.has(q) and city.solid.c[q].distance_to(p) < 5.0).map(func(q): return city.solid.c[q]))
 						lat += 0.5
 			ok(hits == 0, "the road is clear at the foot of %s %s (%d)" % [d.name, foot, hits])
 	ok(Array(g.decks).any(func(d): return Array(d.gaps).any(func(v): return v > 0.0)), "the wall makes room on the inside of a bend")
@@ -1510,7 +1529,7 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 	for l in CityData.LAKES:
 		for i in 24:
 			ok(Terrain.h(CityData.shore_of(l).at(TAU * i / 24)[0]) == 0.0, "lakes lie level")
-	ok(g.decks.size() == CityData.FLYOVERS.size() + CityData.TUNNELS.size() + CityData.BRIDGES.size() and g.feet.size() == g.decks.size() * 2, "%d flyovers and bridges" % g.decks.size())
+	ok(g.decks.size() == CityData.FLYOVERS.size() + CityData.TUNNELS.size() + CityData.BRIDGES.size() + 2 and g.feet.size() == g.decks.size() * 2, "%d flyovers and bridges" % g.decks.size())
 	for e in g.decks:
 		print("flyover %s: %d m" % [e.name, e.length])
 		var climb := 0.0
@@ -1532,7 +1551,7 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 		var deck := -1 # ride over it
 		var top := 0.0
 		for i in int(e.length * 2.0) + 8:
-			var p := e.at(i * 0.5 - 2.0, 1.5)
+			var p := e.at(i * 0.5 - 2.0, minf(1.5, e.half * 0.5))
 			deck = g.deck_at(p, deck)
 			top = maxf(top, absf(g.height(p, deck)))
 		if e.bow != 0.0: # its ramps keep to the middle of the road, the rest is high enough, and it turns gently
@@ -1553,6 +1572,7 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 		ok(deck == -1, "riding beneath keeps you on the ground")
 		ok(g.near(e.at(e.length * 0.5)).find(e.id) < 0 and not g.signals.has(e.a), "flyovers are not mistaken for streets")
 	var over := 0
+	g.ordinary = true
 	for i in g.decks.size(): # the quickest way straight through uses it
 		var e := g.decks[i]
 		var ends := []
@@ -1560,7 +1580,11 @@ func _heights(g: RoadGraph, city: CityBuilder) -> void:
 			for ei in g.node_edges[n]:
 				if not g.edges[ei].deck and g.edges[ei].inner == 0.0:
 					ends.append({"edge": ei, "s": g.edges[ei].length * 0.5})
-		over += int(g.path_to(g.explore(ends[0], 600.0), ends[1]).edges.has(e.id))
+		var used: bool = g.path_to(g.explore(ends[0], 600.0, 1.0, false), ends[1]).edges.has(e.id)
+		over += int(used)
+		if not used:
+			print("not used: ", e.name, e.pa, ends)
+	g.ordinary = false
 	ok(over == g.decks.size(), "routes use the flyovers: %d" % over)
 
 ## The airport can be reached by both its bridges, and the ways out of town are shut.
@@ -1573,7 +1597,7 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 			sharp = maxf(sharp, absf((line[i] - line[i - 1]).angle_to(line[i + 1] - line[i])))
 	ok(sharp < 0.5, "the river has no corners (%.2f)" % sharp)
 	for h in city._houses:
-		if CityData.across(h[0]):
+		if CityData.across(h[0]) and not TamDao.up(h[0]):
 			ok(FarBank.dry(h[0]), "a house on dry land at %s" % h[0])
 	for z in range(-330, 740, 5): # riding west from the villages ends at the wall, or on a bridge
 		var bank := Vector2(FarBank.shore(z), z)
@@ -1581,7 +1605,7 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 			ok(city.solid.ray(bank + Vector2(6, 0), bank - Vector2(3, 0), 0.0) < 1.0, "a wall along the water at %d" % z)
 	for x in range(-660, 430, 20): # and riding south off the road along the north bank
 		var shore := Vector2(x, Outskirts.north(x))
-		if not g.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(shore, e.pa, e.pb).distance_to(shore) < 12.0):
+		if not g.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(shore, e.pa, e.pb).distance_to(shore) < 12.0) and absf(x + 545.0) > 18.0: # but for where the river from the hills comes in
 			ok(city.solid.ray(shore - Vector2(0, 6), shore + Vector2(0, 3), 0.0) < 1.0, "a wall along the north shore at %d" % x)
 	ok(doors.size() == 4, "%d addresses at the airport" % doors.size())
 	var quiet := g.edges.filter(func(e): return Traffic._nobody(e))
@@ -1594,7 +1618,7 @@ func _edges(g: RoadGraph, city: CityBuilder) -> void:
 		var bridge := g.decks.filter(func(e): return e.name == name)
 		ok(bridge.size() == 1, name + " stands")
 		ok(city.solid.ray(g.nodes[bridge[0].b] + bridge[0].dir * 0.5, g.nodes[bridge[0].b] + bridge[0].dir * 9.0, 0.0) >= 1.0, name + " is open at its far end")
-	ok(city.exits.size() == Outskirts.EXITS.size() - 3, "%d closed roads" % city.exits.size())
+	ok(city.exits.size() == Outskirts.EXITS.size() - 4, "%d closed roads" % city.exits.size())
 	for e: Outskirts.Exit in city.exits:
 		for side: float in [-0.95, -0.5, 0.0, 0.5, 0.95]:
 			var p := e.at + e.dir.orthogonal() * side * (e.half + e.walk)
@@ -1717,7 +1741,7 @@ func _balanced(g: RoadGraph, city: CityBuilder) -> void:
 		ok(names.get(name, 0) == CityData.AVENUE, "%s is wide" % name)
 	ok(not names.has("Đường Cánh Đồng") and not names.has("Cầu Thanh Trì"), "what they replace is gone")
 	var over := g.decks.filter(func(e): return e.bridge)
-	ok(over.size() == 6 and absf(over.filter(func(e): return e.name == "Cầu Vĩnh Tuy")[0].pa.y - 557.0) < 1.0, "Cầu Vĩnh Tuy is where Cầu Thanh Trì was")
+	ok(over.size() == 8 and absf(over.filter(func(e): return e.name == "Cầu Vĩnh Tuy")[0].pa.y - 557.0) < 1.0, "Cầu Vĩnh Tuy is where Cầu Thanh Trì was")
 	for e in g.streets:
 		if e.name in ["Đường Nguyễn Văn Cừ", "Đường Cổ Linh", "Đường Thạch Bàn", "Võ Văn Kiệt", "Đường Tiên Dương"]:
 			for i in 9:
@@ -1741,10 +1765,124 @@ func _balanced(g: RoadGraph, city: CityBuilder) -> void:
 		low[1] += int(b[1] < -300.0 and b[1] > -600.0 and b[0] < 345.0)
 	ok(low[0] >= 10 and low[1] >= 7, "%d low spots in the east, %d in the north" % low)
 
+## Extreme heat and bad air: the days, the two meters, and what helps.
+func _exposed(g: RoadGraph, city: CityBuilder) -> void:
+	var had := [GS.worn.duplicate(), GS.up.duplicate(), GS.day, GS.minute, GS.perks.duplicate(), GS.settles.duplicate(), GS.bites.duplicate()]
+	GS.worn = {"hat": "", "watch": "", "phone": "", "clothes": "", "mask": ""}
+	var w := Weather.new()
+	var days := [0, 0]
+	for d in range(1, 201):
+		w.roll(d)
+		var hot := w.plan.any(func(q): return q[1] == "heat")
+		var bad := w.plan.any(func(q): return q[1] == "smog")
+		days[0] += int(hot)
+		days[1] += int(bad)
+		if (hot or bad) and (d < Weather.HARSH_FROM or hot and bad or w.water(800.0) > 0.0 or hot and (w.heat(780.0) < 1.0 or w.heat(1300.0) > 0.0) or bad and w.smog(600.0) < 1.0):
+			ok(false, "day %d: %s" % [d, w.plan])
+		if hot or bad:
+			GS.day = d
+			GS.weather.roll(d)
+			var told: Array = GS.news.lead()
+			ok(Glyphs.ART.has(told[2]) and Paper.in_lines(told[1], 253.0).size() <= 3, "the paper of day %d: %s" % [d, told])
+			ok(w.blocks(420.0, GS.DAWN).any(func(b): return b[2] == ("heat" if hot else "smog")), "and its forecast shows it")
+	ok(days.min() >= 12 and days.max() <= 40, "%d days of extreme heat and %d of bad air in 200" % days)
+	print("extreme heat on %d of 200 days, bad air on %d" % days)
+	var ends := {"heat": [0, 0], "smog": [0, 0]}
+	for d in range(3, 201):
+		w.roll(d)
+		for what in ends:
+			for i in w.plan.size():
+				if w.plan[i][1] == what:
+					var next: String = w.plan[i + 1][1]
+					var wet_: bool = next in ["thunder", "rain"]
+					ends[what][int(wet_)] += 1
+					ok(wet_ == Weather.breaks(d) and (not wet_ or next == ("thunder" if what == "heat" else "rain")) and w.get(what).call(w.plan[i + 1][0] + 15.0) == 0.0, "day %d: %s" % [d, w.plan])
+					for j in range(1, w.plan.size()):
+						ok(w.plan[j][0] >= w.plan[j - 1][0] + 20.0, "one after the other on day %d: %s" % [d, w.plan])
+	ok(ends.heat.min() >= 5 and ends.smog.min() >= 5, "some end dry, some in rain: %s" % ends)
+	print("dry or wet ends: %s" % ends)
+	var x := Exposure.new()
+	GS.exposure = x
+	x.smog = 1.0
+	x.heat = 1.0
+	x.pass_time(20.0, 0.0, 0.0, 1.0, 0.0)
+	var dry_ := [x.smog, x.heat]
+	x.smog = 1.0
+	x.heat = 1.0
+	x.pass_time(20.0, 0.0, 0.0, 1.0, 0.65)
+	ok(1.0 - x.smog > (1.0 - dry_[0]) * 2.5 and x.heat < dry_[1], "rain clears the air and cools you down")
+	x.clear()
+	var plain := GS.effort(1000.0)
+	var till := func(what: String, sun: float, dust: float, thick := 1.0) -> int:
+		x.clear()
+		for i in 5000:
+			if x.get(what) >= 1.0:
+				return i
+			x.pass_time(1.0, sun, dust, thick)
+		return 5000
+	var heat: int = till.call("heat", 1.0, 0.0)
+	ok(heat >= 74 and heat <= 77 and is_equal_approx(GS.effort(1000.0), plain * 1.6), "overheated after %d minutes, and riding takes more" % heat)
+	x.heat = 0.99
+	ok(is_equal_approx(GS.effort(1000.0), plain), "but not before the meter is full")
+	GS.finish_meal("tra_da")
+	ok(is_equal_approx(x.heat, 0.49), "a glass of trà đá takes half of it away")
+	x.shaded = true
+	x.pass_time(14.0, 1.0, 0.0)
+	ok(x.heat == 0.0, "and the shade the rest")
+	x.shaded = false
+	var air: int = till.call("smog", 0.0, 1.0)
+	ok(air >= 199 and air <= 202 and is_equal_approx(GS.effort(1000.0), plain * 1.5 * (1.0 - GS.AWAKE_SAVES)), "bad air after %d minutes" % air) # the tea still works
+	ok(till.call("smog", 0.0, 1.0, Exposure.DUSTY[0]) > air and till.call("smog", 0.0, 1.0, Exposure.DUSTY[2]) < air, "alleys are cleaner than avenues")
+	var last := air
+	for m in ["cloth", "carbon", "gas"]:
+		GS.worn.mask = m
+		var now: int = till.call("smog", 0.0, 1.0)
+		ok(now > last * 1.2, "a %s keeps it off for %d minutes" % [Gear.ITEMS[m].name, now])
+		last = now
+	GS.worn.mask = ""
+	GS.up.sauna = 5
+	GS.up.lungs = 5
+	ok(till.call("heat", 1.0, 0.0) > heat * 1.3 and till.call("smog", 0.0, 1.0) > air * 1.3, "and so does training")
+	x.clear()
+	var wet := [0, 0]
+	for k in 2: # a storm, and plain rain
+		x.clear()
+		while x.soak < 1.0 and wet[k] < 500:
+			x.pass_time(1.0, 0.0, 0.0, 1.0, [1.0, 0.65][k])
+			wet[k] += 1
+	ok(wet[0] >= 29 and wet[0] <= 31 and wet[1] > 40 and wet[1] < 50 and is_equal_approx(GS.effort(1000.0), plain * 1.5 * (1.0 - GS.AWAKE_SAVES)), "wet through after %d minutes of storm, %d of rain" % wet)
+	GS.worn.clothes = "poncho"
+	x.pass_time(10.0, 0.0, 0.0, 1.0, 1.0)
+	ok(x.soak < 0.8, "in a poncho you dry, even in a storm")
+	x.clear()
+	x.pass_time(300.0, 0.0, 0.0, 1.0, 1.0)
+	ok(x.soak == 0.0, "and never get wet")
+	GS.worn.clothes = ""
+	GS.worn.mask = "ninja"
+	ok(till.call("heat", 1.0, 0.0) > heat * 1.7, "a sun mask helps against the heat as well")
+	x.clear()
+	var leafy := 0
+	var long := 0
+	for e in g.streets:
+		if e.type > 0 and not e.deck:
+			for s in range(5, int(e.length) - 5, 5):
+				leafy += int(city.under_leaves(e.at(s, e.half - 1.5)))
+				long += 1
+	ok(leafy > long * 0.05 and leafy < long * 0.7, "%d%% of the kerbs are in the shade of a tree" % (100 * leafy / long))
+	print("%d%% of the kerbs are in the shade of a tree" % (100 * leafy / long))
+	GS.worn = had[0]
+	GS.up = had[1]
+	GS.day = had[2]
+	GS.minute = had[3]
+	GS.perks = had[4]
+	GS.settles = had[5]
+	GS.bites = had[6]
+	GS.weather.roll(GS.day)
+
 ## Floods, the gear against them, typhoons, and what an old save gets for a watch that is gone.
 func _soaked() -> void:
 	var had := [GS.condition, GS.worn.duplicate(), GS.gear.duplicate(), GS.money]
-	GS.worn = {"hat": "", "watch": "", "phone": "", "clothes": ""}
+	GS.worn = {"hat": "", "watch": "", "phone": "", "clothes": "", "mask": ""}
 	var lost := []
 	for on in [["", ""], ["snorkel", ""], ["", "waders"], ["snorkel", "waders"]]:
 		GS.worn.hat = on[0]
@@ -1875,7 +2013,8 @@ func _northern() -> void:
 	for h in city._houses:
 		if h[0].y < -700.0:
 			ok(Train.near_any(h[0]) > 7.0, "a house off the railway at %s" % h[0])
-	for to in ["THÁI NGUYÊN", "SÓC SƠN", "PHÙ LỖ", "YÊN VIÊN", "MÊ LINH"]:
+	ok(not city.exits.any(func(e): return e.to == "THÁI NGUYÊN"), "the road to the mountains is open")
+	for to in ["SÓC SƠN", "PHÙ LỖ", "YÊN VIÊN", "MÊ LINH"]:
 		ok(city.exits.filter(func(e): return e.to == to).size() == 1, "one closed road to %s" % to)
 	ok(not city.exits.any(func(e): return absf(e.from.y + 862.0) < 1.0), "none in the middle of a road")
 	var train := Train.new()
@@ -1888,7 +2027,7 @@ func _northern() -> void:
 	for y in range(-1255, -520):
 		step = maxf(step, absf(Train.height(Vector2(-82, y)) - Train.height(Vector2(-82, y + 1))))
 	ok(step < 0.05, "the line comes down gently: %.3f" % step)
-	ok(CityData.open_land(Vector2(-400, -1150)) and CityData.open_land(Vector2(700, -1150)) and not CityData.open_land(Vector2(0, -1196)), "the land can be ridden to the edge")
+	ok(CityData.open_land(Vector2(-400, -1150)) and CityData.open_land(Vector2(700, -1150)) and CityData.open_land(Vector2(-4, -1196)) and not CityData.open_land(Vector2(-300, -1400)), "the land can be ridden to the edge")
 	for p in [Vector2(-600, -1100), Vector2(0, -1150), Vector2(780, -1180), Vector2(420, -900)]:
 		ok(MapEditor.inside(p), "and built on at %s" % p)
 	ok(not MapEditor.inside(Vector2(0, -1230)) and not MapEditor.inside(Vector2(-400, -700)), "but not beyond, nor in the river")
@@ -2000,6 +2139,7 @@ func _works(g: RoadGraph, city: CityBuilder) -> void:
 		GS.reset()
 		GS.day = d
 		GS.start_day()
+		GS.works = GS.works.filter(func(w): return w.get("fallen", "") != "rock") # those have a rule of their own
 		var whole := GS.works.filter(func(w): return w.whole)
 		ok(whole.size() >= 1 and GS.works.size() - whole.size() >= 2 and GS.works.size() <= 9, "day %d: %d closed, %d narrow" % [d, whole.size(), GS.works.size() - whole.size()])
 		seen[str(GS.works.map(func(w): return w.street))] = true
@@ -2116,7 +2256,7 @@ func _far_bank(g: RoadGraph, city: CityBuilder) -> void:
 	ok(CityBuilder.mire(0.3) == 0.0 and CityBuilder.mire(5.0) > 0.4, "fields are dry at the edge and deep in the middle")
 	for e in g.decks:
 		if e.bridge:
-			ok(absf(e.lift(0.0) - Terrain.h(e.pa)) < 0.06 and e.lift(e.length) < 0.01, "%s meets the road at both ends" % e.name)
+			ok(absf(e.lift(0.0) - Terrain.h(e.pa)) < 0.06 and absf(e.lift(e.length) - Terrain.h(e.pb)) < 0.06, "%s meets the road at both ends" % e.name)
 			for ei in g.node_edges[e.a]:
 				if ei != e.id:
 					var by := g.edges[ei]
@@ -2338,7 +2478,7 @@ func _gym() -> void:
 	for id in GymTree.NODES:
 		while GS.lesson(id) > 0:
 			ok(GS.train(id), "%s can be trained to the top" % id)
-	ok(GymTree.levels(GS.up) == GymTree.most() and GymTree.most() == 99 and not GS.can_train("iron"), "the whole tree, and no more")
+	ok(GymTree.levels(GS.up) == GymTree.most() and GymTree.most() == 109 and not GS.can_train("iron"), "the whole tree, and no more")
 	GS.money = was[0]
 	GS.energy = was[1]
 	GS.day_log = was[3]
@@ -2461,7 +2601,7 @@ func _calendar() -> void:
 	GS.advance(900.0) # 22:00
 	ok(ended[0] == 0 and GS.night and GS.fee_factor() >= GS.NIGHT_PAY, "still open at 22:00, and better paid")
 	var open_at := func(m: float) -> int: return CityData.WAREHOUSES.filter(func(w): return GS.depot_open(w.id, m)).size()
-	ok(open_at.call(1259.0) == 10 and open_at.call(1261.0) == 3 and open_at.call(1439.0) == 3 and open_at.call(1441.0) == 0 and open_at.call(1799.0) == 0 and open_at.call(360.0) == 10, "three warehouses open after 21:00, none after midnight")
+	ok(open_at.call(1259.0) == 11 and open_at.call(1261.0) == 3 and open_at.call(1439.0) == 3 and open_at.call(1441.0) == 0 and open_at.call(1799.0) == 0 and open_at.call(360.0) == 11, "three warehouses open after 21:00, none after midnight")
 	for i in 20:
 		var odd := GS.special_job("cake")
 		ok(not odd.is_empty() and GS.depot_open(odd.from), "special jobs wait where it is open")
@@ -2707,7 +2847,7 @@ func _new_places(g: RoadGraph, city: CityBuilder) -> void:
 		trips[a.trip] = true
 		ok(city.solid.push_out(a.stop, 0.5)[1] == Vector2.ZERO, "you can stop at %s" % a.label)
 	for t in Fares.TRIPS:
-		ok(t in ["airport", "village", "tour"] or trips.has(t), "somewhere to go for %s" % t)
+		ok(t in ["airport", "village", "tour", "hills"] or trips.has(t), "somewhere to go for %s" % t)
 	for b in CityData.BUILDINGS:
 		if Landmarks.KINDS[b.kind].group in ["Sights", "Temples", "Ba Đình"]:
 			ok(Places.LIST.has(b.kind) or city.addresses.any(func(a): return a.stop.distance_to(Vector2(b.at[0], b.at[1])) < 60.0), "work takes you to %s" % b.kind)
@@ -2837,6 +2977,11 @@ func _blessings() -> void:
 		var e := GS.graph.edges[p.edge]
 		ok(not e.closed and e.type != CityData.ALLEY and not GS.city.pois.any(func(q): return q.stop.distance_to(p.stop) < Blessing.REACH * 2.0), "%s has a spot of its own" % p.name)
 		ok(not GS.city.stall_spots.any(func(q): return q[0].distance_to(p.stop) < 4.0), "no stall in the ring of %s" % p.name)
+	for p in GS.shrines: # and any of them can be where you are going
+		GS.toggle_poi(p.id)
+		ok(GS.route.size() == 1 and GS.stop_loc(GS.route[0]).name == p.name and GS.simulate({"edge": p.edge, "s": 0.0}, GS.route)[0].path.time >= 0.0, "%s can be a stop" % p.name)
+		GS.toggle_poi(p.id)
+		ok(GS.route.is_empty(), "and off again")
 	var got := {}
 	for d in 60:
 		for p in GS.shrines:

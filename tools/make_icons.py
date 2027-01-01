@@ -212,6 +212,37 @@ def gear_waders(d):
     d.line((8, 1, 9, 7), "#33492a", 2); d.line((15, 1, 14, 7), "#33492a", 2); d.rectangle((6, 6, 17, 12), "#5f8048"); d.rectangle((9, 8, 14, 11), "#4d6b3a")
     d.rectangle((6, 12, 10, 19), "#5f8048"); d.rectangle((13, 12, 17, 19), "#5f8048"); d.rectangle((3, 18, 10, 21), "#33492a"); d.rectangle((13, 18, 20, 21), "#33492a")
 
+def gear_cloth(d):
+    d.polygon([(4, 7), (12, 5), (19, 7), (19, 14), (12, 19), (4, 14)], "#7f9fd0"); d.line([(4, 7), (1, 9), (1, 12), (4, 14)], W); d.line([(19, 7), (22, 9), (22, 12), (19, 14)], W)
+    for y in (9, 12, 15): d.line((6, y, 17, y), "#5f7fb4")
+
+def gear_ninja(d):
+    d.ellipse((4, 1, 19, 16), "#d9688f"); d.polygon([(4, 9), (19, 9), (21, 21), (2, 21)], "#d9688f"); d.rectangle((6, 6, 17, 9), SKIN); d.rectangle((8, 7, 9, 8), INK); d.rectangle((14, 7, 15, 8), INK)
+    for x, y in ((7, 13), (13, 12), (17, 17), (10, 18), (5, 18)): d.rectangle((x - 1, y, x + 1, y), "#fbe3ea"); d.rectangle((x, y - 1, x, y + 1), "#fbe3ea")
+
+def gear_carbon(d):
+    d.polygon([(4, 7), (12, 4), (19, 7), (19, 15), (12, 20), (4, 15)], "#3a3d47"); d.line([(4, 7), (1, 6)], G); d.line([(19, 7), (22, 6)], G); d.line([(4, 15), (1, 16)], G); d.line([(19, 15), (22, 16)], G)
+    d.line((12, 5, 12, 19), "#5b606c"); d.ellipse((13, 9, 18, 14), L); d.rectangle((15, 11, 16, 12), D)
+
+def gear_gas(d):
+    d.polygon([(8, 4), (15, 4), (18, 11), (15, 19), (8, 19), (5, 11)], G); d.polygon([(10, 6), (13, 6), (15, 11), (8, 11)], L); d.ellipse((1, 10, 8, 18), "#e06a9a"); d.ellipse((15, 10, 22, 18), "#e06a9a")
+    d.ellipse((3, 12, 6, 16), "#b04a76"); d.ellipse((17, 12, 20, 16), "#b04a76"); d.rectangle((10, 14, 13, 17), D)
+
+def sauna(d):  # somebody cross-legged, and hot air
+    for x in (3, 12, 20): d.line([(x, 1), (x + 1, 3), (x - 1, 5), (x, 7)], "#ff9a4a")
+    d.ellipse((9, 6, 14, 11), SKIN); d.rectangle((9, 11, 14, 17), RED); d.line([(9, 12), (5, 17)], SKIN, 2); d.line([(14, 12), (18, 17)], SKIN, 2)
+    d.polygon([(3, 21), (8, 17), (15, 17), (20, 21)], "#4b5f8f")
+
+def lungs(d):  # a swimmer
+    d.ellipse((14, 7, 19, 12), SKIN); d.rectangle((14, 7, 19, 8), RED); d.line([(3, 13), (9, 10), (14, 12)], SKIN, 3); d.line([(9, 10), (13, 5), (18, 4)], SKIN, 2)
+    for y, c in ((15, "#8fd8ee"), (18, "#4a8fd8"), (21, "#274f8a")):
+        for x in range(1, 22, 6): d.line([(x, y), (x + 2, y - 1), (x + 4, y), (x + 5, y)], c, 2)
+
+def cold(d):  # a snowflake
+    for a, b in (((12, 2), (12, 21)), ((4, 7), (20, 16)), ((4, 16), (20, 7))): d.line([a, b], "#8fd8ee", 2)
+    for x, y in ((9, 4), (14, 4), (9, 19), (14, 19), (4, 10), (19, 10), (4, 13), (19, 13)): d.rectangle((x, y, x + 1, y), "#e8f7fc")
+    d.rectangle((11, 10, 13, 13), "#fbfdfc")
+
 def gear_poncho(d):
     d.polygon([(8, 6), (15, 6), (22, 19), (1, 19)], "#5fb4e8"); d.polygon([(12, 6), (15, 6), (22, 19), (14, 19)], "#3f8fc4"); d.ellipse((7, 1, 16, 9), "#5fb4e8"); d.ellipse((9, 3, 14, 8), SKIN)
     for x in (3, 20): d.line((x, 2, x, 5), "#8fd8ee")
@@ -383,7 +414,7 @@ if __name__ == "__main__":
                  gear_non_la, gear_helmet, gear_fullface, gear_sport, gear_gold, gear_smart, gear_pro, gear_rider, gear_poncho, gear_club, gear_sos, gear_vest, gear_armour, gear_suit,
                  gear_cap, gear_mu_coi, gear_beanie, gear_visor, gear_cat, gear_plastic, gear_leather, gear_rubber, gear_elastic, gear_snorkel, gear_waders, gear_dual,
                  gear_tee, gear_flag, gear_football, gear_denim, gear_sun, gear_belt, gear_aodai, gear_chef, gear_bowl, gear_trada, gear_apron,
-                 gear_overalls, gear_retro, gear_racing, gear_porter, gear_stop, gear_mechanic, gear_thermos, gear_health, gear_eco, gear_depot, gear_foodie,
+                 gear_overalls, gear_retro, gear_racing, gear_porter, gear_stop, gear_mechanic, gear_thermos, gear_health, gear_eco, gear_depot, gear_foodie, gear_cloth, gear_ninja, gear_carbon, gear_gas, sauna, lungs, cold,
                  of_giangvo, of_longbien, of_phoco, of_caugiay, of_haiba, ride_bicycle, ride_co50, ride_song110, ride_ebike, ride_dien, ride_lua125, ride_tour, ride_gio155, ride_racer, ride_trau150, ride_sidecar, ride_cargo,
                  staff_dispatcher, staff_mechanic):
         im = Image.new("RGBA", (24, 24))

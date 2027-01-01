@@ -590,7 +590,7 @@ func _find_port() -> void:
 	_moved()
 
 static func inside(p: Vector2) -> bool:
-	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS)) or p.x < 1000.0 and p.y < 800.0 and p.y > CityData.WORLD.position.y - 6.0 and p.x > CityData.WORLD.position.x and CityData.across(p) and FarBank.dry(p, 3.0)
+	return Geometry2D.is_point_in_polygon(p, CityBuilder.points(CityData.LIMITS)) or p.x < 1000.0 and p.y < 800.0 and p.y > CityData.CITY.position.y - 6.0 and p.x > CityData.WORLD.position.x and CityData.across(p) and FarBank.dry(p, 3.0)
 
 # ---------------------------------------------------------------- the real city
 func _grid() -> CollisionGrid:
@@ -803,8 +803,9 @@ func _lay_ribbons(houses: Dictionary) -> void:
 	if any:
 		_ribbons.mesh = k.build()
 	_pending = any
+	var now := CityData.current() # without the places in the mountains, which are not on this map
 	for l in ["warehouses", "garages", "fuels", "basins"]:
-		_pending = _pending or _print(city.made[l]) != _print(_list(l))
+		_pending = _pending or _print(city.made[l]) != _print(now[l])
 	for i in _where.size():
 		if _where[i] < 0 and Landmarks.KINDS.has(CityData.BUILDINGS[i].kind) and Landmarks.KINDS[CityData.BUILDINGS[i].kind].has("life"):
 			_pending = true

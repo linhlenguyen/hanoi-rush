@@ -7,6 +7,8 @@ const KINDS := {
 	"sunny":   {"name": "Sunny", "rain": 0.0, "grey": 0.0, "fog": 0.0, "wind": 0.06},
 	"cloudy":  {"name": "Cloudy", "rain": 0.0, "grey": 0.55, "fog": 0.1, "wind": 0.14},
 	"fog":     {"name": "Fog", "rain": 0.0, "grey": 0.6, "fog": 1.0, "wind": 0.0},
+	"heat":    {"name": "Extreme heat", "rain": 0.0, "grey": 0.0, "fog": 0.08, "wind": 0.03, "heat": 1.0}, # see Exposure
+	"smog":    {"name": "Heavy pollution", "rain": 0.0, "grey": 0.35, "fog": 0.55, "wind": 0.02, "smog": 1.0},
 	"drizzle": {"name": "Drizzle", "rain": 0.25, "grey": 0.6, "fog": 0.35, "wind": 0.12},
 	"rain":    {"name": "Rain", "rain": 0.65, "grey": 0.8, "fog": 0.2, "wind": 0.28},
 	"thunder": {"name": "Thunderstorm", "rain": 0.9, "grey": 1.0, "fog": 0.2, "wind": 0.4},
@@ -40,6 +42,20 @@ const SUPER_FROM := 6               ## no super typhoon in the first days,
 const SUPER_ODDS := 14             ## and after that on one day in so many
 const SUPER_LASTS := [48, 108]     ## tens of minutes: it can go on for most of a day
 
+const HARSH_FROM := 3              ## no extreme heat or heavy pollution in the first days,
+const HARSH_ODDS := 8              ## and after that each on one day in so many
+
+const BREAKS := 0.45               ## share of those days that end in rain: heat in a thunderstorm, bad air washed away
+
+static func breaks(day: int) -> bool:
+	return hash("breaks %d" % day) % 100 < BREAKS * 100.0
+
+static func heat_on(day: int) -> bool:
+	return day >= HARSH_FROM and not super_on(day) and hash("scorching %d" % day) % HARSH_ODDS == 0
+
+static func smog_on(day: int) -> bool:
+	return day >= HARSH_FROM and not super_on(day) and not heat_on(day) and hash("bad air %d" % day) % HARSH_ODDS == 0
+
 const SUPER_SEEN := 3               ## days ahead that the paper warns of one
 
 static func super_on(day: int) -> bool:
@@ -64,6 +80,16 @@ func roll(day: int) -> void:
 		t = snappedf(rng.randf_range(430.0, 640.0), 5.0)
 		var hard := rng.randi_range(SUPER_LASTS[0], SUPER_LASTS[1]) * 10.0
 		plan = [[0.0, "cloudy"], [t - 70.0, "rain"], [t, "super"], [t + hard, "storm"], [t + hard + 50.0, "rain"], [t + hard + 100.0, "cloudy"]]
+	elif heat_on(day): # from the middle of the morning until late in the afternoon
+		plan = [[0.0, "sunny"], [snappedf(rng.randf_range(555.0, 630.0), 5.0), "heat"], [snappedf(rng.randf_range(960.0, 1020.0), 5.0), "sunny"]]
+		if breaks(day): # and then the sky comes down
+			t = plan[2][0]
+			plan = [plan[0], plan[1], [t, "thunder"], [t + 60.0 + hash("pours%d" % day) % 5 * 10.0, "rain"], [t + 150.0, "cloudy"]]
+	elif smog_on(day): # until the wind gets up,
+		plan = [[0.0, "smog"], [snappedf(rng.randf_range(870.0, 1140.0), 5.0), "cloudy"]]
+		if breaks(day): # or rain washes it out of the air
+			t = minf(plan[1][0], 1020.0)
+			plan = [plan[0], [t, "rain"], [t + 90.0 + hash("pours%d" % day) % 7 * 10.0, "cloudy"]]
 	elif r < 0.2:
 		plan = [[0.0, "sunny"], [t, "cloudy"], [t + 120.0, "sunny"]]
 	elif r < 0.32:
@@ -144,16 +170,22 @@ func _spell(minute: float) -> int:
 
 func _mix(minute: float, what: String) -> float:
 	var i := _spell(minute)
-	var now: float = KINDS[plan[i][1]][what]
+	var now: float = KINDS[plan[i][1]].get(what, 0.0)
 	if i == 0:
 		return now
-	return lerpf(KINDS[plan[i - 1][1]][what], now, clampf((minute - plan[i][0]) / EASE, 0.0, 1.0))
+	return lerpf(KINDS[plan[i - 1][1]].get(what, 0.0), now, clampf((minute - plan[i][0]) / EASE, 0.0, 1.0))
 
 func kind(minute: float) -> String:
 	return plan[_spell(minute)][1]
 
 func rain(minute: float) -> float:
 	return _mix(minute, "rain")
+
+func heat(minute: float) -> float:
+	return _mix(minute, "heat")
+
+func smog(minute: float) -> float:
+	return _mix(minute, "smog")
 
 func grey(minute: float) -> float:
 	return _mix(minute, "grey")
@@ -192,11 +224,11 @@ func murk(minute: float) -> float:
 func wind(minute: float) -> float:
 	return _mix(minute, "wind")
 
-## How many still go out: [on two wheels or on foot, by car]. Drizzle keeps nobody in.
+## How many still go out: [on two wheels or on foot, by car]. Drizzle keeps nobody in, extreme heat a few.
 func out(minute: float) -> Array:
 	var hard := smoothstep(0.35, 1.0, rain(minute))
 	var g := gale(minute)
-	return [lerpf(lerpf(1.0, 0.35, hard), 0.08, g), lerpf(lerpf(1.0, 0.85, hard), 0.4, g)]
+	return [lerpf(lerpf(1.0, 0.35, hard), 0.08, g) * (1.0 - 0.25 * heat(minute)), lerpf(lerpf(1.0, 0.85, hard), 0.4, g)]
 
 ## How far it is past a storm: 0 up to one, 1 in a full typhoon.
 func gale(minute: float) -> float:
@@ -230,7 +262,7 @@ func next(minute: float) -> Array:
 ## The rest of the day in blocks of four hours, as [from, to, picture]: the worst
 ## each block brings, so that a shower is never left out.
 const BLOCK := 240.0
-const WORSE := ["sunny", "cloudy", "fog", "drizzle", "rain", "thunder", "storm", "typhoon", "super"]
+const WORSE := ["sunny", "cloudy", "fog", "smog", "heat", "drizzle", "rain", "thunder", "storm", "typhoon", "super"]
 func blocks(minute: float, until: float) -> Array:
 	var out: Array = []
 	var a := floorf(minute / 60.0) * 60.0

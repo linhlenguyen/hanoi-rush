@@ -25,7 +25,7 @@ const LEADS := {
 	"football": ["Football night!", "The whole city watches at 16:30 and the roads are empty. From 18:15 the fans are out."],
 	"walking": ["Lake streets closed", "The streets by Hoàn Kiếm lake are for walking only today. Riders go round."],
 	"midautumn": ["Mid-Autumn night", "Lanterns, drums and mooncakes: the Old Quarter is packed all day."],
-	"rush": ["Tết is coming!", "Everybody sends presents. Delivery fees are up 30%, and so are the jams."],
+	"rush": ["Tết is coming!", "Flower markets are open all over town. Delivery fees are up 30%, and so are the jams."],
 	"tet": ["Happy New Year!", "The streets are empty, and there is lucky money with every delivery."],
 }
 const FIRST := ["tet", "football", "midautumn", "rush", "walking"]  ## which of them makes the front page
@@ -163,6 +163,13 @@ func lead() -> Array:
 	for e in FIRST:
 		if e in GS.events and not (e == "walking" and not gather.is_empty()):
 			return LEADS[e] + [Calendar.EVENTS[e].icon]
+	if Weather.heat_on(GS.day) or Weather.smog_on(GS.day):
+		for q in GS.weather.plan:
+			var i: int = GS.weather.plan.find(q)
+			if q[1] == "heat":
+				return ["Extreme heat!", "Over 40 degrees from %s. %s" % [GS.clock_text(q[0]), "A thunderstorm breaks the heat at about %s: take a poncho." % GS.clock_text(GS.weather.plan[i + 1][0]) if Weather.breaks(GS.day) else "Ride in the shade of trees and alleys, and stop for trà đá."], "heat"]
+			if q[1] == "smog":
+				return ["The air is very bad", "Heavy pollution until %sabout %s. Wear a face mask, and keep off the avenues." % ["rain at " if Weather.breaks(GS.day) else "", GS.clock_text(GS.weather.plan[i + 1][0])], "smog"]
 	return [gather.title, gather.text, gather.icon] if not gather.is_empty() else _quiet
 
 ## Where not to ride today, worst first: [where, when and why].
@@ -172,6 +179,8 @@ func crowds() -> Array:
 		out.append(["Around Hoàn Kiếm lake", "Football fans, %s-%s" % [GS.clock_text(Calendar.FULL_TIME), GS.clock_text(Calendar.PARTY_OVER)]])
 	if "midautumn" in GS.events:
 		out.append(["Hàng Mã, Đồng Xuân, Hàng Đào", "Packed all day"])
+	if "rush" in GS.events:
+		out.append([", ".join(Calendar.BLOSSOM_ROADS), "Blossom street market, packed all day"])
 	if not gather.is_empty():
 		out.append([gather.street, "%s, %s-%s" % [gather.title, GS.clock_text(gather.from), GS.clock_text(gather.to)]])
 	if "walking" in GS.events:

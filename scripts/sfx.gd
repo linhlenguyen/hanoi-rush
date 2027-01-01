@@ -34,6 +34,8 @@ func _ready() -> void:
 	_bank.cash = _make(0.42, func(t): return sin(TAU * t * (988.0 if t < 0.09 else 1319.0)) * 0.4 * exp(-t * 6.0))
 	_bank.late = _make(0.4, func(t): return _sq(t * (330.0 if t < 0.16 else 247.0)) * 0.16 * exp(-t * 4.0))
 	_bank.ring = _make(0.7, func(t): return sin(TAU * t * (1175.0 if fmod(t, 0.16) < 0.08 else 880.0)) * 0.26 * (1.0 if fmod(t, 0.36) < 0.24 else 0.0) * minf(1.0, (0.7 - t) * 12.0))
+	# the hacker's phone breaking into a light: a run of short computer tones, then two that say it worked
+	_bank.hack = _make(0.52, func(t): return _sq(t * ([880.0, 1480.0, 1108.0, 1976.0, 740.0, 1661.0][int(t / 0.045)] if t < 0.27 else (1319.0 if t < 0.35 else 1760.0))) * 0.15 * (1.0 if t > 0.27 or fmod(t, 0.045) < 0.033 else 0.0) * minf(1.0, (0.52 - t) * 9.0))
 	_bank.click = _make(0.05, func(t): return _sq(t * 900.0) * 0.16 * exp(-t * 70.0))
 	_bank.load = _make(0.14, func(t): return sin(TAU * t * (190.0 - 500.0 * t)) * 0.6 * exp(-t * 22.0))
 	_bank.deny = _make(0.16, func(t): return _sq(t * 150.0) * 0.18)

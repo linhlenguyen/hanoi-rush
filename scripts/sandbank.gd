@@ -161,6 +161,8 @@ static func _under_bridge(b: CityBuilder, p: Vector2, room: float) -> bool:
 	return b.graph.decks.any(func(e): return e.bridge and Geometry2D.get_closest_point_to_segment(p, e.pa, e.pb).distance_to(p) < room)
 
 static func _reed(b: CityBuilder, p: Vector2) -> void:
+	if TamDao.on and Geometry2D.is_point_in_polygon(p, TamDao.band(0.6)): # the mouth of the river from the hills
+		return
 	plants.append(["reeds", p])
 	b._b.reeds.add(Transform3D(Basis(Vector3.UP, b.rng.randf() * TAU).scaled(Vector3.ONE * b.rng.randf_range(0.8, 1.3)), b.v3(p, -0.05)), Color.WHITE)
 

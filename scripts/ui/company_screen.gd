@@ -25,7 +25,7 @@ func open() -> void:
 	_scroll = 0
 	who = null
 	map.zoom = 0.0 # all of it
-	map.focus = CityData.WORLD.get_center()
+	map.focus = CityData.CITY.get_center()
 	show()
 	queue_redraw()
 

@@ -38,11 +38,12 @@ func _draw() -> void:
 	if tall():
 		var w := size.x - 12
 		var fifth := 15.0 * (ceili(GS.BIKES[GS.bike].parts.size() / 2.0) - 2)
-		_bike_panel(Rect2(6, top, w, 162 + fifth))
-		top += fifth
-		var more := _taller()
-		_gear_panel(Rect2(6, top + 165, w, 20 + 4 * 36 + more))
-		_skills_panel(Rect2(6, top + 332 + more, w, size.y - top - 335 - more))
+		var bike := (158.0 if _short() else 162.0) + fifth
+		_bike_panel(Rect2(6, top, w, bike))
+		top += bike + 3
+		var gear := 20 + Gear.SLOTS.size() * _row() + _taller()
+		_gear_panel(Rect2(6, top, w, gear))
+		_skills_panel(Rect2(6, top + gear + 3, w, size.y - top - gear - 6))
 	else:
 		var h := size.y - top - 6
 		var more := floorf((size.x - 640.0) / 3.0)
@@ -51,6 +52,13 @@ func _draw() -> void:
 		_bike_panel(Rect2(4, top, bike, h))
 		_gear_panel(Rect2(8 + bike, top, size.x - 16 - bike - train, h))
 		_skills_panel(Rect2(size.x - 4 - train, top, train, h))
+
+## A phone held upright without much height: everything closer together.
+func _short() -> bool:
+	return tall() and size.y < 700.0
+
+func _row() -> float:
+	return 33.0 if _short() else 36.0
 
 func _taller() -> float: ## for what you wear that needs a second line
 	return MORE * Gear.SLOTS.keys().filter(func(s): return two_lines(GS.worn[s])).size()
@@ -96,7 +104,7 @@ func _gear_panel(r: Rect2) -> void:
 	box(r)
 	text(r.position + Vector2(8, 3), "Gear", GOLD)
 	text_right(Vector2(r.end.x - 8, r.position.y + 3), "tap to change" if Touch.on() else "click to change", DIM)
-	var step := 36.0 if tall() else minf(68.0, floorf((r.size.y - 22 - _taller()) / 4.0))
+	var step := _row() if tall() else minf(68.0, floorf((r.size.y - 22 - _taller()) / Gear.SLOTS.size()))
 	var y := r.position.y + 20
 	for slot in Gear.SLOTS:
 		var on: String = GS.worn[slot]
@@ -147,12 +155,21 @@ func _gear_panel(r: Rect2) -> void:
 func _skills_panel(r: Rect2) -> void:
 	box(r)
 	text(r.position + Vector2(8, 3), "Training", GOLD)
-	text_right(Vector2(r.end.x - 8, r.position.y + 3), "%d/%d levels" % [GymTree.levels(GS.up), GymTree.most()], LIME)
+	var got := "%d/%d" % [GymTree.levels(GS.up), GymTree.most()]
+	if _short():
+		text(r.position + Vector2(8, 17), got, LIME)
+	else:
+		text_right(Vector2(r.end.x - 8, r.position.y + 3), got + " levels", LIME)
 	var x := r.position.x + 8
-	var y := tree_rows(Vector2(x, r.position.y + 21), r.size.x - 16, _skill, func(id): _skill = id)
+	var y := tree_rows(Vector2(x, r.position.y + (3 if _short() else 21)), r.size.x - 16, _skill, func(id): _skill = id, not _short())
 	var n: Dictionary = GymTree.NODES[_skill]
+	var wide := r.size.x - 16
+	if _short(): # beside the first of them
+		x += 120.0
+		wide -= 120.0
+		y = r.position.y + 2
 	text(Vector2(x, y), "%s %d/%d" % [n.name, GS.up[_skill], GymTree.peak(_skill)], GymTree.PATHS[n.path].col)
-	var say := _wrap(GymTree.says(_skill, maxi(1, GS.up[_skill])), r.size.x - 16)
+	var say := _wrap(GymTree.says(_skill, maxi(1, GS.up[_skill])), wide)
 	for i in say.size():
 		text(Vector2(x, y + 13 + i * MORE), say[i], TEXT if GS.up[_skill] > 0 else DIM)
 	if not tall(): # beside the first of them

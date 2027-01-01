@@ -10,7 +10,7 @@ const CALL_NEAR := 260.0           ## and how far off the caller may be, metres
 const CALL_TIME := 14.0            ## seconds to answer
 ## likes: what earns the tip. rush: how tight the time is.
 const TEMPERS := {
-	"careful": {"tag": "nervous", "rule": "keep under 36 km/h", "rush": 1.9},
+	"careful": {"tag": "nervous", "rule": "keep under 36 km/h", "rush": 1.9, "pay": 1.15},
 	"hurry":   {"tag": "hurried", "rule": "be early", "rush": 1.35},
 	"thrill":  {"tag": "daring", "rule": "ride over 40 km/h", "rush": 1.9},
 	"tourist": {"tag": "touring", "rule": "a smooth ride", "rush": 2.4},
@@ -27,6 +27,7 @@ const TRIPS := {
 	"hotel":   {"name": "Hotel", "icon": "bed", "pay": 1.2, "from": 480.0, "to": 1800.0},
 	"market":  {"name": "Market", "icon": "basket", "pay": 1.1, "from": 300.0, "to": 1140.0},
 	"temple":  {"name": "Temple", "icon": "lantern", "pay": 1.1, "from": 330.0, "to": 1200.0},
+	"hills":   {"name": "Tam Đảo", "icon": "peak", "pay": 1.35, "from": 360.0, "to": 1020.0},
 	"leisure": {"name": "Day out", "icon": "leaf", "pay": 1.1, "from": 330.0, "to": 1320.0},
 }
 const TRIP_ODDS := 0.5             ## how often someone wants one of these, if nobody near by does yet
@@ -262,6 +263,9 @@ func _unbook() -> void:
 
 ## Someone steps up to the kerb with an address to get to.
 func _appear() -> void:
+	if TamDao.up(player.pos):
+		_from_the_hills()
+		return
 	var from := _address(func(a):
 		var d: float = a.stop.distance_to(player.pos)
 		return d > 45.0 and d < 330.0 and graph.edges[a.edge].type > 0 and not graph.edges[a.edge].barred() and people.all(func(w): return w.spot.stop.distance_to(a.stop) > 55.0))
@@ -279,6 +283,20 @@ func _appear() -> void:
 	if to.is_empty():
 		return
 	add(from, to, TEMPERS.keys()[rng.randi() % TEMPERS.size()]).twist = game.intrigue.twist()
+
+## Up in Tam Đảo people want to go across the town, or home down the mountain.
+func _from_the_hills() -> void:
+	var from := _address(func(a): return a.stop.distance_to(player.pos) > 30.0 and a.stop.distance_to(player.pos) < 330.0 and people.all(func(w): return w.spot.stop.distance_to(a.stop) > 45.0), GS.city.hills)
+	if from.is_empty():
+		return
+	var temper: String = TEMPERS.keys()[rng.randi() % TEMPERS.size()]
+	var down := _address(func(a): return a.stop.y < -900.0, _farms) if rng.randf() < 0.5 and not people.any(func(w): return w.trip == "hills") else {}
+	if not down.is_empty():
+		add(from, down, temper, "hills")
+		return
+	var to := _address(func(a): return a.stop.distance_to(from.stop) > 110.0, GS.city.hills)
+	if not to.is_empty():
+		add(from, to, temper)
 
 ## One of TRIPS from here, unless somebody near by wants the same already or it is the wrong hour.
 func _long_ride(from: Dictionary) -> bool:
@@ -301,6 +319,12 @@ func _long_ride(from: Dictionary) -> bool:
 			way.append(some.pop_at(rng.randi() % mini(2, some.size())))
 			at = way[-1].stop
 		add(from, way[0], "tourist", trip, way.slice(1))
+		return true
+	if trip == "hills": # a weekend in the mountains
+		var up := _address(func(_a): return true, GS.city.hills)
+		if up.is_empty():
+			return false
+		add(from, up, TEMPERS.keys()[rng.randi() % TEMPERS.size()], trip)
 		return true
 	if not trip in ["airport", "village"]: # to somewhere of that sort, or home from there
 		var there := places.filter(func(a): return a.trip == trip)
@@ -383,7 +407,7 @@ func add(from: Dictionary, to: Dictionary, temper: String, trip := "", legs := [
 	var path := way(w)
 	w.direct = path.time * GS.MIN_PER_SEC + legs.size() * PHOTOS
 	w.metres = path.dist
-	w.fee = roundi((12.0 + path.dist * 0.06) * GS.fee_factor() * (TRIPS[trip].pay if trip != "" else 1.0))
+	w.fee = roundi((12.0 + path.dist * 0.06) * GS.fee_factor() * (TRIPS[trip].pay if trip != "" else 1.0) * TEMPERS[temper].get("pay", 1.0))
 	w.until = GS.minute + rng.randf_range(60.0, 130.0)
 	w.node = game._marker(game.FARE_COL, 1.9, 5.0)
 	game.float_point(w.node, game.FARE_COL)
@@ -409,7 +433,7 @@ func on_offer() -> Array[Waiting]:
 
 func near() -> Waiting:
 	for w in on_offer():
-		if w.spot.stop.distance_to(player.pos) < REACH:
+		if w.spot.stop.distance_to(player.pos) < player.reach(w.spot.edge, REACH):
 			return w
 	return null
 

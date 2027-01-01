@@ -301,7 +301,7 @@ const GUIDE := [
 		["sleep", ["stamina_bar", "Stamina"], "Nothing beats a good night's sleep. Find a place to sleep when you are out of stamina."]],
 		"The three bars are next to your speed."],
 	["Get better", [
-		["garage", "Garage", "Buy and upgrade your bike"],
+		["garage", "Garage", "Repairs, upgrades, new bikes and cars"],
 		["train", "Gym", "Pay for training. Pick a path in the skill tree."],
 		["shop", "Shops", "Helmets, clothes, phones and more..."]],
 		"Look for their signs in the street and on the map."],

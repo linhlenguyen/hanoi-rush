@@ -1,7 +1,7 @@
 class_name Convoy extends Node3D
 ## Now and then special guests cross the city under escort. Officers go ahead to the junctions of a
 ## big avenue and hold everybody up, as the barriers do for a train, until the last car has passed.
-## Whoever rides through all the same is fined and sent back to where they came from.
+## Whoever rides through all the same is sent back to where they came from.
 
 const FIRST := [70.0, 160.0]       ## seconds of riding before the first of the day
 const GAP := [260.0, 480.0]        ## and between two of them
@@ -9,7 +9,6 @@ const HOURS := [420.0, 1290.0]     ## minutes of the day in which guests travel
 const SPEED := 12.5                ## m/s
 const AHEAD := 190.0               ## metres ahead of the first bike from which junctions are closed
 const LEAD := [150.0, 950.0]       ## metres of avenue before and behind the junction where you meet it, at most
-const FINE := 100                  ## thousand dong
 const ROOM := 4.2                  ## metres from the middle of the road that the convoy needs
 const SEE := 45.0                  ## how far an officer watches
 const CARS := [["bike", 0.0, 1.3], ["bike", 0.0, 3.0], ["police", 8.0, 2.3], ["limo", 17.0, 2.3], ["flags", 26.0, 2.3], ["limo", 35.0, 2.3], ["bus", 45.0, 2.3], ["police", 55.0, 2.3], ["bike", 63.0, 1.3], ["bike", 63.0, 3.0]]   ## what, how far back, how far right
@@ -53,7 +52,7 @@ var way_e := PackedInt32Array()    ## the roads in between
 var meet := 0.0                    ## where along it you are expected to cross
 var front := 0.0
 var speed := 0.0
-var fined := 0                     ## for the tests
+var caught := 0                    ## for the tests
 var _next := 0.0
 var _time := 0.0
 var _said := 0.0
@@ -369,7 +368,7 @@ func _drive(dt: float) -> void:
 			if _grudge > 3.0:
 				_grudge = 0.0
 				_safe = head + d * r.dot(d) + right * 6.9
-				_catch(cars[0], "holding up a convoy", ASIDE)
+				_catch(cars[0], ASIDE)
 	else:
 		_grudge = 0.0
 	speed = move_toward(speed, want, (5.0 if want > speed else 13.0) * dt)
@@ -468,7 +467,7 @@ func _guard(dt: float) -> void:
 		_told = true
 		GS.toast.emit("Special guests coming through: wait behind the police", GS.INFO)
 	if inside and not _mine and _safe != Vector2.INF and _safe.distance_to(pl.pos) < 30.0:
-		_catch(o, "crossing a police line", BACK)
+		_catch(o, BACK)
 	elif not inside and absf(l.y) < wide + 16.0 and _said <= 0.0:
 		_say(o, WAIT)
 
@@ -483,7 +482,7 @@ func _say(who: Object, lines: Array) -> void:
 	_said = 5.5
 	game.trouble.shout(who, lines[rng.randi() % lines.size()], Color("ffd35c"))
 
-func _catch(who: Object, why: String, lines: Array) -> void:
+func _catch(who: Object, lines: Array) -> void:
 	var pl: PlayerBike = game.player
 	_held = 2.6
 	_from = pl.pos
@@ -491,9 +490,7 @@ func _catch(who: Object, why: String, lines: Array) -> void:
 	pl.vel = Vector2.ZERO
 	Sfx.play("whistle")
 	_say(who, lines)
-	fined += 1
-	if not pl.pushing: # on foot they only tell you off
-		GS.fine(FINE, why)
+	caught += 1
 	game.traffic.make_way(_safe)
 
 ## They hold you for a moment, then walk the bike back to where you should have waited.

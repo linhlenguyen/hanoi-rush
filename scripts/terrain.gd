@@ -17,6 +17,7 @@ static var _shores := []           ## lakes at the foot of the slope: [the box r
 static var _pads := []             ## level yards cut into the slope: [centre, axis, half size, height]
 
 static func setup() -> void:
+	TamDao.read()
 	_line.clear()
 	_cells.clear()
 	_pads.clear()
@@ -69,6 +70,8 @@ static func setup() -> void:
 
 ## Metres above the flat city.
 static func h(p: Vector2) -> float:
+	if p.y < TamDao.FOOT:
+		return TamDao.h(p) if TamDao.on else 0.0
 	var pool = _cells.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)))
 	if pool == null:
 		return 0.0

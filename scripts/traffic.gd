@@ -14,16 +14,16 @@ const XICH_LO := 8
 const MODEL := ["bike", "bike_load", "car", "taxi", "truck", "bus", "bicycle", "bicycle_load", "xich_lo"]
 ## What each kind can look like: [model, share, own colours if any]. All fit in the space of a plain one.
 const BODIES := {
-	BIKE: [["bike", 0.12], ["solo", 0.13], ["tough", 0.07, ["23262e", "7a1f2a", "26456f"]], ["outlaw", 0.05, ["23262e", "c2521c", "4b2f6b"]], ["cub", 0.13, ["3f8f86", "2c5b9b", "7a1f2a", "2f7d4b", "8d9299"]], ["vespa", 0.12, ["e8dcc6", "8fd3c4", "f0a8b8", "c8322d", "f2d64b", "7fb4e0"]], ["e_moto", 0.09, ["f3f5f4", "2f7de0", "c8322d", "26282f"]],
+	BIKE: [["bike", 0.12], ["solo", 0.13], ["tough", 0.015, ["23262e", "7a1f2a", "26456f"]], ["tough_2", 0.015, ["23262e", "7a1f2a", "26456f"]], ["outlaw", 0.015, ["23262e", "c2521c", "4b2f6b"]], ["outlaw_2", 0.015, ["23262e", "c2521c", "4b2f6b"]], ["bald", 0.015, ["23262e", "7a1f2a", "3b4a2c"]], ["bald_2", 0.015, ["23262e", "7a1f2a", "3b4a2c"]], ["mohawk", 0.015, ["23262e", "4b2f6b", "26456f"]], ["mohawk_2", 0.015, ["23262e", "4b2f6b", "26456f"]], ["cub", 0.13, ["3f8f86", "2c5b9b", "7a1f2a", "2f7d4b", "8d9299"]], ["vespa", 0.12, ["e8dcc6", "8fd3c4", "f0a8b8", "c8322d", "f2d64b", "7fb4e0"]], ["e_moto", 0.09, ["f3f5f4", "2f7de0", "c8322d", "26282f"]],
 		["win", 0.09, ["23262e", "7a1f2a", "2f5d46"]], ["sport", 0.09, ["1f56c4", "d8322b", "26282f", "ff8a2b"]], ["family", 0.07], ["girls", 0.04, ["f3f5f4", "f0a8b8", "8fd3c4"]]],
 	BIKE_LOAD: [["bike_load", 0.28], ["courier", 0.3, ["f07a2c", "e8c33a", "2f7de0", "d8322b"]], ["water", 0.13], ["gas", 0.1], ["crates", 0.1], ["kumquat", 0.09]],
 	CAR: [["car", 0.2], ["hatch", 0.17], ["suv", 0.19], ["mpv", 0.12], ["pickup", 0.1], ["minivan", 0.1, ["e9e9e6", "c9ccd0", "2c5b9b"]], ["mini_ev", 0.08, ["f2d64b", "8fd3c4", "f0a8b8", "e9e9e6", "7fb4e0"]], ["jeep", 0.04, ["5b6b3a", "6f7a4a"]]],
 	TAXI: [["taxi", 0.45], ["taxi_hatch", 0.3], ["taxi_mpv", 0.25]],
 }
 ## The ones with a temper, in tank tops and tattoos: nobody else comes after you (see Trouble). On bikes, and on foot.
-const TOUGHS := ["tough", "outlaw"]
+const TOUGHS := ["tough", "tough_2", "outlaw", "outlaw_2", "bald", "bald_2", "mohawk", "mohawk_2"] ## each with two sets of tattoos
 const TOUGH_WALKERS := 0.1         ## share of the people on foot
-const WALKERS := ["person", "hat", "vendor", "thug", "thug_helmet"]
+const WALKERS := ["person", "hat", "vendor", "thug", "thug_helmet", "thug_bald", "thug_mohawk", "thug_2", "thug_helmet_2", "thug_bald_2", "thug_mohawk_2"]
 const HALF_LEN := [0.95, 1.0, 2.05, 2.05, 2.7, 4.5, 0.9, 1.0, 1.3]
 const ALLEY_LANE := 1.6   ## half the width left between the tables in an alley
 const HALF_WID := [0.36, 0.5, 0.85, 0.85, 0.98, 1.15, 0.3, 0.45, 0.54]
@@ -41,7 +41,7 @@ const BLINK := 0.72                ## seconds on and off
 ## Narrow enough for alleys and for weaving through gaps.
 const LIGHT := [true, true, false, false, false, false, true, true, true]
 ## Share of [bicycles, flower sellers, xích lô] per district; the rest is motorised.
-const PEDAL := [[0.08, 0.035, 0.07], [0.07, 0.025, 0.045], [0.08, 0.02, 0.004], [0.08, 0.02, 0.012], [0.08, 0.04, 0.01], [0.06, 0.015, 0.0], [0.08, 0.02, 0.004], [0.16, 0.05, 0.0], [0.26, 0.05, 0.0]]
+const PEDAL := [[0.08, 0.035, 0.07], [0.07, 0.025, 0.045], [0.08, 0.02, 0.004], [0.08, 0.02, 0.012], [0.08, 0.04, 0.01], [0.06, 0.015, 0.0], [0.08, 0.02, 0.004], [0.16, 0.05, 0.0], [0.26, 0.05, 0.0], [0.0, 0.0, 0.0]]
 const HOODS := ["a8242a", "2c5b9b", "2f7d4b", "b8862e"]
 const PAINTS := ["c8322d", "24262c", "e9e6df", "2c5b9b", "8d9299", "7a1f2a", "2f7d6b", "1fa351"]
 const CAR_PAINTS := ["e9e9e6", "2a2c33", "9aa0a8", "7c1f24", "26456f", "d8d0bd", "c23a2b", "5a4636", "3f5f52"]
@@ -117,7 +117,7 @@ class Walker:
 	var aside := Vector2.ZERO  ## where a jump clear is taking them
 	var face := INF            ## which way the body is turned; follows dir
 	var cloth: float
-	var look: int              ## which of WALKERS: bareheaded, conical hat, hawker with a shoulder pole, two with a temper
+	var look: int              ## which of WALKERS: bareheaded, conical hat, hawker with a shoulder pole, and those with a temper
 	var phase: float
 	var alert := true          ## looks up in time to jump clear
 	var fallen := 0.0          ## seconds left on the ground
@@ -137,6 +137,7 @@ var urgent: Emergency = null   ## the ambulance, fire engine or police car on ca
 var chasers: Array = []        ## Trouble's police and angry riders on the move
 var _paths := 0.0             ## metres of road near the rider that people walk along
 var player_lift := 0.0
+var player_half := Vector2.ZERO    ## how much longer and wider than a bike the player is, each way
 var clock := 0.0
 var rng := RandomNumberGenerator.new()
 var _hash := {}
@@ -252,7 +253,7 @@ func step(dt: float, minute: float) -> void:
 
 ## Nobody walks at the airport or on the road past it.
 static func _nobody(e: RoadGraph.Edge) -> bool:
-	return Airport.holds((e.pa + e.pb) * 0.5, 15.0)
+	return Airport.holds((e.pa + e.pb) * 0.5, 15.0) or e.hill and not TamDao.in_town(e.pa)
 
 func _scan_edges(minute: float) -> void:
 	_near_edges.clear()
@@ -264,6 +265,10 @@ func _scan_edges(minute: float) -> void:
 		if c.distance_to(player_pos) > SPAWN_MAX:
 			continue
 		var lanes: float = 0.6 if e.deck and not e.bridge else [0.10, 0.75, 1.5][e.type]
+		if e.hill:
+			lanes *= 0.45
+		elif e.lane:
+			lanes = 0.45
 		if e.shut and e.dug == 0 or e.extra > 0.0 or e.crowd and graph.gathered(minute) or e.clinic or e.school and Civic.waiting(minute) > 0.3:
 			_busy_edges.append(e)
 		if not e.deck and not _nobody(e):
@@ -317,6 +322,8 @@ func _spawn(min_d: float) -> void:
 		a.kind = BIKE
 	if a.kind == BUS and e.type != CityData.AVENUE:
 		a.kind = CAR
+	if e.hill and a.kind == CAR and rng.randf() < 0.35: # vegetables down, cement up
+		a.kind = TRUCK
 	var odds: Array = PEDAL[CityData.district_of((e.pa + e.pb) * 0.5)]
 	r = rng.randf()
 	for i in 3:
@@ -331,7 +338,7 @@ func _spawn(min_d: float) -> void:
 	if riders < drivers and LIGHT[a.kind] and rng.randf() > riders / maxf(drivers, 0.01): # most two-wheelers sit it out
 		return
 	a.edge = e
-	a.fwd = rng.randf() < 0.5
+	a.fwd = e.one or rng.randf() < 0.5
 	a.s = _somewhere(e, 4.0)
 	a.lat = _lane(a.kind, e, a.fwd)
 	if e.dug == 1:
@@ -391,6 +398,8 @@ static func _may_climb(kind: int) -> bool:
 
 func _lane(kind: int, e: RoadGraph.Edge, fwd: bool) -> float:
 	var sgn := 1.0 if fwd else -1.0
+	if e.lane:
+		return rng.randf_range(-0.6, 0.7)
 	if e.deck and not e.bridge:
 		return sgn * (rng.randf_range(0.9, 2.7) if LIGHT[kind] else 1.6)
 	if e.type == CityData.ALLEY:
@@ -481,15 +490,15 @@ func _think(a: Agent, _dt: float, minute: float) -> void:
 	a.held = false
 	var pr := player_pos - a.pos
 	var pa := pr.dot(a.dir)
-	if absf(player_lift - a.lift) < LEVEL and pa > 0.0 and pa < look + hl + 1.5 and absf(pr.dot(side)) < hw + 0.65:
-		want = minf(want, maxf(0.0, (pa - hl - 1.3) * 0.9 + maxf(0.0, player_vel.dot(a.dir))))
+	if absf(player_lift - a.lift) < LEVEL and pa > 0.0 and pa < look + hl + 1.5 + player_half.x and absf(pr.dot(side)) < hw + 0.65 + lerpf(player_half.x, player_half.y, absf(player_dir.dot(a.dir))):
+		want = minf(want, maxf(0.0, (pa - hl - 1.3 - lerpf(player_half.y, player_half.x, absf(player_dir.dot(a.dir)))) * 0.9 + maxf(0.0, player_vel.dot(a.dir))))
 		dodge = -signf(pr.dot(side))
 		if not LIGHT[a.kind]: # a car goes round someone at the kerb when its own half has room
 			_rider.pos = player_pos
 			_rider.speed = INF
 			# someone out in the road is blocking it: the car waits, and before long somebody calls the police
 			var kerb := absf(e.lat_of(player_pos)) > e.half - 2.0
-			dodge = 0.0 if a.turning or not kerb or player_vel.length_squared() > 4.0 else _round(a, _rider, pr.dot(side), hw + 0.9, beside)
+			dodge = 0.0 if a.turning or not kerb or player_vel.length_squared() > 4.0 else _round(a, _rider, pr.dot(side), hw + 0.9 + player_half.y, beside)
 		a.held = want < 1.2 and player_vel.length_squared() < 1.0
 		if a.honk <= 0.0 and a.speed > 1.0 and pa < 7.0:
 			a.honk = rng.randf_range(3.0, 8.0)
@@ -720,7 +729,7 @@ func _steer(a: Agent) -> void:
 		var free := 0
 		for far: float in [0.7, 1.5, 2.4]:
 			var p := a.pos + d * far
-			if not _tarmac(a, p) or not _room(a, p, d) or absf(player_lift - a.lift) < LEVEL and p.distance_to(player_pos) < 0.7 + HALF_WID[a.kind]:
+			if not _tarmac(a, p) or not _room(a, p, d) or absf(player_lift - a.lift) < LEVEL and p.distance_to(player_pos) < 0.7 + player_half.x + HALF_WID[a.kind]:
 				break
 			free += 1
 		if free > room:
@@ -1102,7 +1111,7 @@ func _choose(a: Agent, node: int) -> RoadGraph.Edge:
 	var total := 0.0
 	for ei in graph.node_edges[node]:
 		var n := graph.edges[ei]
-		if n == a.edge or n.rail or n.shut or n.length < 6.0:
+		if n == a.edge or n.rail or n.shut or n.length < 6.0 or n.one and n.a != node:
 			continue
 		if not LIGHT[a.kind] and n.type == CityData.ALLEY:
 			continue
@@ -1210,7 +1219,7 @@ func _spawn_walker(min_d: float) -> void:
 	var sellers := 0.02 if GS.minute >= CityBuilder.LATE[0] or GS.minute < CityBuilder.LATE[1] else 0.14
 	w.look = 2 if e.type != CityData.ALLEY and rng.randf() < sellers else (1 if rng.randf() < 0.3 else 0)
 	if rng.randf() < TOUGH_WALKERS:
-		w.look = 3 if rng.randf() < 0.6 else 4
+		w.look = 3 + mini(int(rng.randf() * 8.0), 7)
 	w.phase = rng.randf() * TAU
 	w.alert = rng.randf() < 0.7
 	walkers.append(w)
@@ -1337,7 +1346,9 @@ func draw_all() -> void:
 	_flags.visible_instance_count = waving
 	for k in _mm:
 		_mm[k].visible_instance_count = n[k]
-	var m := [0, 0, 0, 0, 0]
+	var m := []
+	m.resize(WALKERS.size())
+	m.fill(0)
 	for w in walkers:
 		var k := w.look
 		var b := Basis(Vector3.UP, w.face) * Basis(Vector3.BACK, sin(w.phase) * 0.06)

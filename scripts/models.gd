@@ -109,6 +109,7 @@ static func get_mesh(id: String) -> ArrayMesh:
 		var k := MeshKit.new()
 		match id:
 			"cube": k.box(Vector3.ZERO, Vector3.ONE, Color.WHITE, MeshKit.INST)
+			"car_wheel": _wheel(k, Vector3.ZERO, 0.32)
 			"star": k.star(Vector3.ZERO, 0.5, 1.0, Color.WHITE, MeshKit.INST) # as on the flag
 			"drum": k.cyl(Vector3.ZERO, 0.5, 1.0, Color.WHITE, 12, -1.0, MeshKit.INST)
 			"cone": k.cyl(Vector3.ZERO, 0.5, 1.0, Color.WHITE, 12, 0.0, MeshKit.INST)
@@ -117,10 +118,14 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"bike": _bike(k, false)
 			"bike_load": _bike(k, true)
 			"solo", "cub", "vespa", "e_moto", "win", "sport", "family", "girls", "courier", "water", "gas", "kumquat", "crates": _street_bike(k, id)
-			"tough": _tough_bike(k, false)
-			"outlaw": _tough_bike(k, true)
-			"thug": _thug(k, false)
-			"thug_helmet": _thug(k, true)
+			"tough", "tough_2": _tough_bike(k, "stripe", TATTOOS[0 if id == "tough" else 1])
+			"outlaw", "outlaw_2": _tough_bike(k, "spikes", TATTOOS[2 if id == "outlaw" else 3])
+			"bald", "bald_2": _tough_bike(k, "bald", TATTOOS[4 if id == "bald" else 5])
+			"mohawk", "mohawk_2": _tough_bike(k, "mohawk", TATTOOS[6 if id == "mohawk" else 7])
+			"thug", "thug_2": _thug(k, "crew", TATTOOS[3 if id == "thug" else 6])
+			"thug_helmet", "thug_helmet_2": _thug(k, "stripe", TATTOOS[5 if id == "thug_helmet" else 0])
+			"thug_bald", "thug_bald_2": _thug(k, "bald", TATTOOS[7 if id == "thug_bald" else 2])
+			"thug_mohawk", "thug_mohawk_2": _thug(k, "mohawk", TATTOOS[1 if id == "thug_mohawk" else 4])
 			"parked": _scooter(k, Color.WHITE, MeshKit.PAINT)
 			"car": _car(k, false)
 			"taxi": _car(k, true)
@@ -241,6 +246,12 @@ static func get_mesh(id: String) -> ArrayMesh:
 			"fan_flag": _fan_flag(k)
 			"indicator": k.box(Vector3.ZERO, Vector3(0.17, 0.2, 0.26), Color("ff9a1f"), Vector2(0, 2.4))
 			"peach_stall": _peach_stall(k)
+			"blossom_tree": _blossom_tree(k, 1.0)
+			"blossom_small": _blossom_tree(k, 0.66)
+			"kumquat_tree": _kumquat_tree(k)
+			"flower_row": _flower_row(k)
+			"blossom_bike": _blossom_bike(k)
+			"market_gate": _market_gate(k)
 			_:
 				var n := int(id.get_slice("_", 1))
 				match id.get_slice("_", 0):
@@ -275,7 +286,7 @@ static func _scooter(k: MeshKit, paint: Color, tag: Vector2, wheels := true) -> 
 	k.box(Vector3(0, 0.66, 0.8), Vector3(0.2, 0.1, 0.05), Color("e02b20"), Vector2(0, 1.4))
 	k.box(Vector3(0.17, 0.34, 0.5), Vector3(0.1, 0.12, 0.5), Color("a7a9ad"))
 
-static func _rider(k: MeshKit, shirt: Color, st: Vector2, helmet: Color, ht: Vector2, crown := Vector3(0.32, 0.2, 0.36)) -> void:
+static func _rider(k: MeshKit, shirt: Color, st: Vector2, helmet: Color, ht: Vector2, crown := Vector3(0.32, 0.2, 0.36), masked := true) -> void:
 	var skin := Color("dba47c")
 	k.box(Vector3(0, 1.18, 0.2), Vector3(0.42, 0.58, 0.28), shirt, st, Basis(Vector3.RIGHT, -0.1))
 	for s in [-1.0, 1.0]:
@@ -285,7 +296,8 @@ static func _rider(k: MeshKit, shirt: Color, st: Vector2, helmet: Color, ht: Vec
 		k.box(Vector3(0.28 * s, 1.12, -0.36), Vector3(0.09, 0.09, 0.12), skin)
 	k.box(Vector3(0, 1.58, 0.14), Vector3(0.22, 0.22, 0.24), skin)
 	k.box(Vector3(0, 1.69, 0.16), crown, helmet, ht)
-	k.box(Vector3(0, 1.53, 0.03), Vector3(0.2, 0.1, 0.05), Color("a9c7d6"))
+	if masked:
+		k.box(Vector3(0, 1.53, 0.03), Vector3(0.2, 0.1, 0.05), Color("a9c7d6"))
 
 static func _bike(k: MeshKit, load_up: bool) -> void:
 	_scooter(k, Color.WHITE, MeshKit.PAINT)
@@ -369,27 +381,98 @@ static func _street_bike(k: MeshKit, id: String) -> void:
 			for s in [-1.0, 1.0]:
 				k.box(Vector3(0.2 * s, 1.38, 0.74), Vector3(0.04, 1.08, 0.49), Color("c0392b"))
 
-const INKS := [Color("1f4450"), Color("2f6b62"), Color("a3303a")]   ## tattoos
+const INK := Color("1c2b5e")       ## tattoos
 
-## A tattoo right round an arm, from `a` to `b`.
-static func _sleeve(k: MeshKit, a: Vector3, b: Vector3, w: float) -> void:
+## What somebody has on the left arm, the right arm, the shins and between the shoulder blades, see _ink and _tank_top.
+const TATTOOS := [
+	["bands", "bands", "bands", "frame"], ["coil", "", "", "dragon"], ["scales", "full", "scales", "cross"], ["flames", "flames", "flames", "wings"],
+	["full", "full", "coil", "wings"], ["scales", "scales", "", "dragon"], ["coil", "coil", "coil", "frame"], ["bands", "flames", "full", "cross"],
+]
+
+## A bare arm or leg from `a` to `b` with a tattoo right round it: rings, a full sleeve with windows in it, scales,
+## a dragon that winds itself up, or flames that rise from the end.
+static func _ink(k: MeshKit, a: Vector3, b: Vector3, w: float, pattern: String) -> void:
 	_bar(k, a, b, w, SKIN)
-	for q in [[0.06, 0.26, 0], [0.34, 0.44, 2], [0.52, 0.74, 1], [0.82, 0.9, 0]]:
-		_bar(k, a.lerp(b, q[0]), a.lerp(b, q[1]), w + 0.014, INKS[q[2]])
+	var d := b - a
+	var turn := Basis.looking_at(d.normalized(), Vector3.RIGHT if absf(d.normalized().y) > 0.95 else Vector3.UP)
+	var put := func(from: float, to: float, off: Vector2, wide: Vector2, col: Color) -> void:
+		k.box(a.lerp(b, (from + to) * 0.5) + turn * Vector3(off.x, off.y, 0.0), Vector3(wide.x, wide.y, d.length() * (to - from)), col, MeshKit.PLAIN, turn)
+	var over := w + 0.014
+	match pattern:
+		"bands":
+			for q in [[0.06, 0.26], [0.34, 0.44], [0.52, 0.74], [0.82, 0.9]]:
+				put.call(q[0], q[1], Vector2.ZERO, Vector2(over, over), INK)
+		"full":
+			put.call(0.04, 0.92, Vector2.ZERO, Vector2(over, over), INK)
+			for t: float in [0.2, 0.48, 0.76]:
+				put.call(t - 0.055, t + 0.055, Vector2.ZERO, Vector2(w * 0.4, over + 0.012), SKIN)
+				put.call(t - 0.055, t + 0.055, Vector2.ZERO, Vector2(over + 0.012, w * 0.4), SKIN)
+		"scales":
+			for i in 6:
+				for s in [-1.0, 1.0]:
+					put.call(0.05 + i * 0.145, 0.195 + i * 0.145, Vector2(s, s if i % 2 else -s) * (w * 0.25 + 0.004), Vector2.ONE * w * 0.5, INK)
+		"coil":
+			for i in 9:
+				var at: Vector2 = [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)][i % 4]
+				put.call(0.04 + i * 0.095, 0.16 + i * 0.095, at * (w * 0.2 + 0.006), Vector2.ONE * w * 0.6, INK)
+		"flames":
+			put.call(0.8, 0.92, Vector2.ZERO, Vector2(over, over), INK)
+			for q in [[-0.34, 0.42], [0.0, 0.1], [0.34, 0.3]]:
+				put.call(q[1], 0.82, Vector2(q[0] * w, 0.0), Vector2(w * 0.2, over), INK)
+				put.call(q[1], 0.82, Vector2(0.0, q[0] * w), Vector2(over, w * 0.2), INK)
 
-## A broad bare back in a tank top, `at` its middle, with a dragon from one shoulder blade down and a gold chain.
-static func _tank_top(k: MeshKit, at: Vector3, col: Color, tag := MeshKit.PLAIN) -> void:
+## A broad bare back in a tank top, `at` its middle, with a tattoo between the straps and a gold chain.
+static func _tank_top(k: MeshKit, at: Vector3, col: Color, tattoo: String) -> void:
 	k.box(at, Vector3(0.46, 0.6, 0.27), SKIN)
-	k.box(at + Vector3(0, -0.1, 0), Vector3(0.475, 0.42, 0.285), col, tag)
+	k.box(at + Vector3(0, -0.1, 0), Vector3(0.475, 0.42, 0.285), col)
 	for s in [-1.0, 1.0]:
-		k.box(at + Vector3(0.13 * s, 0.2, 0), Vector3(0.07, 0.24, 0.285), col, tag)
-		k.box(at + Vector3(0.2 * s, 0.26, 0), Vector3(0.08, 0.1, 0.282), INKS[0])
-	k.box(at + Vector3(0.02, 0.2, 0.01), Vector3(0.13, 0.17, 0.272), INKS[1]) # between the straps
-	k.box(at + Vector3(0.0, 0.25, 0.012), Vector3(0.07, 0.06, 0.272), INKS[2])
+		k.box(at + Vector3(0.13 * s, 0.2, 0), Vector3(0.07, 0.24, 0.285), col)
+	for q in {
+		"frame": [[0.0, 0.2, 0.15, 0.18]],
+		"cross": [[0.0, 0.19, 0.05, 0.2], [0.0, 0.22, 0.16, 0.05]],
+		"dragon": [[-0.04, 0.25, 0.08, 0.06], [0.035, 0.21, 0.08, 0.05], [-0.035, 0.165, 0.08, 0.05], [0.035, 0.125, 0.08, 0.05]],
+		"wings": [[0.0, 0.18, 0.035, 0.17], [-0.06, 0.235, 0.07, 0.08], [0.06, 0.235, 0.07, 0.08], [-0.045, 0.17, 0.04, 0.06], [0.045, 0.17, 0.04, 0.06]],
+	}[tattoo]:
+		k.box(at + Vector3(q[0], q[1], 0.01), Vector3(q[2], q[3], 0.272), INK)
+	if tattoo == "frame":
+		k.box(at + Vector3(0.0, 0.2, 0.012), Vector3(0.06, 0.07, 0.272), SKIN)
 	k.box(at + Vector3(0, 0.29, -0.02), Vector3(0.26, 0.05, 0.28), Color("f2c14b"))
 
-## Someone you had better not touch, on a big low bike: a half helmet with a stripe, or a black one with a mask and spikes.
-static func _tough_bike(k: MeshKit, outlaw: bool) -> void:
+## The head of someone with a temper, its middle at `c`: in a helmet with a stripe or with spikes, or bare:
+## a crew cut, bald with a beard and ink on the skull, or a mohawk.
+static func _tough_head(k: MeshKit, c: Vector3, head: String) -> void:
+	k.box(c, Vector3(0.25, 0.26, 0.25), SKIN)
+	var dark := Color("17181c")
+	match head:
+		"stripe":
+			k.box(c + Vector3(0, 0.13, 0.02), Vector3(0.35, 0.2, 0.39), Color("c8282c"))
+			k.box(c + Vector3(0, 0.235, 0.02), Vector3(0.1, 0.02, 0.4), Color("f6f3ea"))
+		"spikes":
+			k.box(c + Vector3(0, 0.13, 0.02), Vector3(0.35, 0.2, 0.39), Color("16171b"))
+			k.box(c + Vector3(0, -0.02, -0.1), Vector3(0.26, 0.14, 0.08), Color("e9e6df")) # a skull on the mask
+			for i in 4:
+				k.box(c + Vector3(0, 0.26, i * 0.1 - 0.12), Vector3(0.05, 0.1, 0.05), Color("d8322b"))
+			return
+		"crew":
+			k.box(c + Vector3(0, 0.15, 0.02), Vector3(0.14, 0.12, 0.27), dark)
+		"bald":
+			k.box(c + Vector3(0, 0.07, 0.02), Vector3(0.29, 0.2, 0.3), SKIN)
+			k.box(c + Vector3(0, 0.19, 0.02), Vector3(0.21, 0.06, 0.22), SKIN)
+			for s in [-1.0, 1.0]: # flames up the back and the sides of the skull
+				k.box(c + Vector3(0.07 * s, -0.02, 0.166), Vector3(0.045, 0.14, 0.02), INK)
+				k.box(c + Vector3(0.14 * s, 0.03, 0.07), Vector3(0.02, 0.13, 0.05), INK)
+				k.box(c + Vector3(0.14 * s, 0.0, 0.0), Vector3(0.02, 0.08, 0.05), INK)
+			k.box(c + Vector3(0, 0.02, 0.166), Vector3(0.045, 0.22, 0.02), INK)
+			k.box(c + Vector3(0, -0.12, -0.08), Vector3(0.27, 0.15, 0.15), dark)
+		"mohawk":
+			k.box(c + Vector3(0, 0.07, 0.02), Vector3(0.28, 0.17, 0.29), SKIN)
+			for i in 5: # higher in front, down to the neck behind
+				k.box(c + Vector3(0, [0.24, 0.27, 0.26, 0.2, 0.06][i], [-0.1, -0.02, 0.06, 0.14, 0.19][i]), Vector3(0.08, [0.2, 0.26, 0.24, 0.22, 0.2][i], 0.085), Color("ff3d7f") if i % 2 == 0 else Color("e0246a"))
+	k.box(c + Vector3(0, 0.03, -0.14), Vector3(0.25, 0.07, 0.04), dark) # dark glasses
+
+## Someone you had better not touch, on a big low bike. What `head` can be: see _tough_head.
+static func _tough_bike(k: MeshKit, head: String, ink: Array) -> void:
+	var outlaw := head in ["spikes", "mohawk"]
 	var rot := Basis(Vector3.BACK, PI / 2)
 	var chrome := Color("c9ccd2")
 	for w in [[-0.64, 0.33, 0.15], [0.58, 0.36, 0.24]]: # a fat one at the back
@@ -410,38 +493,22 @@ static func _tough_bike(k: MeshKit, outlaw: bool) -> void:
 		k.box(Vector3(0.24 * s, 0.32, 0.86), Vector3(0.07, 0.07, 0.03), Color("1c1c20"))
 		_bar(k, Vector3(0.1 * s, 1.0, -0.44), Vector3(0.3 * s, 1.2, -0.36), 0.05, chrome) # high bars
 	k.cyl(Vector3(0, 0.98, -0.56), 0.13, 0.12, Color("fff3c8"), 8, -1, Vector2(0, 2.0), Basis(Vector3.RIGHT, PI / 2))
-	_tank_top(k, Vector3(0, 1.17, 0.22), Color("18191d") if outlaw else Color("f6f3ea"))
+	_tank_top(k, Vector3(0, 1.17, 0.22), Color("18191d") if outlaw else Color("f6f3ea"), ink[3])
 	for s in [-1.0, 1.0]:
 		k.box(Vector3(0.17 * s, 0.86, -0.02), Vector3(0.16, 0.17, 0.52), Color("2b3040"))
 		k.box(Vector3(0.19 * s, 0.62, -0.26), Vector3(0.14, 0.42, 0.15), Color("2b3040"))
 		k.box(Vector3(0.19 * s, 0.42, -0.3), Vector3(0.15, 0.14, 0.26), Color("16161a"))
-		_sleeve(k, Vector3(0.28 * s, 1.38, 0.18), Vector3(0.29 * s, 1.2, -0.32), 0.13)
-	k.box(Vector3(0, 1.59, 0.15), Vector3(0.24, 0.24, 0.25), SKIN)
-	var shell := Color("16171b") if outlaw else Color("c8282c")
-	k.box(Vector3(0, 1.72, 0.17), Vector3(0.35, 0.2, 0.39), shell)
-	if outlaw:
-		k.box(Vector3(0, 1.57, 0.05), Vector3(0.26, 0.14, 0.08), Color("e9e6df")) # a skull on the mask
-		for i in 4:
-			k.box(Vector3(0, 1.85, 0.03 + i * 0.1), Vector3(0.05, 0.1, 0.05), Color("d8322b"))
-	else:
-		k.box(Vector3(0, 1.825, 0.17), Vector3(0.1, 0.02, 0.4), Color("f6f3ea"))
-		k.box(Vector3(0, 1.62, 0.02), Vector3(0.25, 0.07, 0.03), Color("16161a")) # dark glasses
+		_ink(k, Vector3(0.28 * s, 1.38, 0.18), Vector3(0.29 * s, 1.2, -0.32), 0.13, ink[0 if s < 0.0 else 1])
+	_tough_head(k, Vector3(0, 1.59, 0.15), head)
 
-## The same on foot: broad, in shorts, with a crew cut or still in the helmet.
-static func _thug(k: MeshKit, helmet: bool) -> void:
+## The same on foot: broad and in shorts.
+static func _thug(k: MeshKit, head: String, ink: Array) -> void:
 	for s in [-1.0, 1.0]:
 		k.box(Vector3(0.12 * s, 0.62, 0.05 * s), Vector3(0.2, 0.4, 0.22), Color("2b3040"))
-		k.box(Vector3(0.12 * s, 0.24, 0.05 * s), Vector3(0.14, 0.48, 0.15), SKIN)
-		k.box(Vector3(0.12 * s, 0.3, 0.05 * s), Vector3(0.155, 0.14, 0.165), INKS[1])
-		_sleeve(k, Vector3(0.3 * s, 1.38, 0), Vector3(0.36 * s, 0.82, -0.05 * s), 0.15)
-	_tank_top(k, Vector3(0, 1.12, 0), Color("18191d") if helmet else Color("f6f3ea"))
-	k.box(Vector3(0, 1.56, 0), Vector3(0.25, 0.27, 0.25), SKIN)
-	if helmet:
-		k.box(Vector3(0, 1.7, 0.01), Vector3(0.35, 0.2, 0.38), Color("c8282c"))
-		k.box(Vector3(0, 1.805, 0.01), Vector3(0.1, 0.02, 0.39), Color("f6f3ea"))
-	else:
-		k.box(Vector3(0, 1.71, 0.02), Vector3(0.14, 0.12, 0.27), Color("17181c"))
-		k.box(Vector3(0, 1.6, -0.13), Vector3(0.24, 0.06, 0.03), Color("16161a"))
+		_ink(k, Vector3(0.12 * s, 0.46, 0.05 * s), Vector3(0.12 * s, 0.0, 0.05 * s), 0.14, ink[2])
+		_ink(k, Vector3(0.3 * s, 1.38, 0), Vector3(0.36 * s, 0.82, -0.05 * s), 0.15, ink[0 if s < 0.0 else 1])
+	_tank_top(k, Vector3(0, 1.12, 0), Color("18191d") if head in ["stripe", "mohawk"] else Color("f6f3ea"), ink[3])
+	_tough_head(k, Vector3(0, 1.56, 0), head)
 
 ## Someone behind the rider, `z` along the seat.
 static func _back_seat(k: MeshKit, z: float, shirt: Color, helmet: Color) -> void:
@@ -481,17 +548,15 @@ static func _cabin(k: MeshKit, y0: float, y1: float, foot: Vector2, head: Vector
 	k.box(Vector3(0, y1 + 0.03, (head.x + head.y) * 0.5), Vector3(w1 + 0.04, 0.08, head.y - head.x + 0.06), roof, tag)
 
 ## The other cars, none longer than 4.1 m or wider than 1.7: the traffic gives them all the same room.
-static func _motor(k: MeshKit, id: String, taxi := false) -> void:
-	var white := Color.WHITE
+static func _motor(k: MeshKit, id: String, taxi := false, white := Color.WHITE, paint := MeshKit.PAINT, wheels := true) -> void:
 	var dark := Color("2d2f35")
-	var paint := MeshKit.PAINT
 	# half its length, floor, waist, wheel radius, where the axles are
 	var q: Array = {"hatch": [1.8, 0.32, 0.88, 0.31, 1.15], "suv": [2.0, 0.42, 1.08, 0.38, 1.22], "mpv": [2.03, 0.34, 0.95, 0.33, 1.3], "pickup": [2.05, 0.46, 1.0, 0.39, 1.3],
 		"minivan": [1.95, 0.36, 1.0, 0.32, 1.2], "mini_ev": [1.6, 0.34, 0.95, 0.32, 1.1], "jeep": [1.8, 0.5, 1.0, 0.4, 1.12]}[id]
 	var l: float = q[0]
 	var y0: float = q[1]
 	var y1: float = q[2]
-	for sx in [-0.76, 0.76]:
+	for sx in [-0.76, 0.76] if wheels else []:
 		for z in [-q[4], q[4]]:
 			_wheel(k, Vector3(sx, q[3], z), q[3])
 	k.box(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(1.66, y1 - y0, l * 2.0 - 0.06), white, paint)
@@ -510,7 +575,7 @@ static func _motor(k: MeshKit, id: String, taxi := false) -> void:
 			k.box(Vector3(0, 0.86, -l), Vector3(0.8, 0.3, 0.05), dark)
 		"mpv":
 			top = 1.62
-			_cabin(k, y1, top, Vector2(-1.3, 1.98), Vector2(-0.45, 1.75), 1.56, 1.36)
+			_cabin(k, y1, top, Vector2(-1.3, 1.98), Vector2(-0.45, 1.75), 1.56, 1.36, white, paint)
 			k.box(Vector3(0, 0.7, -l), Vector3(0.9, 0.18, 0.05), dark)
 		"pickup":
 			top = 1.68
@@ -1586,10 +1651,131 @@ static func _peach_stall(k: MeshKit) -> void:
 			_blossom(k, Vector3(x, 0.4, 0.1), 0.95)
 	_sitter(k, Vector3(1.75, 0, 0.1), 0.3, true, Color("6f8fae"), MeshKit.PLAIN)
 
+## A peach tree in a big pot, as they are sold before Tết, with fallen petals round it.
+static func _blossom_tree(k: MeshKit, by: float) -> void:
+	var wood := Color("4f3a30")
+	var pinks := [Color("ff7fae"), Color("ff9cc2"), Color("ffc3d9"), Color("f26a9c")]
+	k.cyl(Vector3(0, 0.26, 0), 0.4 * by, 0.52, Color("7d3b2b"), 8, 0.5 * by)
+	k.cyl(Vector3(0, 0.53, 0), 0.44 * by, 0.03, Color("3d2c22"), 8)
+	_bar(k, Vector3(0, 0.5, 0), Vector3(0.12, 1.5, 0.05) * by, 0.13 * by, wood)
+	for i in 13:
+		var a := i * 2.4
+		var up := (1.35 + 0.145 * i) * by
+		var out := (1.0 - 0.055 * i) * by
+		var p := Vector3(cos(a) * out, up, sin(a) * out)
+		_bar(k, Vector3(0.1, 1.05 + 0.07 * i, 0.04) * by, p, 0.05 * by, wood)
+		k.blob(p, Vector3(0.44, 0.34, 0.44) * by, pinks[i % 4], 6, 4)
+		k.blob(p * Vector3(0.55, 1.05, 0.55), Vector3.ONE * 0.26 * by, pinks[(i + 1) % 4], 5, 3)
+	for i in 12:
+		var a := i * 1.9
+		var r := (0.6 + 0.09 * i) * by
+		k.box(Vector3(cos(a) * r, 0.02, sin(a) * r), Vector3(0.09, 0.02, 0.07), pinks[i % 3])
+
+static func _kumquat_tree(k: MeshKit) -> void:
+	k.cyl(Vector3(0, 0.25, 0), 0.32, 0.5, Color("2f5f86"), 8, 0.42)
+	k.cyl(Vector3(0, 1.25, 0), 0.66, 1.6, Color("2f7d3c"), 9, 0.12)
+	for i in 26:
+		var a := i * 2.4
+		var y := 0.6 + i * 0.05
+		var r := 0.68 - i * 0.021
+		k.box(Vector3(cos(a) * r, y, sin(a) * r), Vector3.ONE * 0.13, Color("ff9d2e") if i % 4 else Color("ffc23d"))
+
+## Three metres of cut flowers in buckets on two steps, and the one who sells them.
+static func _flower_row(k: MeshKit) -> void:
+	k.box(Vector3(0, 0.24, 0.42), Vector3(3.1, 0.48, 0.5), Color("8a6a48"))
+	var cols := [Color("ffd028"), Color("e8342c"), Color("ff8fb8"), Color("f7f3ea"), Color("ff8a1f"), Color("b46be0"), Color("ffe36b")]
+	for row in 2:
+		for i in 7:
+			var at := Vector3((i - 3) * 0.44, 0.48 * row, -0.14 + 0.56 * row)
+			k.cyl(at + Vector3(0, 0.15, 0), 0.14, 0.3, Color("3f6fa8") if (i + row) % 2 else Color("c9ccd2"), 6, 0.18)
+			k.blob(at + Vector3(0, 0.42, 0), Vector3(0.2, 0.12, 0.2), Color("3f8a3c"), 5, 3)
+			for j in 4:
+				k.box(at + Vector3((j % 2 - 0.5) * 0.19, 0.53 + 0.05 * (j % 3), (j / 2 - 0.5) * 0.19), Vector3.ONE * 0.14, cols[(i * 2 + row * 3) % 7])
+	_sitter(k, Vector3(1.95, 0, 0.35), 0.5, true, Color("b0506c"), MeshKit.PLAIN)
+
+## Parked, with a tree tied on behind the seat.
+static func _blossom_bike(k: MeshKit) -> void:
+	_scooter(k, Color("3c6ea0"), MeshKit.PLAIN)
+	var was := k.xf
+	k.xf = was * Transform3D(Basis(Vector3.RIGHT, 0.5).scaled(Vector3.ONE * 0.8), Vector3(0, 0.72, 0.62))
+	_blossom(k, Vector3.ZERO, 1.25)
+	k.xf = was
+
+## Bamboo over the way in, hung with red lanterns; the words on its board are put on separately.
+static func _market_gate(k: MeshKit) -> void:
+	for s: float in [-1.0, 1.0]:
+		k.box(Vector3(2.9 * s, 1.85, 0), Vector3(0.14, 3.7, 0.14), Color("b39a58"))
+		_bar(k, Vector3(2.9 * s, 3.0, 0), Vector3(2.9 * s, 0, 0.7), 0.08, Color("b39a58"))
+		k.blob(Vector3(2.2 * s, 2.62, 0), Vector3(0.24, 0.28, 0.24), Color("e23b2e"), 6, 4, Vector2(0, 0.9))
+		k.blob(Vector3(2.9 * s, 3.85, 0), Vector3(0.42, 0.34, 0.42), Color("ff8fb8"), 6, 4)
+	k.box(Vector3(0, 3.35, 0), Vector3(5.7, 0.78, 0.1), Color("c8261e"))
+	for y: float in [2.94, 3.76]:
+		k.box(Vector3(0, y, 0), Vector3(5.9, 0.07, 0.14), Color("ffd24a"))
+
 static func hero_body(id: String) -> ArrayMesh:
 	var k := MeshKit.new()
-	_frame(k, id)
+	match id:
+		"taxi": _motor(k, "mpv", true, Color("f2b41f"), MeshKit.PLAIN, false)
+		"truck": _mini_truck(k)
+		_: _frame(k, id)
 	return k.build()
+
+## Where each of a car's wheels goes, the front two first.
+static func car_wheel(id: String, i: int) -> Vector3:
+	var z: float = 1.3 if id == "taxi" else 1.15
+	return Vector3(-0.72 if i % 2 == 0 else 0.72, 0.32, -z if i < 2 else z)
+
+const BED := 0.74                  ## how high the mini truck's load stands
+
+## Snub-nosed, with a flat bed behind low sides.
+static func _mini_truck(k: MeshKit) -> void:
+	var blue := Color("2f6fb5")
+	var dark := Color("2d2f35")
+	var glass := Color("232a33")
+	k.box(Vector3(0, 0.46, 0.05), Vector3(1.3, 0.16, 3.6), dark)
+	k.box(Vector3(0, 0.76, -1.33), Vector3(1.6, 0.62, 1.05), blue)
+	_cabin(k, 1.07, 1.72, Vector2(-1.84, -0.8), Vector2(-1.5, -0.84), 1.58, 1.42, blue, MeshKit.PLAIN)
+	k.box(Vector3(0, 0.92, -1.87), Vector3(1.2, 0.05, 0.03), Color("f1efe6"))
+	k.box(Vector3(0, 0.5, -1.88), Vector3(1.6, 0.16, 0.1), Color("d9dbde"))
+	k.box(Vector3(0, BED - 0.06, 0.62), Vector3(1.62, 0.1, 2.5), Color("8b6a46"))
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.79 * s, BED + 0.12, 0.62), Vector3(0.06, 0.3, 2.5), blue)
+		k.box(Vector3(0.6 * s, 0.76, -1.87), Vector3(0.26, 0.17, 0.05), Color("fff3c8"), Vector2(0, 2.0))
+		k.box(Vector3(0.64 * s, 0.56, 1.88), Vector3(0.24, 0.14, 0.05), Color("d8261c"), Vector2(0, 1.4))
+		k.box(Vector3(0.88 * s, 1.2, -1.66), Vector3(0.14, 0.2, 0.06), dark)
+		_bar(k, Vector3(0.7 * s, BED, -0.6), Vector3(0.7 * s, 1.62, -0.6), 0.06, dark)
+	_bar(k, Vector3(-0.7, 1.62, -0.6), Vector3(0.7, 1.62, -0.6), 0.06, dark)
+	k.box(Vector3(0, 1.3, -0.77), Vector3(0.9, 0.3, 0.03), glass)
+	k.box(Vector3(0, BED + 0.12, 1.86), Vector3(1.64, 0.3, 0.06), blue)
+	k.box(Vector3(0, 0.56, 1.89), Vector3(0.44, 0.12, 0.04), Color("f1efe6"))
+
+## What is on the truck's bed or the taxi's roof.
+static func car_load(id: String, fill: float, bulky := []) -> ArrayMesh:
+	var k := MeshKit.new()
+	var truck := id == "truck"
+	var base := BED if truck else 1.7
+	if not truck and (fill > 0.3 or not bulky.is_empty()):
+		for z in [0.15, 1.1]:
+			k.box(Vector3(0, base + 0.02, z), Vector3(1.3, 0.05, 0.06), Color("2d2f35"))
+	base += 0.0 if truck else 0.05
+	var y := base
+	for i in bulky.size(): # two stacks on the truck, one behind the other
+		if truck and i % 2 == 1:
+			k.xf = Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.55))
+		elif truck:
+			k.xf = Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.55))
+		var h := _haul(k, bulky[i][0], bulky[i][1], y)
+		k.xf = Transform3D.IDENTITY
+		if not truck or i % 2 == 1:
+			y += h
+	if bulky.is_empty():
+		var tints := [Color("c1935c"), Color("a87846"), Color("128a3f"), Color("d0a570")]
+		var spots := 18 if truck else 3
+		for i in roundi(fill * spots):
+			var at := Vector3((i % 3 - 1) * 0.48, base + 0.2 + (i / 9) * 0.4, -0.2 + (i / 3 % 3) * 0.72) if truck else Vector3((i % 3 - 1) * 0.42, base + 0.16, 0.62)
+			k.box(at, Vector3(0.44, 0.38, 0.62) if truck else Vector3(0.38, 0.3, 0.6), tints[i % 4])
+			k.box(at + Vector3(0, 0.005, 0), Vector3(0.07, 0.385, 0.625) if truck else Vector3(0.06, 0.305, 0.605), Color("e8dfc8"))
+	return k.build() if k._v.size() > 0 else null
 
 ## The shape of a bike without its wheels. With `tag` PAINT it takes the colour of each one in the traffic.
 static func _frame(k: MeshKit, id: String, tag := MeshKit.PLAIN) -> void:
@@ -1692,7 +1878,7 @@ static func rack_size(slots: int) -> int:
 static func hero_rider(worn: Dictionary) -> ArrayMesh:
 	var k := MeshKit.new()
 	var cloth := _cloth(worn.clothes)
-	_rider(k, cloth, MeshKit.PLAIN, HAIR, MeshKit.PLAIN, HAIR_SIZE)
+	_rider(k, cloth, MeshKit.PLAIN, HAIR, MeshKit.PLAIN, HAIR_SIZE, false)
 	if worn.clothes in SHORT_SLEEVES:
 		for s in [-1.0, 1.0]:
 			k.box(Vector3(0.265 * s, 1.165, -0.21), Vector3(0.125, 0.14, 0.28), SKIN, MeshKit.PLAIN, Basis(Vector3.RIGHT, -0.25))
@@ -1702,6 +1888,7 @@ static func hero_rider(worn: Dictionary) -> ArrayMesh:
 	_clothes(k, worn.clothes)
 	k.xf = Transform3D(Basis.IDENTITY, Vector3(0, 1.69, 0.16))
 	_hat(k, worn.hat)
+	_face_mask(k, worn.get("mask", ""))
 	return k.build()
 
 ## The rider on foot beside the bike, one hand on the bar and one on the seat.
@@ -1712,7 +1899,6 @@ static func hero_walker(worn: Dictionary) -> ArrayMesh:
 	k.box(Vector3(0, 1.17, 0.05), Vector3(0.42, 0.6, 0.27), cloth, MeshKit.PLAIN, lean)
 	k.box(Vector3(0, 1.58, -0.06), Vector3(0.22, 0.22, 0.24), SKIN)
 	k.box(Vector3(0, 1.7, -0.04), HAIR_SIZE, HAIR)
-	k.box(Vector3(0, 1.53, -0.18), Vector3(0.2, 0.1, 0.05), Color("a9c7d6"))
 	for arm in [[Vector3(-0.24, 1.38, -0.02), Vector3(0.2, 1.12, -0.46)], [Vector3(0.24, 1.38, 0.0), Vector3(0.5, 0.95, 0.1)]]: # to the left grip, and to the seat
 		_bar(k, arm[0], arm[1], 0.12, cloth)
 		if worn.clothes in SHORT_SLEEVES:
@@ -1725,7 +1911,32 @@ static func hero_walker(worn: Dictionary) -> ArrayMesh:
 	_clothes(k, worn.clothes)
 	k.xf = Transform3D(Basis.IDENTITY, Vector3(0, 1.7, -0.04))
 	_hat(k, worn.hat)
+	_face_mask(k, worn.get("mask", ""))
 	return k.build()
+
+## On the same head as the hat, its middle at c.
+static func _face_mask(k: MeshKit, id: String) -> void:
+	var c := Vector3(0, -0.11, -0.02)
+	match id:
+		"cloth":
+			k.box(c + Vector3(0, -0.05, -0.115), Vector3(0.23, 0.12, 0.05), Color("7f9fd0"))
+			k.box(c + Vector3(0, -0.01, 0), Vector3(0.235, 0.02, 0.25), Color("f4f0e4"))
+		"ninja": # over the neck and ears as well, flowers on it
+			k.box(c + Vector3(0, -0.06, 0), Vector3(0.25, 0.17, 0.27), Color("d9688f"))
+			k.box(c + Vector3(0, -0.16, 0.03), Vector3(0.3, 0.08, 0.27), Color("c2557b"))
+			for q in [[-0.07, -0.05], [0.06, -0.09], [0.0, 0.0]]:
+				k.box(c + Vector3(q[0], q[1] - 0.02, 0.138), Vector3(0.05, 0.05, 0.02), Color("fbe3ea"))
+				k.box(c + Vector3(q[0], q[1] - 0.02, -0.138), Vector3(0.05, 0.05, 0.02), Color("fbe3ea"))
+		"carbon":
+			k.box(c + Vector3(0, -0.05, -0.12), Vector3(0.23, 0.14, 0.07), Color("3a3d47"))
+			k.box(c + Vector3(0.05, -0.06, -0.16), Vector3(0.07, 0.07, 0.02), Color("c9ccd2"))
+			k.box(c + Vector3(0, -0.03, 0), Vector3(0.235, 0.025, 0.25), Color("23262e"))
+		"gas": # two round filters
+			k.box(c + Vector3(0, -0.05, -0.13), Vector3(0.2, 0.15, 0.09), Color("5b606c"))
+			for s in [-1.0, 1.0]:
+				k.cyl(c + Vector3(0.13 * s, -0.08, -0.15), 0.065, 0.08, Color("e06a9a"), 8, -1.0, MeshKit.PLAIN, Basis(Vector3.BACK, PI / 2))
+			for y in [-0.06, 0.03]:
+				k.box(c + Vector3(0, y, 0), Vector3(0.235, 0.025, 0.25), Color("23262e"))
 
 const HAIR := Color("201c1c")
 const HAIR_SIZE := Vector3(0.26, 0.1, 0.3) ## low enough to stay under a pointed hat

@@ -15,6 +15,7 @@ const CAST := {
 	"market":  {"age": [0.0, 0.5, 0.5], "f": 0.75, "abroad": 0.0, "head": {"f:non_la": 0.55, "f:scarf": 0.2, "m:cap": 0.35, "m:mu_coi": 0.25}, "eyes": {}, "neck": {"towel": 0.3}},
 	"temple":  {"age": [0.15, 0.35, 0.5], "f": 0.6, "abroad": 0.1, "head": {"turban": 0.45}, "eyes": {"glasses": 0.2}, "neck": {"beads": 0.55}},
 	"leisure": {"age": [0.5, 0.35, 0.15], "f": 0.5, "abroad": 0.05, "head": {"band": 0.4, "cap": 0.25, "f:sunhat": 0.15}, "eyes": {"shades": 0.25}, "neck": {"towel": 0.25}},
+	"hills": {"age": [0.5, 0.35, 0.15], "f": 0.5, "abroad": 0.05, "head": {"band": 0.4, "cap": 0.25, "f:sunhat": 0.15}, "eyes": {"shades": 0.25}, "neck": {"towel": 0.25}},
 	"clinic":  {"age": [0.15, 0.35, 0.5], "f": 0.5, "abroad": 0.0, "head": {"bandage": 0.35}, "eyes": {"glasses": 0.25, "patch": 0.1}, "neck": {}},
 	"hotel":   {"age": [0.4, 0.5, 0.1], "f": 0.5, "abroad": 0.7, "head": {"sunhat": 0.3, "cap": 0.15}, "eyes": {"shades": 0.35, "glasses": 0.15}, "neck": {"straps": 0.4}},
 	"airport": {"age": [0.35, 0.5, 0.15], "f": 0.5, "abroad": 0.4, "head": {"cap": 0.15, "beret": 0.15, "phones": 0.2}, "eyes": {"shades": 0.25, "glasses": 0.2}, "neck": {"pillow": 0.4}},

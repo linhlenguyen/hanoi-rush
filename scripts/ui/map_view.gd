@@ -2,7 +2,7 @@ class_name MapView
 ## Draws the city map into any PixelUI screen.
 
 const ROAD := [Color("4b5163"), Color("6d748a"), Color("969db3")]
-const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "stuck_fuel": Color("ffd98a"), "stuck_tool": Color("ffd98a"), "mark": Color("e8463a"), "home": Color("7a7f92"), "office": Color("3a8fe0"), "gym": Color("9a6fe0"), "gear": Color("e86fa8"), "tech": Color("3f6fd8"), "bank": Color("2fa89c")}
+const POI_COL := {"warehouse": Color("5fb4e8"), "garage": Color("f08a3c"), "fuel": Color("e85d5d"), "fare": Color("56c8ff"), "stuck_fuel": Color("ffd98a"), "stuck_tool": Color("ffd98a"), "mark": Color("e8463a"), "home": Color("7a7f92"), "office": Color("3a8fe0"), "gym": Color("9a6fe0"), "gear": Color("e86fa8"), "tech": Color("3f6fd8"), "bank": Color("2fa89c"), "temple": Color("d8a03a")}
 const OWN_HOME := Color("35c96f")   ## the ones that are yours; the others are grey
 
 ## Offices only matter on the Company tab, except the one you work from.
@@ -29,6 +29,10 @@ var max_zoom := 5.0
 var roam := false                    ## lets the edge of the city come to the middle
 var focus := WORLD.get_center()      ## world spot in the middle of the map
 
+## The editor leaves the mountains alone.
+func area() -> Rect2:
+	return CityData.CITY if roam or not TamDao.on else WORLD
+
 func layout(r: Rect2) -> void:
 	rect = r
 	zoom = maxf(zoom, least())
@@ -36,18 +40,18 @@ func layout(r: Rect2) -> void:
 	# never pan past the edge of the city
 	var half := r.size * 0.5 / scale
 	for k in 2:
-		var lo := WORLD.position[k] + half[k]
-		var hi := WORLD.end[k] - half[k]
+		var lo := area().position[k] + half[k]
+		var hi := area().end[k] - half[k]
 		if roam:
-			lo = WORLD.position[k]
-			hi = WORLD.end[k]
-		focus[k] = clampf(focus[k], lo, hi) if lo < hi else WORLD.get_center()[k]
+			lo = area().position[k]
+			hi = area().end[k]
+		focus[k] = clampf(focus[k], lo, hi) if lo < hi else area().get_center()[k]
 	origin = r.get_center() - focus * scale
 
 ## The furthest out it goes: the city fills the map, with nothing beyond its edges in sight. In the
 ## editor all of it fits in.
 func least() -> float:
-	var fill := [rect.size.x / WORLD.size.x, rect.size.y / WORLD.size.y]
+	var fill := [rect.size.x / area().size.x, rect.size.y / area().size.y]
 	return (minf(fill[0], fill[1]) if roam else maxf(fill[0], fill[1])) / minf(rect.size.x / FRAME.x, rect.size.y / FRAME.y)
 
 ## Frames a set of places.
@@ -123,6 +127,19 @@ static func river() -> PackedVector2Array:
 				_river.append(Vector2(maxf(line[i].x, 278.0), line[i].y))
 	return _river
 
+## The mountains, as a picture, and the stream that comes down from them.
+func hills(ui: PixelUI) -> void:
+	if not TamDao.on or roam:
+		return
+	var all := Rect2(to_map(TamDao.pictured.position), TamDao.pictured.size * scale)
+	var seen := all.intersection(rect)
+	if seen.size.x <= 0.0 or seen.size.y <= 0.0:
+		return
+	var px := Vector2(TamDao.picture.get_size()) / all.size
+	ui.draw_texture_rect_region(TamDao.picture, seen, Rect2((seen.position - all.position) * px, seen.size * px))
+	for i in range(0, TamDao.stream.size() - 1, 3):
+		seg(ui, TamDao.stream[i], TamDao.stream[mini(i + 3, TamDao.stream.size() - 1)], WATER.darkened(0.25), 2.0)
+
 ## The land beyond the river, and the airport on it.
 func country(ui: PixelUI, col: Color) -> void:
 	_area(ui, Sandbank.shape(), col)
@@ -163,6 +180,7 @@ func base(ui: PixelUI) -> void:
 		_area(ui, CityData.lake_shape(l, 0.0, 24), Color("2f5f73"))
 	_area(ui, river(), Color("5a4238"))
 	country(ui, Color("222c22"))
+	hills(ui)
 	for b in CityData.BUILDINGS:
 		if b.kind == "co_loa": # its walls, one inside another
 			var on := func(p: Vector2) -> Vector2: return Vector2(b.at[0], b.at[1]) + p.rotated(deg_to_rad(b.get("turn", 0.0))) * b.get("scale", 1.0)
@@ -178,7 +196,7 @@ func base(ui: PixelUI) -> void:
 		if e.shut and not e.closed and e.dug == 0:
 			seg(ui, e.pa, e.pb, Color("ff9ec4"), 5.0)
 	for t in 3:
-		for e in g.streets:
+		for e in g.ground:
 			if e.type != t:
 				continue
 			var col: Color = ROAD[t]
@@ -227,7 +245,7 @@ func calls(ui: PixelUI, game: Node) -> void:
 	for w in game.fares.on_offer():
 		if shows(w.spot.stop):
 			var c := to_map(w.spot.stop).floor()
-			for d in [Vector2(-3, 0), Vector2(3, 0), Vector2(0, -3), Vector2(0, 3), Vector2(-2, -2), Vector2(2, -2), Vector2(-2, 2), Vector2(2, 2)]: # a white rim, to stand out
+			for d in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1), Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]: # a white rim, to stand out
 				ui.draw_texture_rect(Glyphs.shape(w.face), Rect2(c - Vector2(9, 9) + d, Vector2(18, 18)), false, Color.WHITE)
 			Glyphs.put(ui, w.face, c - Vector2(9, 9), 2)
 			if w.trip != "":
@@ -260,7 +278,7 @@ func _dug(ui: PixelUI, w: Dictionary) -> void:
 	var c := to_map(w.at).floor()
 	ui.draw_rect(Rect2(c - Vector2(6, 6), Vector2(13, 13)), Color("ff4a3c") if w.whole else Color("ffb02a"))
 	ui.draw_rect(Rect2(c - Vector2(5, 5), Vector2(11, 11)), PixelUI.INK)
-	Glyphs.put(ui, "fallen" if w.has("fallen") else "works", c - Vector2(4, 4))
+	Glyphs.put(ui, "fallen" if w.get("fallen", "rock") != "rock" else "works", c - Vector2(4, 4))
 
 func _pin(ui: PixelUI, p: Vector2, icon: String) -> void:
 	Glyphs.bare(ui, icon, to_map(p).floor() - Vector2(4, 4))
@@ -269,7 +287,7 @@ func path(ui: PixelUI, pts: PackedVector2Array, col: Color, w := 2.0) -> void:
 	for i in pts.size() - 1:
 		seg(ui, pts[i], pts[i + 1], col, w)
 
-const BIG := 12.0                    ## half of a warehouse on the planner's map
+const BIG := 10.0                    ## half of a warehouse on the planner's map
 
 func poi(ui: PixelUI, p: Dictionary, bright := false, start := false, big := false) -> void:
 	var c := to_map(p.stop).floor()
@@ -278,10 +296,10 @@ func poi(ui: PixelUI, p: Dictionary, bright := false, start := false, big := fal
 		var r := Rect2(c - Vector2.ONE * BIG, Vector2.ONE * BIG * 2.0)
 		ui.draw_rect(r.grow(1), Color.WHITE if bright else PixelUI.INK)
 		ui.draw_rect(r, col)
-		ui.draw_rect(r.grow(-2), Color("f6f0de") if col != PixelUI.CLOSED else Color("8b8f9b"))
+		ui.draw_rect(r.grow(-1), Color("f6f0de") if col != PixelUI.CLOSED else Color("8b8f9b"))
 		Glyphs.put(ui, Glyphs.PLACE[p.kind], c - Vector2(9, 9), 2)
 		if GS.has_job(p.id):
-			Glyphs.put(ui, "star", c + Vector2(7, -16))
+			Glyphs.put(ui, "star", c + Vector2(5, -14))
 		return
 	if bright:
 		ui.draw_rect(Rect2(c - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
@@ -295,11 +313,13 @@ func poi(ui: PixelUI, p: Dictionary, bright := false, start := false, big := fal
 	if p.kind == "warehouse" and GS.has_job(p.id):
 		Glyphs.put(ui, "star", c + Vector2(3, -11))
 
-## Where you can pray, until you have done so today.
+## Where you can pray. Any of them can be a stop on your way, prayed or not.
 func shrines(ui: PixelUI) -> void:
-	if GS.prayed_on != GS.day:
-		for p in GS.shrines:
-			if shows(p.stop):
+	for p in GS.shrines:
+		if shows(p.stop):
+			if GS.route.has({"poi": p.id}):
+				ui.place_badge(to_map(p.stop), "temple", POI_COL.temple)
+			else:
 				Glyphs.put(ui, "pagoda", to_map(p.stop) - Vector2(4, 4))
 
 ## Pavement mechanics and petrol sellers, once the map is close enough to tell them apart.

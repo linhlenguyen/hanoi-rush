@@ -32,6 +32,7 @@ const KINDS := {
 	"document":    {"slots": [1, 1], "kg": [0, 1], "fee": 22, "k": 1.5, "slack": [45, 80], "frag": 0.0, "lvl": 0, "tag": "EXPRESS", "col": "f2f0e6", "names": ["Contract", "Visa papers", "Land deed", "Exam scripts"]},
 	"food":        {"slots": [1, 2], "kg": [1, 3], "fee": 20, "k": 1.4, "slack": [38, 62], "frag": 0.3, "lvl": 0, "tag": "HOT", "col": "ff9152", "names": ["Phở bò x2", "Bún chả", "Bánh cuốn", "Xôi gà", "Chả cá"]},
 	"field":       {"slots": [1, 3], "kg": [3, 12], "fee": 48, "k": 2.4, "slack": [90, 160], "frag": 0.0, "lvl": 0, "tag": "FIELD", "col": "b9cf52", "names": ["Harvest lunch", "Rice seedlings", "Water pump", "Fertiliser", "Sickles and hats", "Duck feed"]},
+	"hill":        {"slots": [1, 4], "kg": [3, 16], "fee": 60, "k": 1.4, "slack": [120, 210], "frag": 0.0, "lvl": 0, "tag": "MOUNTAIN", "col": "7fd0a8", "names": ["Hotel linen", "Wine for a villa", "Church candles", "Warm blankets", "Guesthouse mail", "Hotpot set"]},
 	"fabric":      {"slots": [2, 3], "kg": [2, 5], "fee": 24, "k": 2.4, "slack": [110, 210], "frag": 0.0, "lvl": 0, "tag": "PARCEL", "col": "d98ac0", "names": ["Áo dài silk", "Denim roll", "Curtains", "School uniforms"]},
 	"flower":      {"slots": [2, 2], "kg": [1, 2], "fee": 32, "k": 1.7, "slack": [55, 100], "frag": 0.6, "lvl": 1, "tag": "FRAGILE", "col": "ff8fb8", "names": ["Nhật Tân peach", "Lotus bunch", "Wedding roses"]},
 	"bulky":       {"slots": [4, 12], "kg": [12, 175], "fee": 48, "k": 2.6, "slack": [130, 240], "frag": 0.0, "lvl": 1, "tag": "HEAVY", "col": "9db4c0", "names": []},
@@ -133,6 +134,21 @@ const BIKES := {
 			{"name": "Tail box", "icon": "box", "desc": "+3 cargo slots", "cost": [500, 900], "gives": {"slots": 3}},
 			{"name": "Soft slicks", "icon": "tires", "desc": "Grip and brakes", "cost": [500], "gives": {"grip": 1.0}},
 			{"name": "Wide handlebars", "icon": "steer", "desc": "Easier to turn with a heavy load", "cost": [600, 1100], "gives": {"nimble": 0.1}}]},
+	"taxi": {"name": "Taxi Én", "desc": "Passengers pay 40% more", "price": 5500, "wheels": 4, "fares": 0.4,
+		"speed": 18.5, "pull": 6.0, "grip": 2.0, "slots": 14, "carry": 420.0, "range": 6800.0, "fill": 90.0, "soft": 0.5, "tough": 0.75, "nimble": 0.9,
+		"parts": [
+			{"name": "Air conditioning", "icon": "cold", "desc": "Passengers pay 10% more", "cost": [800, 1400], "gives": {"fares": 0.1}},
+			{"name": "Roof rack", "icon": "box", "desc": "+4 cargo slots", "cost": [700, 1200], "gives": {"slots": 4}},
+			{"name": "Tuned engine", "icon": "engine", "desc": "Faster, better acceleration", "cost": [1000, 1700], "gives": {"speed": 1.2, "pull": 0.8}},
+			{"name": "Power steering", "icon": "steer", "desc": "Easier to turn", "cost": [700, 1200], "gives": {"nimble": 0.1}},
+			{"name": "Soft seats", "icon": "susp", "desc": "Smoother for passengers and fragile cargo", "cost": [900], "gives": {"soft": -0.15}}]},
+	"truck": {"name": "Voi 500", "desc": "Mini truck: moves a whole house", "price": 7000, "wheels": 4,
+		"speed": 16.0, "pull": 5.6, "grip": 1.5, "slots": 32, "carry": 900.0, "range": 6500.0, "fill": 105.0, "soft": 0.7, "tough": 0.55, "nimble": 0.8,
+		"parts": [
+			{"name": "High sides", "icon": "box", "desc": "+6 cargo slots", "cost": [1100, 1900], "gives": {"slots": 6}},
+			{"name": "Leaf springs", "icon": "susp", "desc": "Heavy loads slow it less", "cost": [900], "gives": {"carry": 250.0}},
+			{"name": "Turbo diesel", "icon": "engine", "desc": "Faster, better acceleration", "cost": [1200, 2000], "gives": {"speed": 1.2, "pull": 0.8}},
+			{"name": "Power steering", "icon": "steer", "desc": "Easier to turn", "cost": [800, 1400], "gives": {"nimble": 0.1}}]},
 }
 const FIRST_BIKE := "co50"
 ## What the old bike upgrades cost, to pay back anyone whose save still has them.
@@ -169,7 +185,7 @@ var luck := 0                      ## a number of its own for every career
 var rough := Vector2.INF           ## where you passed out: the day starts at that kerb instead of at your bed
 var bed := CityData.FIRST_HOME     ## where you slept last, see CityData.HOMES: the day starts there, and how good it is decides how far today takes you
 var gear := {}                     ## what you own of Gear.ITEMS: id -> true
-var worn := {"hat": "", "watch": "", "phone": "", "clothes": ""}   ## and which of it you use
+var worn := {"hat": "", "watch": "", "phone": "", "clothes": "", "mask": ""}   ## and which of it you use
 var homes := {}                    ## the places you have bought: id -> true
 var near_bed := CityData.FIRST_HOME ## the nearest place where you can sleep tonight: yours, or one whose rent you have on you
 var near_own := CityData.FIRST_HOME ## and the nearest that is yours
@@ -186,6 +202,7 @@ var refund := 0                    ## paid back for upgrades that no longer exis
 var fuel := 1.0
 var condition := 1.0
 var weather := Weather.new()
+var exposure := Exposure.new()    ## what heat and bad air have done to you
 var raining: bool:                 ## enough to raise fees
 	get: return weather.rain(minute) > 0.3
 var won := false                   ## your company is the biggest in town
@@ -288,7 +305,7 @@ func _new_bike(id: String) -> Dictionary:
 
 ## One of the numbers in BIKES, with the parts fitted.
 func stat(what: String, id := bike) -> float:
-	var v: float = BIKES[id][what]
+	var v: float = BIKES[id].get(what, 0.0)
 	if owned.has(id):
 		for i in BIKES[id].parts.size():
 			v += BIKES[id].parts[i].gives.get(what, 0.0) * owned[id].lv[i]
@@ -305,6 +322,10 @@ func unwieldy(id := bike) -> float:
 ## How lazily a bike answers the bars: 0 on one that handles really well, 1 on the clumsiest.
 func stiff(id := bike) -> float:
 	return clampf((1.4 - handling(id)) / 0.6, 0.0, 1.0)
+
+## Whether you drive, rather than ride: nothing tips it over and the rain stays out, but it needs room.
+func on_four(id := bike) -> bool:
+	return BIKES[id].has("wheels")
 
 func electric() -> bool:
 	return BIKES[bike].has("electric")
@@ -437,10 +458,10 @@ func no_sale(kind: String, at := Vector2.INF) -> String:
 	var m: Dictionary = MENU[kind]
 	if m.gives == "fix":
 		if condition > PATCH_UP_TO - 0.02:
-			return "%s: %s" % [m.name, "your bike is fine" if condition > 0.85 else "too small a job, try a garage"]
+			return "%s: %s" % [m.name, "nothing to fix" if condition > 0.85 else "too small a job, try a garage"]
 	elif m.gives == "gas":
 		if electric():
-			return "%s: no use, your bike is electric" % m.name
+			return "%s: no use, you ride on a battery" % m.name
 		if fuel > 1.0 - BOTTLE:
 			return "%s: your tank is full enough" % m.name
 	if money < price_of(kind, at):
@@ -484,12 +505,14 @@ func finish_meal(kind: String) -> void:
 	if m.gives == "fix":
 		var before := condition
 		condition = maxf(condition, minf(PATCH_UP_TO, condition + PATCH))
-		toast.emit("Patched up: bike +%d%%, now %d%%" % [roundi((condition - before) * 100.0), roundi(condition * 100.0)], GOOD)
+		toast.emit("Patched up: +%d%%, now %d%%" % [roundi((condition - before) * 100.0), roundi(condition * 100.0)], GOOD)
 		return
 	if m.gives == "gas":
 		fuel = minf(1.0, fuel + BOTTLE)
 		toast.emit("A few bottles in the tank: %d%%" % roundi(fuel * 100.0), GOOD)
 		return
+	if kind == "tra_da":
+		exposure.drink()
 	var lasts := meal_lasts(kind)
 	if minute + lasts > perks[m.gives]:
 		perks[m.gives] = minute + lasts
@@ -501,9 +524,10 @@ func finish_meal(kind: String) -> void:
 		return
 	toast.emit("%s: %s until %s" % [m.name, perk_text(m.gives), clock_text(perks[m.gives])], GOOD)
 
-## Share of a day's stamina it takes to ride this far with what is on the bike. Coffee and tea make it less.
+## Share of a day's stamina it takes to ride this far with what is on the bike. Coffee and tea make it less, heat, bad air
+## and wet clothes more.
 func effort(metres: float, awake := has_perk("awake")) -> float:
-	return metres / (STAMINA_RANGE * (1.0 if rough.is_finite() else CityData.home(bed).rest) * (1.0 + boon("stamina"))) * (1.0 + 0.5 * load_drag()) * (1.0 - AWAKE_SAVES * taste("awake") if awake else 1.0)
+	return metres / (STAMINA_RANGE * (1.0 if rough.is_finite() else CityData.home(bed).rest) * (1.0 + boon("stamina"))) * (1.0 + 0.5 * load_drag()) * (1.0 - AWAKE_SAVES * taste("awake") if awake else 1.0) * exposure.toll()
 
 const LAST_BAR := 0.1               ## the last tenth of fuel and stamina
 const LAST_BAR_USE := 0.6         ## goes this much slower than the rest
@@ -688,6 +712,7 @@ func start_day(late := false) -> void:
 		blessing = ""
 	prayed_at = minf(prayed_at, minute)
 	weather.roll(day)
+	exposure.clear()
 	graph.roll_day(rng)
 	news.roll(day, events)
 	graph.set_events(events, news.gather)
@@ -780,6 +805,9 @@ func _new_date() -> void:
 func _dig(me := Vector2.INF) -> void:
 	var home := poi(bed)
 	works = Roadworks.plan(graph, day, needed_roads(me != Vector2.INF), home.stop if not home.is_empty() else Vector2.ZERO, me, 330.0)
+	var rocks := TamDao.slide(graph, day, weather) if Roadworks.enabled else {}
+	if not rocks.is_empty() and (me == Vector2.INF or me.distance_to(rocks.at) > 330.0):
+		works.append(rocks)
 
 ## The ids of roads that have to stay open; `out` when you are on the road already.
 func needed_roads(out: bool) -> Dictionary:
@@ -826,6 +854,8 @@ func _restock_one(w: Dictionary) -> void:
 		pool = ["food"]
 	if w.id == field_depot() and minute < HARVEST and rng.randf() < FIELD_TRIPS and offers[w.id].filter(func(p): return p.kind == "field").size() < 2 and _plots(w.id).size():
 		pool = ["field"]
+	if w.id != "td_kho" and level() > 0 and not city.hills.is_empty() and minute < 900.0 and rng.randf() < 0.05 and not offers[w.id].any(func(p): return p.kind == "hill"): # now and then all the way up the mountain
+		pool = ["hill"]
 	offers[w.id].append(make_parcel(pool[rng.randi() % pool.size()], w))
 
 ## The warehouse furthest east, which works for the farmers.
@@ -850,7 +880,7 @@ func special_job(kind := "") -> Dictionary:
 		kind = pool[rng.randi() % pool.size()] if pool.size() else ""
 	if kind == "":
 		return {}
-	var depots := CityData.WAREHOUSES.filter(func(d): return depot_open(d.id) and depot_open(d.id, minute + 60.0)) # time to get there
+	var depots := CityData.WAREHOUSES.filter(func(d): return d.id != "td_kho" and depot_open(d.id) and depot_open(d.id, minute + 60.0)) # time to get there
 	if depots.is_empty():
 		return {}
 	var w: Dictionary = depots[rng.randi() % depots.size()]
@@ -926,6 +956,9 @@ func poi(id: String) -> Dictionary:
 	for p in city.pois:
 		if p.id == id:
 			return p
+	for p in shrines:
+		if p.id == id:
+			return p
 	return {}
 
 ## How far from a depot customers live, in metres. New couriers get short trips.
@@ -994,6 +1027,9 @@ func make_parcel(kind: String, w: Dictionary) -> Dictionary:
 	if kind == "field":
 		var out := _plots(w.id)
 		addr = out[rng.randi() % out.size()]
+	elif kind == "hill":
+		var up := city.hills.filter(func(a): return not graph.edges[a.edge].barred())
+		addr = up[rng.randi() % up.size()]
 	while graph.edges[addr.edge].barred(): # nobody can be reached on a walking street or behind roadworks
 		addr = pool[rng.randi() % pool.size()]
 	if not _depot_times.has(w.id): # an average day without hotspots, so it never changes
@@ -1219,7 +1255,7 @@ func optimise(from: Dictionary) -> void: ## only the test rider uses this: plann
 func deliver(p: Dictionary) -> Dictionary:
 	var late: float = maxf(0.0, minute - p.due - boon("grace"))
 	streak = streak + 1 if late <= 0.0 else 0
-	var fee: float = p.fee * lerpf(0.35, 1.0, p.cond) * (1.0 + boon("fares") if p.kind == "fare" else 1.0)
+	var fee: float = p.fee * lerpf(0.35, 1.0, p.cond) * (1.0 + boon("fares") + stat("fares") if p.kind == "fare" else 1.0)
 	var tip := 0.0
 	var stars := 5.0
 	if late > 0.0:
@@ -1285,7 +1321,7 @@ func drown(deep: float, dt: float) -> void:
 
 ## Share of the flood's harm that gets through what you wear.
 func sealed() -> float:
-	return maxf(0.0, 1.0 - boon("seal"))
+	return maxf(0.0, 1.0 - boon("seal")) * (0.7 if on_four() else 1.0)
 
 const FALL_BIKE := [0.17, 0.026]   ## share of the bike a fall costs: fixed, plus per unit of force
 const FALL_CARGO := 0.07           ## damage to a fully fragile parcel per unit of force

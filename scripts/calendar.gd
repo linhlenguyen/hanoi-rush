@@ -15,6 +15,8 @@ const EVENTS := {
 }
 const FOOTBALL := [4, 11, 18, 23]
 const LAKE_ROADS := ["Lê Thái Tổ", "Đinh Tiên Hoàng"]            ## closed at weekends
+const BLOSSOM_ROADS := ["Hàng Mã", "Chả Cá", "Quang Trung"]       ## pink with blossom trees for sale in the week before Tết
+const FLOWER_ROADS := ["Lạc Long Quân", "Đường Đê Quai", "Đường Vườn Dâu", "Đường Vân Trì", "Đường Hoàng Sa"] ## in the suburbs: a flower market on open ground beside each
 const LANTERN_ROADS := ["Hàng Mã", "Hàng Chiếu", "Đồng Xuân", "Hàng Ngang", "Hàng Đào"]
 
 static func date(day: int) -> int:

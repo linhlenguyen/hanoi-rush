@@ -2,8 +2,8 @@ class_name Gear
 ## What you wear and carry, one thing in each slot, and where in the city it is sold;
 ## and the gyms and sports clubs that train you. GS keeps what you own (GS.gear, GS.worn).
 
-const SLOTS := {"hat": "Hat", "watch": "Watch", "phone": "Phone", "clothes": "Clothes"}
-const BARE := {"hat": "Your old helmet", "watch": "No watch", "phone": "Your old phone", "clothes": "Your old shirt"}
+const SLOTS := {"hat": "Hat", "watch": "Watch", "phone": "Phone", "clothes": "Clothes", "mask": "Face mask"}
+const BARE := {"hat": "Your old helmet", "watch": "No watch", "phone": "Your old phone", "clothes": "Your old shirt", "mask": "No face mask"}
 
 ## gives: see GS.boon for who asks for what. stamina, tips, fares, dry, sight (in heavy rain) and calls are shares,
 ## balance is m/s of knock, grace is minutes, spot is metres, zest is how much better a meal works and linger how
@@ -11,7 +11,7 @@ const BARE := {"hat": "Your old helmet", "watch": "No watch", "phone": "Your old
 ## share of a load you no longer feel, carry the share it no longer slows your turns by, quick the share of a handover it saves,
 ## thrift the share of fuel, tough the share of the bike's damage from knocks, repair and meals the share of a bill,
 ## swift is top speed, jobs how much sooner the next special job comes in, pad the share of fall damage it saves, seal the share of the damage
-## it saves in a flood, and rescue makes you one of the riders' club, who bring you things (see Mates): more so with
+## it saves in a flood, cool and filter how much slower heat and bad air get to you (see Exposure), and rescue makes you one of the riders' club, who bring you things (see Mates): more so with
 ## each piece you wear. Plain things give nothing: they are for looks.
 ## How each of them looks on the rider is in Models._hat and Models._clothes.
 const PLAIN := "Just for looks"
@@ -51,7 +51,7 @@ const ITEMS := {
 	"foodie":   {"slot": "phone", "name": "Foodie phone", "desc": "Food and drinks are 20% cheaper", "price": 150, "gives": {"jams": 1.0, "meals": 0.2}},
 	"flag":     {"slot": "clothes", "name": "Red star T-shirt", "desc": PLAIN, "price": 25, "gives": {}},
 	"denim":    {"slot": "clothes", "name": "Denim jacket", "desc": PLAIN, "price": 80, "gives": {}},
-	"poncho":   {"slot": "clothes", "name": "Rain poncho", "desc": "Better grip and a clearer view in rain", "price": 90, "gives": {"dry": 0.45, "sight": 0.3}},
+	"poncho":   {"slot": "clothes", "name": "Rain poncho", "desc": "Keeps you dry, better grip and a clearer view in rain", "price": 90, "gives": {"cover": 1.0, "dry": 0.45, "sight": 0.3}},
 	"waders":   {"slot": "clothes", "name": "Waders", "desc": "50% less flood damage", "price": 160, "gives": {"seal": 0.5}},
 	"trada":    {"slot": "clothes", "name": "Trà đá T-shirt", "desc": "Drinks last 20% longer", "price": 120, "gives": {"linger_drink": 0.2}},
 	"apron":    {"slot": "clothes", "name": "Phở cook's apron", "desc": "Food lasts 20% longer", "price": 130, "gives": {"linger_food": 0.2}},
@@ -61,6 +61,10 @@ const ITEMS := {
 	"armour":   {"slot": "clothes", "name": "Armoured jacket", "desc": "Significantly reduce fall damage", "price": 380, "gives": {"pad": 0.4}},
 	"aodai":    {"slot": "clothes", "name": "Áo dài", "desc": "Passengers pay 10% more", "price": 380, "gives": {"fares": 0.1}},
 	"suit":     {"slot": "clothes", "name": "Tailored suit", "desc": "+20% on-time tips", "price": 900, "gives": {"tips": 0.2}},
+	"cloth":    {"slot": "mask", "name": "Cloth mask", "desc": "Pollution builds up 25% slower", "price": 15, "gives": {"filter": 0.25}},
+	"ninja":    {"slot": "mask", "name": "Ninja sun mask", "desc": "Pollution and heat build up 20% slower", "price": 70, "gives": {"filter": 0.2, "cool": 0.2}},
+	"carbon":   {"slot": "mask", "name": "Carbon filter mask", "desc": "Pollution builds up 50% slower", "price": 120, "gives": {"filter": 0.5}},
+	"gas":      {"slot": "mask", "name": "Respirator", "desc": "Pollution builds up 75% slower", "price": 320, "gives": {"filter": 0.75}},
 }
 
 ## The riders' club gear, off sale while Mates.HELP is off: to bring it back, move these up into ITEMS and out of GONE.
@@ -71,7 +75,7 @@ const CLUB := {
 	"vest":     {"slot": "clothes", "name": "Riders' club vest", "desc": "Member's assistance", "price": 200, "gives": {"rescue": 1.0}},
 }
 
-const FASHION := ["hat", "clothes"]
+const FASHION := ["hat", "clothes", "mask"]
 const ELECTRONICS := ["watch", "phone"]
 ## `at`: roughly where; the builder finds the nearest free lot on a street. `sells`: every one of
 ## ITEMS in these slots.

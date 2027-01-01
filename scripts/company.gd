@@ -581,7 +581,7 @@ func _set_out(r: Dictionary, until: float) -> bool:
 		pick = _somewhere(from.stop, [0.0, 350.0], r.area)
 	else: # from a warehouse close to where they work
 		var middle: Vector2 = from.stop if r.area < 0 else _somewhere(from.stop, [0.0, 350.0], r.area).get("stop", from.stop)
-		var depots := CityData.WAREHOUSES.map(func(w): return GS.poi(w.id)).filter(func(p): return not p.is_empty())
+		var depots := CityData.WAREHOUSES.filter(func(w): return w.id != "td_kho").map(func(w): return GS.poi(w.id)).filter(func(p): return not p.is_empty())
 		depots.sort_custom(func(p, q): return p.stop.distance_squared_to(middle) < q.stop.distance_squared_to(middle))
 		pick = depots[rng.randi() % mini(2 if r.area < 0 else 1, depots.size())]
 	if pick.is_empty():

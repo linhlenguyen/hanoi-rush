@@ -19,6 +19,8 @@ class Batch:
 	static var gone := {}             ## houses that make way for something else
 	var all: Array = []               ## [multimesh, where its middle is], one per chunk
 	var placed: Array = []            ## [multimesh, index, transform, item]
+	var crown := 0.0                  ## for a tree: metres its shade reaches, for one of size 1
+	var shade := {}                   ## cell of SHADY metres -> [[where it stands, how far its shade reaches]...]
 	static var owner := -1            ## house whose parts are being added
 	static var frame := Transform3D.IDENTITY   ## where they are added, see set_frame
 	static var level := NAN           ## fixed ground height for parts that belong together; NAN = the ground below each
@@ -41,6 +43,9 @@ class Batch:
 		chunks[k][2].append(owner)
 		chunks[k][3].append(stall)
 		chunks[k][4].append(item)
+		if crown > 0.0:
+			var at := Vector2(xf.origin.x, xf.origin.z)
+			shade.get_or_add(Vector2i((at / SHADY).floor()), []).append([at, crown * xf.basis.x.length()])
 	func commit(parent: Node3D) -> void:
 		for k in chunks.keys():
 			if not gone.is_empty() and chunks[k][2].any(func(o): return gone.has(o)):
@@ -132,6 +137,9 @@ var graph: RoadGraph
 var exits: Array = []                  ## closed roads out of town, see Outskirts
 var solid := CollisionGrid.new()       ## what stops the bike
 var _reserved := CollisionGrid.new()   ## road corridors, houses and lots
+var hills: Array = []                  ## the same up in Tam Đảo, where ordinary jobs do not go
+var _lot_on: Array = []                ## the roads a lot may stand on, if not any street
+var bars: Array = []                   ## solids only a car runs into
 var addresses: Array = []              ## {edge, s, side, no, label, stop, door, out, district}
 var pois: Array = []                   ## {id, kind, name, edge, s, stop, out, data}
 var rng := RandomNumberGenerator.new()
@@ -227,6 +235,8 @@ func build(g: RoadGraph) -> void:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 420.0)
 	for k in TapThe.REACH.keys() + ["tin_sheet", "wedge"]:
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 230.0)
+	for k in CROWNS:
+		_b[k].crown = CROWNS[k]
 	_b.roof_panel = Batch.new(Models.get_mesh("roof_panel"), pm, 420.0)
 	for k in ["car", "suv", "mpv", "taxi", "taxi_hatch", "taxi_mpv", "ambulance", "bus"]: # waiting at the airport, at schools and hospitals
 		_b[k] = Batch.new(Models.get_mesh(k), pm, 230.0)
@@ -244,6 +254,7 @@ func build(g: RoadGraph) -> void:
 	_b.sign = Batch.new(q, _sign_mat, 150.0, false)
 	for t in CityData.SHOP_SIGNS:
 		_sign_id(t)
+	TamDao.reserve(self)
 	Outskirts.reserve(self)
 	_roads()
 	for e in graph.streets:
@@ -295,6 +306,7 @@ func build(g: RoadGraph) -> void:
 	for e in graph.streets:
 		_reseed("furniture", e.pa.round(), e.name)
 		_furniture(e)
+	TamDao.build(self)
 	_lakeside()
 	_street_signs()
 	_signals()
@@ -622,14 +634,15 @@ func _roads() -> void:
 	var soil := func(e: RoadGraph.Edge) -> bool: return Riverside.here(e) or FarBank.lane(e)
 	for e in graph.streets:
 		_strip(k, e, -e.half - 0.3, e.half + 0.3, 0.0, e.length, 0.008, Color("c9c2b2") if e.type > 0 else Color("5d5a55"))
-	for n in graph.nodes.size():
+	var low := range(graph.nodes.size()).filter(func(n): return not Array(graph.node_edges[n]).all(func(i): return graph.edges[i].hill))
+	for n in low:
 		_disc(k, n, 0.3, 0.008, Color("c9c2b2"))
 	for t in 3:
 		for e in graph.streets:
 			if e.type == t:
 				var bare: bool = soil.call(e)
 				_strip(k, e, -e.half, e.half, 0.0, e.length, 0.016 if bare else 0.024 + 0.008 * t, dirt if bare else tone[t])
-		for n in graph.nodes.size():
+		for n in low:
 			var best := 0
 			for ei in graph.node_edges[n]:
 				best = maxi(best, graph.edges[ei].type)
@@ -858,6 +871,7 @@ const MIX := [
 	[0, 0.36, 6, 0.24, 8, 0.18, 7, 0.06, 4, 0.12, 9, 0.04],
 	[7, 1.0], # Phúc Tân builds its own shacks, see riverside.gd
 	[0, 1.0], # and so do the villages, see far_bank.gd
+	[1, 1.0], # and Tam Đảo, see tam_dao.gd
 ]
 
 ## A house closes off every dead end, looking back down the alley; a wall where no house fits.
@@ -1651,6 +1665,20 @@ func plant(p: Vector2, size := 1.0, col := Color.TRANSPARENT) -> void:
 	_b.tree.add(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size * rng.randf_range(0.9, 1.1)), v3(p)), col if col.a > 0.0 else _pick(LEAF))
 	solid.add(p, Vector2.RIGHT, Vector2(0.3, 0.3), 2.0)
 
+const CROWNS := {"tree": 2.9, "sau": 4.2, "willow": 2.4, "banyan": 6.0, "kapok": 3.6, "longan": 2.8, "jackfruit": 2.4, "bamboo": 2.0}
+const SHADY := 8.0                 ## no shade reaches further than this
+
+## Whether a tree keeps the sun off p.
+func under_leaves(p: Vector2) -> bool:
+	var at := Vector2i((p / SHADY).floor())
+	for k in CROWNS:
+		for x in [-1, 0, 1]:
+			for y in [-1, 0, 1]:
+				for t in _b[k].shade.get(at + Vector2i(x, y), []):
+					if t[0].distance_squared_to(p) < t[1] * t[1]:
+						return true
+	return false
+
 ## The trees of a kind, "tree" or "sau", in the squares of the city around p: [multimesh, index, its
 ## transform there, and what to add to that to be on the map].
 func standing(kind: String, p: Vector2, reach: float) -> Array:
@@ -2165,7 +2193,7 @@ func _lot(d: Dictionary, kind: String, w: float, depth: float) -> void:
 	var want := Vector2(d.at[0], d.at[1])
 	var best = null
 	var score := INF
-	for e in graph.streets:
+	for e in (graph.streets if _lot_on.is_empty() else _lot_on):
 		if e.type == CityData.ALLEY or e.length < w + 4.0:
 			continue
 		for side in [-1, 1]:

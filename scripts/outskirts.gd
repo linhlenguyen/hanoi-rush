@@ -221,7 +221,7 @@ static func _corner(i: int, j: int) -> Vector2:
 static func _country_at(p: Vector2) -> bool:
 	if p.x < 262.0 and p.y > 0.0:
 		return p.y > 968.0 or p.x < -1258.0
-	if p.y < -1660.0 or p.x > 1400.0 or p.y > 1050.0 or Airport.holds(p, 8.0) or FarBank.SOWN.has_point(p) or not FarBank.dry(p, 10.0):
+	if p.y < -1660.0 or p.x > 1400.0 or p.y > 1050.0 or Airport.holds(p, 8.0) or FarBank.SOWN.has_point(p) or TamDao.on and p.x > -905.0 and p.x < 1045.0 and p.y < (FarBank.SOWN.position.y if p.x > -676.0 and p.x < 818.0 else TamDao.FOOT + 2.0) or not FarBank.dry(p, 10.0):
 		return false
 	return p.y < -480.0 or Geometry2D.is_point_in_polygon(p, CityData.far_lands()[1]) or p.x > 928.0 or p.y > CityData.WORLD.end.y - 4.0
 
@@ -273,7 +273,9 @@ static func border(b: CityBuilder) -> void:
 				continue
 			b.solid.add(p, on, Vector2(long * 0.5 + 0.1, 0.3), 0.6)
 			b.block(p, 0.25, Vector3(long + 0.1, 0.5, 0.5), on.orthogonal(), Color("b5ad9d"))
-	var w := CityData.WORLD
+	var w := CityData.CITY
+	if TamDao.on: # as far as the foot of the mountains
+		w = Rect2(w.position.x, TamDao.FOOT, w.size.x, w.end.y - TamDao.FOOT)
 	var c := [w.position, Vector2(w.end.x, w.position.y), w.end, Vector2(w.position.x, w.end.y)]
 	for i in 4:
 		var a: Vector2 = c[i]

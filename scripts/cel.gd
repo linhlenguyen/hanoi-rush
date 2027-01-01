@@ -3,7 +3,7 @@ class_name Cel
 ## The standard look runs exactly the shaders in the files; this one has its own copy of each, and turn() swaps
 ## which of the two the materials use. (Rewriting a shader in use now and then crashes Godot 4.6's Compatibility renderer.)
 
-const LIT := ["prop", "facade", "ground", "earth", "rice", "sign", "pond", "water"]
+const LIT := ["prop", "facade", "ground", "earth", "rice", "sign", "pond", "water", "jungle"]
 static var on := false
 static var _copies := {}           ## name -> its cel-shaded copy, made when first needed
 static var _dressed: Array = []    ## [weak reference to a material, name] of all that change with the look

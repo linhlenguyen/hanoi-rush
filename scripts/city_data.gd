@@ -399,7 +399,8 @@ const BASE_BASINS := [
 ## City side of the Red River.
 const RIVER := [278,-368, 262,-372, 163,-456, 5,-502, -130,-528, -255,-528, -335,-571, -430,-590, -560,-612, -760,-650]
 ## Everything the maps show, and the outline houses stay inside.
-const WORLD := Rect2(-672, -1194, 1484, 1800)
+const CITY := Rect2(-672, -1194, 1484, 1800) ## what the map editor works on
+const WORLD := Rect2(-672, -2700, 1484, 3306) ## and the same with the mountains
 ## The road bridges: [name, x, y of one end, x, y of the other, how it is built]. An end lies on a road:
 ## at a road's own end the bridge goes straight on, anywhere else a short piece of street leads up to it.
 const BASE_BRIDGES := [["Cầu Chương Dương", 277.0, -290.0, 505.0, -290.0, TRUSS], ["Cầu Vĩnh Tuy", 271.0, 322.0, 505.0, 322.0, PLAIN],
@@ -1248,11 +1249,18 @@ static func far_lands() -> Array:
 		b.append_array([Vector2(-1300, -1800), Vector2(1400, -1800)])
 		var c := shoreline(NEAR_SOUTH).duplicate()
 		c.append_array([Vector2(240, 1400), Vector2(240, 960), Vector2(278, 960)])
+		if TamDao.on: # the river from the hills
+			var parts := Geometry2D.clip_polygons(b, TamDao.band())
+			for p in parts:
+				if p == parts[0] or FarBank.area(p) > FarBank.area(b):
+					b = p
 		_lands = [a, b, c]
 	return _lands
 
 ## The Red River or the Đuống. The shanty quarter has a bank of its own.
 static func in_river(p: Vector2) -> bool:
+	if p.y < TamDao.FOOT or TamDao.on_bridge(p):
+		return false
 	return not FarBank.dry(p) if across(p) else p.x < 278.0 and p.y < Outskirts.south(p.x)
 
 static var _city := PackedVector2Array()
@@ -1261,6 +1269,8 @@ static var _city := PackedVector2Array()
 static func open_land(p: Vector2) -> bool:
 	if not WORLD.has_point(p):
 		return false
+	if p.y < TamDao.FOOT:
+		return TamDao.on and TamDao.open(p)
 	if across(p):
 		return FarBank.dry(p, 1.5)
 	if _city.is_empty():
@@ -1280,6 +1290,8 @@ static func across(p: Vector2) -> bool:
 	return p.x > 430.0 or p.y < -660.0
 
 static func district_of(p: Vector2) -> int:
+	if p.y < TamDao.FOOT:
+		return TamDao.DISTRICT
 	if across(p):
 		return 8
 	if p.x > 246.0 and p.y > -366.0 and p.y < 572.0 and p.x > dyke(p.y) + 12.0:
@@ -1299,7 +1311,7 @@ static func district_of(p: Vector2) -> int:
 	return 1
 
 const DISTRICTS := ["Old Quarter", "French Quarter", "Đống Đa", "Ba Đình", "Tây Hồ", "Cầu Giấy", "Hai Bà Trưng", "Phúc Tân", "Long Biên"]
-const DISTRICT_COLORS := [Color("f2a83b"), Color("6fc3df"), Color("e0665c"), Color("8fce5a"), Color("4fc9a8"), Color("b48be8"), Color("e58fc0"), Color("c9a27a"), Color("b6cf4a")]
+const DISTRICT_COLORS := [Color("f2a83b"), Color("6fc3df"), Color("e0665c"), Color("8fce5a"), Color("4fc9a8"), Color("b48be8"), Color("e58fc0"), Color("c9a27a"), Color("b6cf4a"), Color("7fd0a8")] ## the last is Tam Đảo, which is no district of Hanoi
 
 
 # ---------------------------------------------------------------- the map in use
@@ -1396,7 +1408,11 @@ static func built_in() -> Dictionary:
 
 static func current() -> Dictionary:
 	return {"version": VERSION, "bridges": BRIDGES.duplicate(true), "airport": AIRPORT.duplicate(true), "cleared": CLEARED.duplicate(true), "lands": LANDS.duplicate(true), "roads": ROADS.duplicate(true), "lakes": LAKES.duplicate(true), "basins": BASINS.duplicate(true), "buildings": BUILDINGS.duplicate(true),
-		"warehouses": WAREHOUSES.duplicate(true), "garages": GARAGES.duplicate(true), "fuels": FUELS.duplicate(true)}
+		"warehouses": _own(WAREHOUSES), "garages": _own(GARAGES), "fuels": _own(FUELS)}
+
+## Without the places at the foot of the mountains, which are not part of a saved map.
+static func _own(all: Array) -> Array:
+	return all.filter(func(q): return not q.id.begins_with("td_")).duplicate(true)
 
 static func apply(m: Dictionary) -> void:
 	ROADS = m.roads
@@ -1405,9 +1421,13 @@ static func apply(m: Dictionary) -> void:
 	LAKES = m.lakes
 	BASINS = m.basins
 	BUILDINGS = m.buildings
-	WAREHOUSES = m.warehouses
-	GARAGES = m.garages
-	FUELS = m.fuels
+	TamDao.on = ROADS.any(func(r): return Vector2(r[2][0], r[2][1]).distance_to(TamDao.START) < 14.0 or Vector2(r[2][-2], r[2][-1]).distance_to(TamDao.START) < 14.0)
+	_lands = []
+	FarBank._dry = {}
+	TamDao.read()
+	WAREHOUSES = _own(m.warehouses) + (TamDao.PLACES.warehouses if TamDao.on else [])
+	GARAGES = _own(m.garages) + (TamDao.PLACES.garages if TamDao.on else [])
+	FUELS = _own(m.fuels) + (TamDao.PLACES.fuels if TamDao.on else [])
 	CLEARED = m.get("cleared", []) # maps from before houses could be removed
 	LANDS = m.get("lands", [])
 	BRIDGES = m.get("bridges", BASE_BRIDGES.duplicate(true))
@@ -1653,10 +1673,12 @@ static func too_low(g: RoadGraph, d: RoadGraph.Edge) -> Array:
 		if e.a in [d.a, d.b] or e.b in [d.a, d.b]: # they meet at a junction: two decks must part at once
 			var n := e.a if e.a in [d.a, d.b] else e.b
 			if e.deck and not e.under and (e.dir if e.a == n else -e.dir).dot(d.dir if d.a == n else -d.dir) > 0.9:
-				return ["%s runs into %s" % [d.name, e.name], g.nodes[n]]
+				return ["%s runs into %s" % [d.name, "the railway" if e.lane else e.name], g.nodes[n]]
 			continue
 		if e.deck and not e.under:
 			var q := Geometry2D.get_closest_points_between_segments(d.pa, d.pb, e.pa, e.pb)
+			if q[0].distance_to(q[1]) < d.half + e.half + 1.0 and e.lane:
+				return ["%s runs into the railway" % d.name, q[0]]
 			if q[0].distance_to(q[1]) < d.half + e.half + 1.0:
 				return ["%s runs into %s" % [d.name, e.name], q[0]]
 			continue
@@ -1684,7 +1706,7 @@ static func airport_trouble() -> Array:
 	land.add(c, Airport.EAST, half - Vector2.ONE * 0.2)
 	var near := false
 	var door := Airport.at(Vector2(Airport.HALL.x, Airport.LAND.end.y))
-	if not WORLD.grow(-8.0).has_point(door):
+	if not CITY.grow(-8.0).has_point(door):
 		return ["The airport's front is off the map", door]
 	for r in ROADS + BRIDGES.map(func(q): return [q[0], STREET, q.slice(1, 5)]):
 		var pts := CityBuilder.points(r[2])

@@ -45,7 +45,7 @@ static func spots(graph: RoadGraph, city: CityBuilder) -> Array:
 				at = p
 			if room >= 7.0:
 				break
-		out.append({"name": a.label, "stop": at, "edge": a.edge})
+		out.append({"id": "temple " + a.label, "kind": "temple", "name": a.label, "stop": at, "edge": a.edge, "s": clampf((at - e.pa).dot(e.dir), 0.0, e.length)})
 	return out
 
 static func draw(day: int, where: String, luck: int) -> String:

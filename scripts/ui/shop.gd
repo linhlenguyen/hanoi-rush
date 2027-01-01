@@ -2,6 +2,8 @@ class_name Shop extends PixelUI
 ## Bikes and their parts. Opened at a garage, or from the end-of-day screen.
 
 signal closed
+const LIST := 124.0                ## how tall the list is when it is two by two
+const ORANGE := Color("f08a3c")
 var at_garage := true
 var barn := false                  ## the one in the village, where every bike can be tried
 var note := ""
@@ -70,22 +72,22 @@ func _draw() -> void:
 	fresh()
 	var top := title_bar("Garage" if not barn else "Test ride") + 4.0
 	var up := tall()
-	var deep := 270.0
+	var deep := 297.0
 	var deeper: float = 30.0 * (GS.BIKES[pick].parts.size() - 4) if up else 0.0
-	_list(Rect2(10, top, 168, deep) if not up else Rect2(10, top, size.x - 20, 93))
-	_card(Rect2(184, top, size.x - 194, deep) if not up else Rect2(10, top + 96, size.x - 20, 266 + deeper))
-	if GS.company.registered and not barn:
-		var gr := Rect2(10, top + (deep + 3 if not up else 368.0 + deeper), size.x - 20, 20)
-		box(gr, Color("3b2f16"), GOLD)
-		text(gr.position + Vector2(6, 3), GS.company.name, GOLD)
-		text_right(Vector2(gr.end.x - 6, gr.position.y + 3), "%d riders" % GS.company.riders().size(), LIME)
+	_list(Rect2(10, top, 168, deep) if not up else Rect2(10, top, size.x - 20, LIST))
+	if up:
+		top += LIST - 93.0
+	_card(Rect2(184, top, size.x - 194, deep) if not up else Rect2(10, top + 96, size.x - 20, 272 + deeper))
 	var y := size.y - 24
-	if at_garage and not barn:
-		var rp := GS.repair_price()
-		var worn := GS.condition < 0.995
-		button(Rect2(10, y, 190, 18) if not up else Rect2(10, y - 6, 206, 24), "Repair bike %d%%  %s" % [roundi(GS.condition * 100), GS.tag(rp)] if worn else "Bike in top shape", _repair, worn and (rp == 0 or GS.money > 0), Color("f08a3c"))
+	if GS.company.registered and not barn:
+		var gr := Rect2(10, y, 190, 18) if not up else Rect2(10, y - 6, size.x - 150, 24)
+		box(gr, Color("3b2f16"), GOLD)
+		var line := gr.position.y + floorf(gr.size.y * 0.5) - 7
+		var staff := "%d riders" % GS.company.riders().size()
+		text(Vector2(gr.position.x + 6, line), fit(GS.company.name, gr.size.x - 20 - width(staff)), GOLD)
+		text_right(Vector2(gr.end.x - 6, line), staff, LIME)
 	if note != "":
-		text_mid(Vector2(floorf((200.0 + size.x - 130.0) * 0.5) if not up else size.x * 0.5, y + 1 if not up else top + 394.0 + deeper), fit(note, size.x - (346 if not up else 16)), LIME)
+		text_mid(Vector2(floorf((200.0 + size.x - 130.0) * 0.5) if not up else size.x * 0.5, y + 1 if not up else top + 372.0 + deeper), fit(note, size.x - (346 if not up else 16)), LIME)
 	button(Rect2(size.x - 130, y, 120, 18) if not up else Rect2(size.x - 130, y - 6, 120, 24), "Done  [F]", close)
 
 func _list(r: Rect2) -> void:
@@ -133,7 +135,7 @@ func _card(r: Rect2) -> void:
 	var x := r.position.x + (162 if not roomy else 248)
 	var long := (90.0 if not roomy else r.size.x - 344.0) if not tall() else r.size.x - 258.0
 	bike_bars(pick, Vector2(x, r.position.y + 29), long)
-	var act := Rect2(r.end.x - 74, r.position.y + 52, 68, 20) if not tall() else Rect2(r.position.x + 6, r.position.y + 118, r.size.x - 12, 21)
+	var act := Rect2(r.end.x - 74, r.position.y + 52, 68, 20) if not tall() else Rect2(r.position.x + 6, r.position.y + 122, r.size.x - 12, 21)
 	if roomy:
 		act = Rect2(x, r.position.y + 120, r.end.x - 8 - x, 21)
 	if barn:
@@ -142,22 +144,44 @@ func _card(r: Rect2) -> void:
 			text_mid(act.get_center() - Vector2(0, 7), "Riding", LIME)
 		else:
 			button(act, ("Ride" if mine else "Test ride") if room else "Too small", _try, room, Color("5fb4e8"))
-		var say := _wrap("Take any bike out for free. Keep it until you change bikes in a garage, or until tomorrow.", r.size.x - 24)
+		var say := _wrap("Take anything out for free. Keep it until you change in a garage, or until tomorrow.", r.size.x - 24)
 		for i in say.size():
 			text_mid(Vector2(r.get_center().x, r.position.y + (166 if roomy else 139 if not tall() else 158) + i * 15), say[i], DIM)
 		return
 	if not mine:
 		button(act, "Buy " + GS.cash(b.price), _buy_bike, GS.money >= b.price, GOLD)
 	elif pick == GS.bike:
-		text_mid(act.get_center() - Vector2(0, 7), "Riding", LIME)
+		if not at_garage or not tall() and not roomy:
+			text_mid(act.get_center() - Vector2(0, 7), "Riding", LIME)
 	elif not at_garage:
 		button(act, "Ride", _ride, GS.cargo.is_empty(), Color("5fb4e8"))
 	else:
 		var fits: bool = GS.used() <= int(GS.stat("slots", pick))
 		button(act, "Ride" if fits else "Too small", _ride, fits, Color("5fb4e8"))
+	var first := r.position.y + (149.0 if roomy else 119.0 if not tall() else 148.0)
+	var step := 30.0 if tall() else 29.0
+	if pick == GS.bike and at_garage:
+		if not tall() and not roomy: # elsewhere it stands where the button to buy or ride would be
+			first += step
+		_repair_row(Rect2(r.position.x + 6, first - step, r.size.x - 12, step - 2))
 	for i in b.parts.size():
 		var p: Dictionary = b.parts[i]
-		item(Rect2(r.position.x + 6, r.position.y + (146 if roomy else 119 if not tall() else 142) + i * 30, r.size.x - 12, 28), _icons[p.icon], p.name, p.desc, GS.owned[pick].lv[i] if mine else 0, p.cost.size(), GS.part_cost(pick, i), _buy_part.bind(i), mine)
+		item(Rect2(r.position.x + 6, first + i * step, r.size.x - 12, step - 2), _icons[p.icon], p.name, p.desc, GS.owned[pick].lv[i] if mine else 0, p.cost.size(), GS.part_cost(pick, i), _buy_part.bind(i), mine)
+
+## Mends the bike you ride on the spot, for as much of it as you can pay.
+func _repair_row(r: Rect2) -> void:
+	var price := GS.repair_price()
+	var worn := GS.condition < 0.995
+	var short := price > GS.money
+	box(r, PANEL2 if worn and r.has_point(mouse) else PANEL, ORANGE if worn else LINE)
+	draw_texture(skill_icon("staff_mechanic"), r.position + Vector2(4, floorf((r.size.y - 24) * 0.5)))
+	text(r.position + Vector2(33, 0), "Repair now", TEXT)
+	var after := GS.condition + (1.0 - GS.condition) * clampf(float(GS.money) / maxi(price, 1), 0.0, 1.0) if short else 1.0
+	text(r.position + Vector2(33, 13), "Now at %d%%, repaired to %d%%" % [roundi(GS.condition * 100), roundi(after * 100)] if worn else "In top shape", DIM)
+	if worn:
+		button(Rect2(r.end.x - 90, r.position.y + 3, 87, r.size.y - 6), "Repair " + GS.tag(mini(price, GS.money)), _repair, price == 0 or GS.money > 0, ORANGE)
+	else:
+		text_right(Vector2(r.end.x - 8, r.position.y + floorf(r.size.y * 0.5) - 7), "100%", LIME)
 
 func _repair() -> void:
 	if GS.repair():

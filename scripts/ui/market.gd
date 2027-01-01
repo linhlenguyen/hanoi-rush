@@ -115,7 +115,7 @@ func _counter(y: float) -> void:
 		text_mid(Vector2(size.x * 0.5, y), l, TEXT)
 		y += 15
 
-const SHELF := {"hat": "Hats", "clothes": "Clothes", "watch": "Watches", "phone": "Phones"}
+const SHELF := {"hat": "Hats", "clothes": "Clothes", "watch": "Watches", "phone": "Phones", "mask": "Masks"}
 
 ## A shop's things, a screenful at a time: [title, ids]. A long row takes two.
 func shelves(high: float) -> Array:

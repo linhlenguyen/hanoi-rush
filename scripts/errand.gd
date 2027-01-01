@@ -281,7 +281,7 @@ func prompt(q: Dictionary) -> String:
 		return ""
 	if booked and not job.have and q.get("kind", "") == SORTS[job.sort].shop:
 		return "[F] Get %s for %s" % [SORTS[job.sort].what, job.name]
-	if job.spot.stop.distance_to(player.pos) > REACH:
+	if job.spot.stop.distance_to(player.pos) > player.reach(job.spot.edge, REACH):
 		return ""
 	if job.have and booked:
 		return "[F] Give %s %s" % [job.name, SORTS[job.sort].what]

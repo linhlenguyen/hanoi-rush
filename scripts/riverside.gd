@@ -56,13 +56,14 @@ static func shade(b: CityBuilder, e: RoadGraph.Edge) -> Array:
 const LONG_BIEN := -232.0
 ## How high something at p may be before it touches a bridge.
 static func room(b: CityBuilder, p: Vector2, margin := 0.0) -> float:
+	var under := 99.0
 	if absf(p.y - LONG_BIEN) < 3.8 + margin and p.x > 266.0:
-		return Train.TOP - Rails.THICK - Terrain.h(p)
+		under = Train.TOP - Rails.THICK - Terrain.h(p)
 	for e in b.graph.decks:
 		var s := (p - e.pa).dot(e.dir)
 		if e.bridge and absf((p - e.pa).dot(e.right)) < e.half + 0.5 + margin and s > -2.0 and s < e.length + 2.0:
-			return minf(e.lift(maxf(0.0, s - margin)), e.lift(minf(e.length, s + margin))) - 1.3 - Terrain.h(p)
-	return 99.0
+			under = minf(under, minf(e.lift(maxf(0.0, s - margin)), e.lift(minf(e.length, s + margin))) - 1.3 - Terrain.h(p))
+	return under
 
 ## How wide the strip of grass by the water is.
 static func _green(z: float) -> float:
